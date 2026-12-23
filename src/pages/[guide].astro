@@ -14,7 +14,7 @@ const { title, description } = guide.data;
 ---
 
 <BaseLayout title={title} description={description}>
-  <main id="main" tabindex="-1" class="mx-auto max-w-reading px-4 pb-20 pt-12 outline-none sm:px-6">
+  <main data-pagefind-body id="main" tabindex="-1" class="mx-auto max-w-reading px-4 pb-20 pt-12 outline-none sm:px-6">
     <h1 class="text-3xl font-extrabold">{title}</h1>
     <p class="mt-3 text-lg text-muted">{description}</p>
     <div class="prose mt-8" data-phase="1"><Content components={chapterComponents} /></div>

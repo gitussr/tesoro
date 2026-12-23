@@ -12,6 +12,7 @@ const { chapter, previous, next } = Astro.props;
 ---
 
 <section
+  data-pagefind-ignore
   aria-labelledby="chapter-end"
   class="mt-14 rounded-2xl p-6 sm:p-8"
   style="background: var(--tint); color: var(--ink)"
@@ -47,7 +48,7 @@ const { chapter, previous, next } = Astro.props;
 
 {
   previous && (
-    <p class="mt-6">
+    <p class="mt-6" data-pagefind-ignore>
       <a href={previous.href} rel="prev" class="text-muted hover:text-text hover:underline">
         Previous: {previous.entry.data.title}
       </a>

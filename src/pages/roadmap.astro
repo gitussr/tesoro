@@ -11,7 +11,7 @@ const chapters = await getChapters();
   title="Roadmap"
   description="All nine phases and 36 modules of the LLM engineering curriculum, with objectives, prerequisites and projects."
 >
-  <main id="main" tabindex="-1" class="mx-auto max-w-page px-4 pb-20 outline-none sm:px-6">
+  <main data-pagefind-body id="main" tabindex="-1" class="mx-auto max-w-page px-4 pb-20 outline-none sm:px-6">
     <header class="max-w-reading pt-12">
       <h1 class="text-3xl font-extrabold">Roadmap</h1>
       <p class="mt-3 text-lg text-muted">
@@ -20,7 +20,7 @@ const chapters = await getChapters();
       </p>
     </header>
 
-    <nav aria-label="Phases" class="mt-6 flex flex-wrap gap-2">
+    <nav aria-label="Phases" data-pagefind-ignore class="mt-6 flex flex-wrap gap-2">
       {
         phases.map((phase) => (
           <a

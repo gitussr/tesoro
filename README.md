@@ -10,13 +10,13 @@ Requires Node.js 22.23.4 or newer (`.nvmrc` selects 24).
 npm install
 npm run dev       # local site, drafts included
 npm run check     # type-check
-npm run build     # production build in dist/, published chapters only
+npm run build     # production build and search index in dist/, published chapters only
 npm run preview   # serve the production build
 ```
 
 | Variable | Purpose |
 | --- | --- |
-| `SITE_URL` | Origin for canonical URLs. Defaults to the production domain on Vercel. |
+| `SITE_URL` | Origin for canonical URLs and the sitemap. Defaults to the production domain on Vercel. |
 | `SHOW_DRAFTS` | Set to `true` to include drafts in a build, for example a preview deployment. |
 
 ## Adding a chapter
@@ -45,6 +45,12 @@ Chapters can use these components without importing them:
 
 "Mark as complete" stores chapter IDs in the reader's browser (`localStorage`). See `src/lib/progress.ts`.
 Chapter IDs are file paths, which is another reason not to rename published files.
+
+## Search
+
+`npm run build` runs [Pagefind](https://pagefind.app), which indexes elements marked `data-pagefind-body`.
+Add `data-pagefind-ignore` to interface text that should not appear in results. The index does not exist
+in `npm run dev`, so test search with `npm run build` and `npm run preview`.
 
 ## Design tokens
 

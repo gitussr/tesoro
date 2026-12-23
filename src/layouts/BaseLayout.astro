@@ -31,6 +31,7 @@ const canonical = Astro.site && new URL(Astro.url.pathname, Astro.site).href;
     <meta property="og:title" content={pageTitle} />
     <meta property="og:description" content={description} />
     {canonical && <meta property="og:url" content={canonical} />}
+    {Astro.site && <link rel="sitemap" href="/sitemap-index.xml" />}
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <script is:inline define:vars={{ key: site.themeStorageKey }}>
       // Light is the default. Apply a saved dark choice before first paint.

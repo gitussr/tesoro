@@ -112,7 +112,7 @@ const outline: (Omit<Phase, 'number' | 'slug' | 'modules'> & { modules: ModuleEn
     modules: [
       ['llm-apis', 'LLM APIs and Model Providers', 'Messages · Streaming · Retries · Cost'],
       ['prompt-engineering', 'Prompt Engineering and Structured Outputs', 'Instructions · Examples · Schemas · Validation'],
-      ['retrieval-augmented-generation', 'Retrieval-Augmented Generation', 'Chunking · Embeddings · Search · Reranking · Citations'],
+      ['retrieval-augmented-generation', 'Retrieval-Augmented Generation', 'RAG · Chunking · Embeddings · Search · Reranking · Citations'],
       ['multimodal-ai', 'Multimodal AI and Application Patterns', 'Images · Audio · Documents · Common app patterns'],
     ],
   },

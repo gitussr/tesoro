@@ -1,0 +1,81 @@
+---
+/**
+ * Full-text search over the Pagefind index, which `npm run build` writes to /pagefind.
+ * The index loads the first time search opens, so other visitors never download it.
+ */
+import { Search, X } from '@lucide/astro';
+---
+
+<button
+  type="button"
+  class="icon-button lg:flex lg:w-56 lg:items-center lg:justify-start lg:gap-2 lg:border lg:border-border lg:px-3"
+  aria-haspopup="dialog"
+  aria-keyshortcuts="Control+K Meta+K"
+  data-search-open
+>
+  <Search size={18} class="flex-none lg:size-4" aria-hidden="true" />
+  <span class="sr-only lg:not-sr-only">Search</span>
+  <kbd
+    class="ml-auto hidden rounded border border-border px-1.5 font-sans text-xs lg:inline"
+    aria-hidden="true"
+    data-search-key>Ctrl K</kbd
+  >
+</button>
+
+<dialog
+  data-search-dialog
+  aria-label="Search"
+  class="mx-auto mb-auto mt-0 h-dvh max-h-none w-full max-w-reading overflow-hidden bg-bg text-text backdrop:bg-black/40 sm:mt-[10vh] sm:h-fit sm:max-h-[75vh] sm:rounded-2xl sm:border sm:border-border"
+>
+  <div class="flex h-full flex-col sm:max-h-[75vh]">
+    <div class="flex flex-none items-center gap-3 border-b border-border py-2 pl-4 pr-2">
+      <Search size={18} class="flex-none text-muted" aria-hidden="true" />
+      <input
+        type="search"
+        placeholder="Search chapters, topics and terms"
+        aria-label="Search the documentation"
+        autocomplete="off"
+        spellcheck="false"
+        enterkeyhint="search"
+        class="min-h-11 min-w-0 flex-1 bg-transparent text-lg outline-none placeholder:text-muted"
+        data-search-input
+      />
+      <button type="button" class="icon-button" aria-label="Close search" data-search-close>
+        <X size={18} aria-hidden="true" />
+      </button>
+    </div>
+    <p role="status" class="flex-none px-4 pt-3 text-sm text-muted" data-search-status></p>
+    <ol class="min-h-0 flex-1 overflow-y-auto p-2" data-search-results></ol>
+  </div>
+</dialog>
+
+<style is:global>
+  [data-search-input]::-webkit-search-cancel-button {
+    display: none;
+  }
+  .search-result {
+    display: block;
+    padding: 0.5rem;
+    border-radius: 8px;
+  }
+  .search-result:hover,
+  .search-result:focus-visible {
+    background: var(--surface);
+  }
+  .search-result mark {
+    border-radius: 2px;
+    background: var(--yellow-tint);
+    color: var(--yellow-ink);
+  }
+  .search-section {
+    margin-left: 0.5rem;
+    border-left: 1px solid var(--border);
+    border-radius: 0 8px 8px 0;
+    padding-left: 0.75rem;
+  }
+</style>
+
+<script>
+  import { initSearch } from '@/lib/search';
+  initSearch();
+</script>

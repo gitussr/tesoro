@@ -1,5 +1,6 @@
 ---
 import { site } from '@/config/site';
+import Search from '@/components/navigation/Search.astro';
 import Logo from './Logo.astro';
 import ThemeToggle from './ThemeToggle.astro';
 
@@ -23,7 +24,7 @@ const isCurrent = (href: string) => Astro.url.pathname.replace(/\/$/, '') === hr
         ))
       }
     </nav>
-    <div class="ml-auto sm:ml-0"><ThemeToggle /></div>
+    <div class="ml-auto flex items-center gap-1 sm:ml-0"><Search /><ThemeToggle /></div>
   </div>
   <slot name="progress" />
 </header>

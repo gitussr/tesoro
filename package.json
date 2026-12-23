@@ -9,11 +9,12 @@
   "scripts": {
     "dev": "astro dev",
     "check": "astro check",
-    "build": "astro build",
+    "build": "astro build && pagefind --site dist --include-characters =",
     "preview": "astro preview"
   },
   "dependencies": {
     "@astrojs/mdx": "^8.2.1",
+    "@astrojs/sitemap": "^3.7.8",
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@fontsource-variable/manrope": "^5.3.2",
     "@lucide/astro": "^1.96.0",
@@ -25,6 +26,7 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@types/node": "^24.19.5",
+    "pagefind": "^1.6.0",
     "typescript": "^6.0.3"
   }
 }

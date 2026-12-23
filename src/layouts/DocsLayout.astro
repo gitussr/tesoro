@@ -5,6 +5,7 @@ import ChapterEnd from '@/components/documentation/ChapterEnd.astro';
 import MobileNav from '@/components/navigation/MobileNav.astro';
 import Sidebar from '@/components/navigation/Sidebar.astro';
 import TableOfContents from '@/components/navigation/TableOfContents.astro';
+import { pad } from '@/config/curriculum';
 import type { Chapter } from '@/lib/docs';
 import BaseLayout from './BaseLayout.astro';
 
@@ -33,8 +34,11 @@ const toc = headings.filter(({ depth }) => depth === 2 || depth === 3);
     </div>
 
     <main id="main" tabindex="-1" class="min-w-0 flex-1 py-8 outline-none lg:px-10">
-      <article class="mx-auto max-w-reading">
-        <nav aria-label="Breadcrumb" class="text-sm text-muted">
+      <article class="mx-auto max-w-reading" data-pagefind-body>
+        <span
+          hidden
+          data-pagefind-meta={`context:Phase ${pad(phase.number)}, Chapter ${entry.data.chapter}`}></span>
+        <nav aria-label="Breadcrumb" data-pagefind-ignore class="text-sm text-muted">
           <ol class="flex flex-wrap gap-x-2">
             <li><a href="/" class="hover:text-text hover:underline">Curriculum</a></li>
             <li class="flex gap-2"><span aria-hidden="true">/</span>{phase.title}</li>
@@ -57,7 +61,7 @@ const toc = headings.filter(({ depth }) => depth === 2 || depth === 3);
           </dl>
         </header>
 
-        <details class="group mt-6 rounded-lg border border-border px-4 py-2 xl:hidden">
+        <details data-pagefind-ignore class="group mt-6 rounded-lg border border-border px-4 py-2 xl:hidden">
           <summary class="flex items-center justify-between font-semibold">
             On this page
             <ChevronRight size={14} class="text-muted group-open:rotate-90" aria-hidden="true" />

@@ -16,7 +16,7 @@ const kind = title === 'Output' ? 'output' : title === 'Error' ? 'error' : 'sour
 ---
 
 <figure class="overflow-hidden rounded-lg border border-border" data-code={kind}>
-  <figcaption class="flex items-center justify-between border-b border-border py-1 pl-4 pr-1 text-xs font-semibold text-muted">
+  <figcaption data-pagefind-ignore class="flex items-center justify-between border-b border-border py-1 pl-4 pr-1 text-xs font-semibold text-muted">
     {label}
     <button type="button" class="icon-button group size-7" aria-label="Copy code" data-copy>
       <Copy size={14} class="group-data-copied:hidden" aria-hidden="true" />
