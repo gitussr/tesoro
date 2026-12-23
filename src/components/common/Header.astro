@@ -1,0 +1,29 @@
+---
+import { site } from '@/config/site';
+import Logo from './Logo.astro';
+import ThemeToggle from './ThemeToggle.astro';
+
+const isCurrent = (href: string) => Astro.url.pathname.replace(/\/$/, '') === href;
+---
+
+<header class="sticky top-0 z-20 border-b border-border bg-bg">
+  <div class="mx-auto flex h-14 max-w-page items-center gap-2 px-4 sm:px-6">
+    <slot name="menu" />
+    <Logo />
+    <nav aria-label="Main" class="ml-auto mr-1 hidden gap-1 font-semibold sm:flex">
+      {
+        site.navigation.map(({ label, href }) => (
+          <a
+            href={href}
+            aria-current={isCurrent(href) ? 'page' : undefined}
+            class="rounded-md px-3 py-1.5 text-muted hover:text-text aria-[current=page]:text-text aria-[current=page]:underline aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-8"
+          >
+            {label}
+          </a>
+        ))
+      }
+    </nav>
+    <div class="ml-auto sm:ml-0"><ThemeToggle /></div>
+  </div>
+  <slot name="progress" />
+</header>

@@ -1,0 +1,21 @@
+---
+import { render } from 'astro:content';
+import { chapterComponents } from '@/components/documentation/mdx';
+import DocsLayout from '@/layouts/DocsLayout.astro';
+import { getChapters } from '@/lib/docs';
+
+export async function getStaticPaths() {
+  const chapters = await getChapters();
+  return chapters.map((chapter, index) => ({
+    params: { slug: chapter.entry.id },
+    props: { chapter, previous: chapters[index - 1], next: chapters[index + 1] },
+  }));
+}
+
+const { chapter, previous, next } = Astro.props;
+const { Content, headings } = await render(chapter.entry);
+---
+
+<DocsLayout chapter={chapter} previous={previous} next={next} headings={headings}>
+  <Content components={chapterComponents} />
+</DocsLayout>

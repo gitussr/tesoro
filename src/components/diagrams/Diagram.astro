@@ -1,0 +1,80 @@
+---
+/**
+ * Mermaid diagram. The library loads only when a diagram is about to scroll into view.
+ * `description` is the text alternative, and the source stays visible if rendering fails.
+ */
+interface Props {
+  code: string;
+  caption: string;
+  description: string;
+}
+
+const { code, caption, description } = Astro.props;
+---
+
+<figure class="rounded-lg border border-border px-4 py-5">
+  <div
+    role="img"
+    aria-label={description}
+    data-diagram={code}
+    class="flex justify-center overflow-x-auto"
+  >
+    <pre class="font-mono text-xs text-muted">{code}</pre>
+  </div>
+  <figcaption class="mt-3 text-center text-sm text-muted">{caption}</figcaption>
+</figure>
+
+<script>
+  const diagrams = [...document.querySelectorAll<HTMLElement>('[data-diagram]')];
+  const seen = new Set<HTMLElement>();
+  let count = 0;
+
+  async function render(target: HTMLElement) {
+    try {
+      const { default: mermaid } = await import('mermaid');
+      await document.fonts.ready;
+      // Read from the diagram so that phase colors apply.
+      const css = getComputedStyle(target);
+      const token = (name: string) => css.getPropertyValue(name).trim();
+      mermaid.initialize({
+        startOnLoad: false,
+        theme: 'base',
+        fontFamily: 'Manrope Variable, sans-serif',
+        themeVariables: {
+          fontSize: '14px',
+          primaryColor: token('--tint') || token('--blue-tint'),
+          primaryTextColor: token('--text'),
+          primaryBorderColor: token('--ink') || token('--accent'),
+          lineColor: token('--muted'),
+          edgeLabelBackground: token('--bg'),
+        },
+      });
+      const { svg } = await mermaid.render(`diagram-${++count}`, target.dataset.diagram!);
+      target.innerHTML = svg;
+      // The wrapper already carries the text alternative.
+      target.querySelector('svg')?.setAttribute('aria-hidden', 'true');
+      target.querySelector('svg')?.removeAttribute('role');
+    } catch (error) {
+      console.error('Diagram could not be rendered', error);
+    }
+  }
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const { isIntersecting, target } of entries) {
+        if (!isIntersecting) continue;
+        observer.unobserve(target);
+        seen.add(target as HTMLElement);
+        void render(target as HTMLElement);
+      }
+    },
+    { rootMargin: '400px' },
+  );
+  diagrams.forEach((diagram) => observer.observe(diagram));
+
+  // Mermaid writes colors into the SVG, so redraw when the theme changes.
+  new MutationObserver(() => seen.forEach((diagram) => void render(diagram))).observe(
+    document.documentElement,
+    { attributeFilter: ['data-theme'] },
+  );
+</script>

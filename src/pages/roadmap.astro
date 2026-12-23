@@ -1,0 +1,120 @@
+---
+import DoneMark from '@/components/common/DoneMark.astro';
+import { pad, phases } from '@/config/curriculum';
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import { getChapters } from '@/lib/docs';
+
+const chapters = await getChapters();
+---
+
+<BaseLayout
+  title="Roadmap"
+  description="All nine phases and 36 modules of the LLM engineering curriculum, with objectives, prerequisites and projects."
+>
+  <main id="main" tabindex="-1" class="mx-auto max-w-page px-4 pb-20 outline-none sm:px-6">
+    <header class="max-w-reading pt-12">
+      <h1 class="text-3xl font-extrabold">Roadmap</h1>
+      <p class="mt-3 text-lg text-muted">
+        Work through the phases in order, or check the prerequisites and start further in. Modules
+        marked "Planned" are not written yet. Study times appear on each chapter as it is published.
+      </p>
+    </header>
+
+    <nav aria-label="Phases" class="mt-6 flex flex-wrap gap-2">
+      {
+        phases.map((phase) => (
+          <a
+            href={`#${phase.slug}`}
+            data-phase={phase.number}
+            aria-label={`Phase ${pad(phase.number)}: ${phase.title}`}
+            class="grid size-11 place-items-center rounded-lg font-bold tabular-nums"
+            style="background: var(--tint); color: var(--ink)"
+          >
+            {pad(phase.number)}
+          </a>
+        ))
+      }
+    </nav>
+
+    {
+      phases.map((phase) => {
+        const available = chapters.filter((chapter) => chapter.phase === phase);
+        return (
+          <section
+            id={phase.slug}
+            aria-labelledby={`${phase.slug}-title`}
+            data-phase={phase.number}
+            class="mt-14 grid gap-x-12 gap-y-6 lg:grid-cols-[22rem_1fr]"
+          >
+            <div
+              class="self-start rounded-2xl p-6 lg:sticky lg:top-20"
+              style="background: var(--tint); color: var(--ink)"
+            >
+              <p class="font-bold">Phase {pad(phase.number)}</p>
+              <h2 id={`${phase.slug}-title`} class="mt-1 text-2xl font-extrabold">
+                {phase.title}
+              </h2>
+              <p class="mt-3">{phase.summary}</p>
+              {available.length > 0 && (
+                <p
+                  class="mt-5 text-sm font-bold"
+                  data-progress-for={available.map(({ entry }) => entry.id).join(' ')}
+                >
+                  {available.length} {available.length === 1 ? 'chapter' : 'chapters'} available
+                </p>
+              )}
+            </div>
+
+            <div>
+              <h3 class="font-bold">You will learn to</h3>
+              <ul class="mt-1 list-disc pl-5 text-muted">
+                {phase.objectives.map((objective) => (
+                  <li>{objective}</li>
+                ))}
+              </ul>
+
+              <ol class="mt-5 border-t border-border">
+                {phase.modules.map((module) => {
+                  const items = available.filter((chapter) => chapter.module === module);
+                  return (
+                    <li class="flex gap-4 border-b border-border py-3">
+                      <span class="w-5 flex-none font-bold tabular-nums" style="color: var(--ink)">
+                        {pad(module.number)}
+                      </span>
+                      <div class="min-w-0 flex-1">
+                        <p class="font-bold">
+                          {module.title}
+                          {items.length === 0 && <span class="planned ml-1">Planned</span>}
+                        </p>
+                        <p class="text-sm text-muted">{module.topics}</p>
+                        {items.map(({ entry, href }) => (
+                          <a
+                            href={href}
+                            data-chapter-id={entry.id}
+                            class="mt-1 flex min-h-11 items-center gap-2 font-semibold text-accent hover:underline"
+                          >
+                            Chapter {entry.data.chapter}: {entry.data.title}
+                            <DoneMark />
+                          </a>
+                        ))}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+
+              <dl class="mt-4 grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[7rem_1fr]">
+                <dt class="text-muted">Prerequisites</dt>
+                <dd class="font-semibold">{phase.prerequisites}</dd>
+                <dt class="text-muted">Technologies</dt>
+                <dd class="font-semibold">{phase.technologies.join(', ')}</dd>
+                <dt class="text-muted">Project</dt>
+                <dd class="font-semibold">{phase.project}</dd>
+              </dl>
+            </div>
+          </section>
+        );
+      })
+    }
+  </main>
+</BaseLayout>

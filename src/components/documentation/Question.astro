@@ -1,0 +1,24 @@
+---
+/** A question with its answer hidden, so the reader tries to recall it first. */
+import { Plus } from '@lucide/astro';
+
+interface Props {
+  ask: string;
+}
+
+const { ask } = Astro.props;
+---
+
+<details class="group border-b border-border">
+  <summary class="flex min-h-11 items-center justify-between gap-4 py-2.5 font-semibold">
+    {ask}
+    <Plus size={16} class="flex-none text-muted group-open:rotate-45" aria-hidden="true" />
+  </summary>
+  <div class="pb-4 pr-8 text-muted"><slot /></div>
+</details>
+
+<style>
+  details + details {
+    margin-top: 0 !important;
+  }
+</style>

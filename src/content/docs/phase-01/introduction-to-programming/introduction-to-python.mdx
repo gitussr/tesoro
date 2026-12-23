@@ -1,0 +1,395 @@
+---
+title: Introduction to Programming and Python
+description: How computers run programs, what programming means, and why Python is the main language of AI engineering.
+chapter: 1
+difficulty: beginner
+studyTime: 3–4 hours
+prerequisites: []
+tags: [python, programming, setup]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Explain what a computer program is and what programming involves.
+- Describe what happens between writing Python code and seeing its output.
+- Install Python and VS Code, and run a program from the terminal.
+- Use `print()` and comments in your own programs.
+- Read a Python error message and find the line that caused it.
+
+You need a computer on which you can install software. No programming experience is required.
+
+## 1.1 What is a computer program?
+
+Before learning Python, we need to understand something fundamental: **how does a computer know what to do?**
+
+A computer is an electronic machine that processes information and performs operations according to instructions. It does not naturally understand human intentions.
+
+For example, imagine telling someone:
+
+"Calculate the total price of three products."
+
+A person understands this immediately. A computer needs more precise instructions:
+
+1. Receive the price of the first product.
+2. Receive the price of the second product.
+3. Receive the price of the third product.
+4. Add all three prices.
+5. Display the result.
+
+<KeyIdea>A computer program is a sequence of instructions written to perform a particular task.</KeyIdea>
+
+### A simple example
+
+Here is that calculation as a Python program. You do not need to understand every symbol yet.
+
+```python
+product_1 = 100
+product_2 = 200
+product_3 = 300
+
+total = product_1 + product_2 + product_3
+
+print(total)
+```
+
+```text title="Output"
+600
+```
+
+The first three lines store the prices, the next one adds them, and the last one displays the result.
+
+A program does not have to be a complicated application. Even a single instruction can be a program.
+
+## 1.2 What is programming?
+
+Programming is the process of designing and writing instructions that tell a computer how to perform specific tasks.
+
+These instructions are written in programming languages such as Python, JavaScript, Java, C, C++, PHP and Go. Each has its own syntax, features and use cases, but they share one purpose: communicating instructions to a computer.
+
+### Programming vs coding
+
+These terms are often used interchangeably, but they are not exactly the same.
+
+| Programming | Coding |
+| --- | --- |
+| A broader problem-solving process | Writing instructions in a programming language |
+| Includes planning and designing solutions | Focuses on implementation |
+| Includes testing and debugging | Includes writing and modifying code |
+
+Coding is one part of programming.
+
+## 1.3 How does a computer execute a program?
+
+A processor executes **machine instructions**, which are represented using binary digits, or **bits**. A bit has two possible values: `0` or `1`.
+
+Writing machine instructions by hand is slow and error-prone. Programming languages give developers a more convenient way to express the same work, and other software translates it into something the computer can run.
+
+The text you write in a programming language is called **source code**. Different languages process it in different ways:
+
+- C is commonly compiled into machine code before the program runs.
+- Python's standard implementation, CPython, compiles source code into an intermediate form called **bytecode**, then executes that bytecode.
+- JavaScript engines combine interpretation with just-in-time compilation, which produces machine code while the program is running.
+
+<Diagram
+  code={`flowchart TD
+  A["Source code: hello.py"] --> B["Python compiler"]
+  B --> C["Bytecode"]
+  C --> D["Python virtual machine"]
+  D --> E["Output on your screen"]`}
+  caption="What happens when you run a Python file with CPython"
+  description="Flow from top to bottom: the source code in hello.py goes to the Python compiler, which produces bytecode. The Python virtual machine executes the bytecode, and the output appears on your screen."
+/>
+
+Both the compiler and the virtual machine are part of the Python program you install, so one command performs every step.
+
+## 1.4 What is a programming language?
+
+A programming language is a formal language used to express instructions that a computer can process.
+
+People communicate using Bengali, English, Hindi and many other languages. Similarly, developers communicate instructions to computers using programming languages.
+
+Every programming language has rules, called **syntax**, that determine how instructions must be written. This is valid Python syntax:
+
+```python
+print("Hello World")
+```
+
+This is not, because the closing parenthesis is missing:
+
+```python title="Invalid Python"
+print("Hello World"
+```
+
+<KeyIdea>A person would guess what you meant. Python does not guess.</KeyIdea>
+
+It stops and reports a syntax error instead.
+
+## 1.5 Introduction to Python
+
+Python is a high-level, general-purpose programming language known for its readable syntax and extensive ecosystem. It was created by Guido van Rossum and first released in 1991.
+
+It is widely used in artificial intelligence, machine learning, data science, web development, automation and scientific computing.
+
+### Why Python for LLM engineering?
+
+Python is one of the most important languages in AI engineering because of its ecosystem. These are some of the tools you will meet later in the curriculum:
+
+| Technology | Purpose |
+| --- | --- |
+| NumPy | Numerical computing |
+| pandas | Data manipulation |
+| scikit-learn | Machine learning |
+| PyTorch | Deep learning |
+| Transformers | Working with pretrained models |
+| LangChain | LLM application development |
+| LangGraph | Stateful agent workflows |
+| FastAPI | Building backend APIs |
+
+You do not need to install any of them now. Python lets us connect these technologies to build complete AI applications.
+
+## 1.6 Python's main characteristics
+
+**High-level.** Python hides many low-level hardware details, so you can focus on the problem you are solving.
+
+**Readable.** Python code is designed to be relatively easy to read and understand.
+
+**Dynamically typed.** You generally do not need to declare what type of data a variable holds. Python determines it while the program runs.
+
+```python
+name = "Sage"
+age = 20
+```
+
+**Large ecosystem.** Many thousands of packages are available for different engineering tasks.
+
+**Cross-platform.** Python programs can run on Windows, Linux and macOS, provided the required environment and dependencies are available.
+
+**Open source.** Python is available under an open-source license.
+
+These choices have a cost. Python code usually runs slower than equivalent C code, and some type mistakes appear only when the program runs. AI libraries reduce the speed problem by doing their heavy calculations in compiled code that Python controls.
+
+## 1.7 Installing Python and setting up the environment
+
+We will use three tools:
+
+- **Python**, the programming language.
+- **VS Code**, a code editor.
+- **A terminal**, a window where you run programs by typing commands.
+
+### Step 1: Install Python
+
+Download a stable Python 3 release for your operating system from the [official download page](https://www.python.org/downloads/).
+
+On Windows, if the installer offers to add Python to PATH, enable that option. PATH is the list of folders your terminal searches when you type a command.
+
+### Step 2: Verify the installation
+
+Open a new terminal and run:
+
+```bash
+python --version
+```
+
+On macOS and many Linux systems, the command is `python3`:
+
+```bash
+python3 --version
+```
+
+You should see a version number that starts with `Python 3`. If only `python3` works on your computer, use it wherever this chapter says `python`.
+
+### Step 3: Install VS Code
+
+Install [Visual Studio Code](https://code.visualstudio.com/). Then open its Extensions view, search for "Python", and install the extension published by Microsoft.
+
+### Step 4: Create your first project
+
+Create a folder named `llm-engineering`. Inside it, create a folder named `phase-01`, and inside that, a file named `hello.py`:
+
+```text title="Project structure"
+llm-engineering/
+└── phase-01/
+    └── hello.py
+```
+
+In VS Code, choose **File → Open Folder** and select `llm-engineering`.
+
+### Step 5: Write and run your first program
+
+Open `hello.py`, write this line, and save the file:
+
+```python title="hello.py"
+print("Hello, World!")
+```
+
+Choose **Terminal → New Terminal**. The terminal opens in `llm-engineering`, but your file is one level down in `phase-01`. Move into that folder with `cd`, which stands for "change directory":
+
+```bash
+cd phase-01
+```
+
+Now run the program:
+
+```bash
+python hello.py
+```
+
+```text title="Output"
+Hello, World!
+```
+
+You have written and executed your first Python program.
+
+## 1.8 Understanding print()
+
+Look again at the instruction you just used:
+
+```python
+print("Hello, World!")
+```
+
+- `print` is a built-in Python function: a named piece of functionality that is ready to use.
+- The parentheses `()` contain the information passed to the function.
+- `"Hello, World!"` is a **string**, which is Python's name for text. The quotation marks show where it starts and ends, and are not displayed.
+
+`print()` can display text, numbers and calculated results:
+
+```python
+print("Welcome to LLM Engineering")
+
+print(100)
+
+print(10 + 20)
+
+print("Python" + " Programming")
+```
+
+```text title="Output"
+Welcome to LLM Engineering
+100
+30
+Python Programming
+```
+
+The `+` adds numbers but joins strings. The space before `Programming` is inside the quotation marks, because Python does not add one for you.
+
+## 1.9 Understanding comments
+
+Comments are notes written inside source code for people. Python ignores them when it runs the program.
+
+A comment begins with `#` and continues to the end of the line:
+
+```python
+# Price of a single item, not the whole order
+price = 500
+quantity = 3
+
+print(price * quantity)
+```
+
+```text title="Output"
+1500
+```
+
+Use comments to explain why the code exists or what a reader could not guess. A comment such as `# multiply price by quantity` only repeats what the code already says.
+
+## 1.10 Common beginner mistakes
+
+| Mistake | Explanation |
+| --- | --- |
+| Missing quotation marks | Strings need matching quotation marks |
+| Missing parentheses | Every opening parenthesis needs a closing one |
+| Wrong capitalization | `Print` and `print` are different names |
+| Incorrect indentation | Spaces at the start of a line have meaning in Python |
+| Wrong terminal location | Python looks for the file in the terminal's current folder |
+| Python not in PATH | The terminal cannot find the `python` command |
+
+## 1.11 Reading error messages
+
+Errors are a normal part of programming. An error message tells you what Python could not understand and where it noticed the problem. Consider this file:
+
+```python title="hello.py (contains an error)"
+print("Hello World)
+```
+
+```text title="Error"
+  File "hello.py", line 1
+    print("Hello World)
+          ^
+SyntaxError: unterminated string literal (detected at line 1)
+```
+
+<KeyIdea>Read the last line first. It names the error.</KeyIdea>
+
+"Unterminated string literal" means that a string was opened but never closed. Next, look at the line number and the `^` marker, which points to where the string begins. The fix is to add the missing quotation mark:
+
+```python title="hello.py (fixed)"
+print("Hello World")
+```
+
+These are other errors you are likely to meet in this chapter. The exact wording can vary between Python versions.
+
+| Message | Likely cause | What to do |
+| --- | --- | --- |
+| `SyntaxError: '(' was never closed` | A closing parenthesis is missing | Add `)` |
+| `IndentationError: unexpected indent` | There are extra spaces at the start of a line | Remove them |
+| `NameError: name 'Print' is not defined` | A name is misspelled or has the wrong capitalization | Write `print` |
+| `can't open file ... No such file or directory` | The terminal is in the wrong folder | Use `cd` to move to the folder that contains the file |
+
+<Callout type="tip" title="Nothing changed after your fix?">
+  Check that you saved the file. Python runs the version on disk, not the unsaved text in your editor.
+</Callout>
+
+## 1.12 Practical exercises
+
+Try these without copying the earlier examples.
+
+**Exercise 1.** Write a program that displays your name.
+
+**Exercise 2.** Display your name, your learning goal and your programming language, using a separate `print()` for each.
+
+**Exercise 3.** Calculate and display the sum of 125, 250 and 375. Let Python do the addition.
+
+**Exercise 4.** Display this sentence: `I am learning Python for LLM Engineering.`
+
+**Exercise 5.** Write a program with three sections, and give each one a comment that explains its purpose.
+
+**Exercise 6.** Remove a quotation mark from one of your programs and run it. Read the error message, then fix the program. Repeat with a missing parenthesis.
+
+## 1.13 Further reading
+
+- [The Python Tutorial](https://docs.python.org/3/tutorial/), the official introduction to the language.
+- [About Python](https://www.python.org/about/), an overview from the Python project.
+- [Python in VS Code](https://code.visualstudio.com/docs/python/python-tutorial), a guided setup from the editor's documentation.
+- [PEP 8](https://peps.python.org/pep-0008/), the style guide for Python code.
+
+## 1.14 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="What is a computer program?">
+  A sequence of instructions, written for a computer, that performs a particular task.
+</Question>
+<Question ask="What is the difference between programming and coding?">
+  Coding is writing the instructions. Programming also includes planning the solution, testing it and debugging it.
+</Question>
+<Question ask="What is source code, and what does CPython turn it into?">
+  Source code is the text you write in a programming language. CPython compiles it into bytecode, which its virtual machine then executes.
+</Question>
+<Question ask="Why is Python useful for AI engineering?">
+  Mainly because of its ecosystem. Libraries for data, machine learning, LLMs and backends are all available from one readable language.
+</Question>
+<Question ask="What does the print() function do?">
+  It displays the value you pass to it, such as text, a number or the result of a calculation.
+</Question>
+<Question ask="What is the difference between code and comments?">
+  Python executes code and ignores comments. Comments are notes for the people who read the code.
+</Question>
+<Question ask="Which part of an error message should you read first?">
+  The last line, because it names the error. Then use the line number and the marker to find the cause.
+</Question>
+
+The next chapter covers variables, data types and operators: how Python stores information, and how it performs calculations and comparisons.

@@ -1,0 +1,27 @@
+---
+import { Info, Lightbulb, TriangleAlert } from '@lucide/astro';
+
+interface Props {
+  type?: 'note' | 'tip' | 'warning';
+  title?: string;
+}
+
+const variants = {
+  note: { Icon: Info, label: 'Note', hue: 'blue' },
+  tip: { Icon: Lightbulb, label: 'Tip', hue: 'green' },
+  warning: { Icon: TriangleAlert, label: 'Warning', hue: 'orange' },
+};
+
+const { type = 'note', title } = Astro.props;
+const { Icon, label, hue } = variants[type];
+---
+
+<aside
+  class="rounded-lg px-4 py-3"
+  style={`background: var(--${hue}-tint)`}
+>
+  <p class="flex items-center gap-2 font-bold" style={`color: var(--${hue}-ink)`}>
+    <Icon size={16} aria-hidden="true" />{title ?? label}
+  </p>
+  <div class="mt-1 [&>*+*]:mt-2"><slot /></div>
+</aside>

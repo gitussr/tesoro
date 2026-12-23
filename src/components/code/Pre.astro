@@ -1,0 +1,75 @@
+---
+/** Replaces <pre> in MDX: adds a label bar and a copy button around highlighted code. */
+import { Check, Copy } from '@lucide/astro';
+
+const props = Astro.props as Record<string, any>;
+const { 'data-title': title, 'data-language': language = 'text', ...attributes } = props;
+const names: Record<string, string> = {
+  python: 'Python',
+  bash: 'Terminal',
+  text: 'Text',
+  plaintext: 'Text',
+};
+const label = title ?? names[language] ?? language;
+// Output and errors follow the code that produced them, and are styled to match.
+const kind = title === 'Output' ? 'output' : title === 'Error' ? 'error' : 'source';
+---
+
+<figure class="overflow-hidden rounded-lg border border-border" data-code={kind}>
+  <figcaption class="flex items-center justify-between border-b border-border py-1 pl-4 pr-1 text-xs font-semibold text-muted">
+    {label}
+    <button type="button" class="icon-button group size-7" aria-label="Copy code" data-copy>
+      <Copy size={14} class="group-data-copied:hidden" aria-hidden="true" />
+      <Check size={14} class="hidden group-data-copied:block" aria-hidden="true" />
+    </button>
+  </figcaption>
+  <pre
+    {...attributes}
+    data-language={language}
+  ><slot /></pre>
+</figure>
+
+<style>
+  figure {
+    background: var(--code-bg);
+  }
+  [data-code='output'] {
+    background: var(--bg);
+  }
+  [data-code='error'] {
+    border-color: var(--red-ink);
+  }
+  [data-code='error'] figcaption {
+    border-color: var(--red-ink);
+    background: var(--red-tint);
+    color: var(--red-ink);
+  }
+  pre {
+    overflow-x: auto;
+    padding: 0.75rem 1rem;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    line-height: 1.65;
+  }
+</style>
+
+<script>
+  document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((button) => {
+    let timer: number | undefined;
+    button.addEventListener('click', async () => {
+      const code = button.closest('[data-code]')!.querySelector('pre')!.textContent!;
+      try {
+        await navigator.clipboard.writeText(code.trimEnd());
+        button.dataset.copied = '';
+        button.setAttribute('aria-label', 'Copied');
+      } catch {
+        button.setAttribute('aria-label', 'Copy failed');
+      }
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        delete button.dataset.copied;
+        button.setAttribute('aria-label', 'Copy code');
+      }, 2000);
+    });
+  });
+</script>

@@ -1,0 +1,8 @@
+---
+/** Hidden until lib/progress.ts finds the surrounding [data-chapter-id] complete. */
+import { CircleCheck } from '@lucide/astro';
+---
+
+<span data-done-mark hidden class="inline-flex flex-none align-[-0.2em]" style="color: var(--green-ink)">
+  <CircleCheck size={15} aria-hidden="true" /><span class="sr-only">(completed)</span>
+</span>

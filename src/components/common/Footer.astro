@@ -1,0 +1,22 @@
+---
+import { site } from '@/config/site';
+---
+
+<footer class="border-t border-border">
+  <div
+    class="mx-auto flex max-w-page flex-wrap items-center justify-between gap-x-8 gap-y-2 px-4 py-6 text-sm text-muted sm:px-6"
+  >
+    <p>{site.name}. LLM engineering from first principles.</p>
+    <nav aria-label="Footer" class="flex flex-wrap gap-x-6">
+      {
+        [...site.navigation, { label: 'Source on GitHub', href: site.repository }].map(
+          ({ label, href }) => (
+            <a href={href} class="inline-flex min-h-11 items-center hover:text-text hover:underline">
+              {label}
+            </a>
+          ),
+        )
+      }
+    </nav>
+  </div>
+</footer>

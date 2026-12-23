@@ -1,0 +1,79 @@
+---
+import { ArrowRight, Check } from '@lucide/astro';
+import type { Chapter } from '@/lib/docs';
+
+interface Props {
+  chapter: Chapter;
+  previous?: Chapter;
+  next?: Chapter;
+}
+
+const { chapter, previous, next } = Astro.props;
+---
+
+<section
+  aria-labelledby="chapter-end"
+  class="mt-14 rounded-2xl p-6 sm:p-8"
+  style="background: var(--tint); color: var(--ink)"
+>
+  <h2 id="chapter-end" class="text-2xl font-extrabold">
+    {next ? 'Ready for the next one?' : 'You have reached the end of this chapter'}
+  </h2>
+  <p class="mt-2">
+    {
+      next
+        ? `Next is Chapter ${next.entry.data.chapter}: ${next.entry.data.title}.`
+        : 'The next chapter is not published yet. The roadmap shows what is coming.'
+    }
+  </p>
+  <div class="mt-5 flex flex-wrap gap-3">
+    <button
+      type="button"
+      hidden
+      aria-pressed="false"
+      class="group button button-primary"
+      data-complete={chapter.entry.id}
+    >
+      <Check size={16} class="hidden group-aria-pressed:block" aria-hidden="true" />
+      <span data-complete-label>Mark as complete</span>
+    </button>
+    <a href={next?.href ?? '/roadmap'} rel={next && 'next'} class="button border-current">
+      {next ? 'Next chapter' : 'See the roadmap'}
+      <ArrowRight size={16} aria-hidden="true" />
+    </a>
+  </div>
+  <p role="status" class="mt-3 text-sm empty:hidden" data-complete-status></p>
+</section>
+
+{
+  previous && (
+    <p class="mt-6">
+      <a href={previous.href} rel="prev" class="text-muted hover:text-text hover:underline">
+        Previous: {previous.entry.data.title}
+      </a>
+    </p>
+  )
+}
+
+<script>
+  import { getCompleted, setCompleted } from '@/lib/progress';
+
+  const button = document.querySelector<HTMLButtonElement>('[data-complete]')!;
+  const label = button.querySelector('[data-complete-label]')!;
+  const status = document.querySelector('[data-complete-status]')!;
+  const id = button.dataset.complete!;
+
+  function sync() {
+    const done = getCompleted().has(id);
+    button.setAttribute('aria-pressed', String(done));
+    label.textContent = done ? 'Completed' : 'Mark as complete';
+  }
+
+  sync();
+  button.hidden = false;
+  button.addEventListener('click', () => {
+    const saved = setCompleted(id, !getCompleted().has(id));
+    status.textContent = saved ? '' : 'Your browser blocked saving, so progress was not recorded.';
+    sync();
+  });
+</script>

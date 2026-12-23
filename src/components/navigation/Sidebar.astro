@@ -1,0 +1,66 @@
+---
+import { ChevronRight } from '@lucide/astro';
+import { pad, phases } from '@/config/curriculum';
+import DoneMark from '@/components/common/DoneMark.astro';
+import { getChapters, type Chapter } from '@/lib/docs';
+
+interface Props {
+  current: Chapter;
+}
+
+const { current } = Astro.props;
+const chapters = await getChapters();
+---
+
+<nav aria-label="Curriculum">
+  <ul class="space-y-1">
+    {
+      phases.map((phase) => (
+        <li>
+          <details open={phase === current.phase} class="group">
+            <summary class="flex items-start gap-2 rounded-md px-2 py-1.5 text-sm font-semibold hover:bg-surface">
+              <span class="phase-badge" data-phase={phase.number}>
+                {pad(phase.number)}
+              </span>
+              <span class="flex-1 leading-snug">{phase.title}</span>
+              <ChevronRight
+                size={14}
+                class="mt-1 flex-none text-muted group-open:rotate-90"
+                aria-hidden="true"
+              />
+            </summary>
+            <ul class="mb-3 ml-5 mt-1 border-l border-border pl-4 text-sm">
+              {phase.modules.map((module) => {
+                const items = chapters.filter((chapter) => chapter.module === module);
+                return (
+                  <li class="py-1 leading-snug">
+                    <span class:list={[items.length ? 'font-semibold' : 'text-muted']}>
+                      {module.title}
+                    </span>
+                    {items.length === 0 && <span class="planned ml-1">Planned</span>}
+                    {items.length > 0 && (
+                      <ul class="mt-1">
+                        {items.map(({ entry, href }) => (
+                          <li>
+                            <a
+                              href={href}
+                              data-chapter-id={entry.id}
+                              aria-current={entry.id === current.entry.id ? 'page' : undefined}
+                              class="-ml-2 block rounded-md px-2 py-1 text-muted hover:text-text aria-[current=page]:bg-surface aria-[current=page]:font-semibold aria-[current=page]:text-accent"
+                            >
+                              Chapter {entry.data.chapter}: {entry.data.title} <DoneMark />
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+        </li>
+      ))
+    }
+  </ul>
+</nav>

@@ -1,0 +1,19 @@
+---
+/** Section heading. A leading number such as "1.4" is set in the phase color. */
+const { id } = Astro.props as { id?: string };
+const html = await Astro.slots.render('default');
+const [, number, text] = html.match(/^\s*(\d+\.\d+)\s+([\s\S]*)$/) ?? [, undefined, html];
+---
+
+<h2 id={id}>{number && <><span class="number">{number}</span>{' '}</>}<Fragment set:html={text} /></h2>
+
+<style>
+  .number {
+    display: block;
+    margin-bottom: 0.25rem;
+    color: var(--ink, var(--muted));
+    font-size: var(--text-lg);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+  }
+</style>

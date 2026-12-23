@@ -1,0 +1,212 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* ---------- Design tokens ---------- */
+
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #f8fafc;
+  --text: #17191c;
+  --muted: #5a616b;
+  --border: #e3e6ea;
+  --accent: #2563eb;
+  --code-bg: #f8fafc;
+
+  /* Palette. Each hue has a tint (background) and an ink that passes AA on that tint. */
+  --cyan-tint: #cffafe;    --cyan-ink: #0e6580;
+  --blue-tint: #dbeafe;    --blue-ink: #1d4ed8;
+  --purple-tint: #f3e8ff;  --purple-ink: #7e22ce;
+  --pink-tint: #fce7f3;    --pink-ink: #be185d;
+  --red-tint: #fee2e2;     --red-ink: #b91c1c;
+  --orange-tint: #ffedd5;  --orange-ink: #b03a0b;
+  --yellow-tint: #fef9c3;  --yellow-ink: #854d0e;
+  --green-tint: #dcfce7;   --green-ink: #166534;
+  --slate-tint: #e2e8f0;   --slate-ink: #334155;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #111316;
+  --surface: #181b1f;
+  --text: #e4e6e9;
+  --muted: #9ea5ae;
+  --border: #2a2e34;
+  --accent: #7db1ff;
+  --code-bg: #181b1f;
+
+  --cyan-tint: #0c3440;    --cyan-ink: #67e8f9;
+  --blue-tint: #172c54;    --blue-ink: #93c5fd;
+  --purple-tint: #341a52;  --purple-ink: #d8b4fe;
+  --pink-tint: #4a1531;    --pink-ink: #f9a8d4;
+  --red-tint: #4a1919;     --red-ink: #fca5a5;
+  --orange-tint: #462010;  --orange-ink: #fdba74;
+  --yellow-tint: #3d2c0b;  --yellow-ink: #fde047;
+  --green-tint: #103520;   --green-ink: #86efac;
+  --slate-tint: #2b323c;   --slate-ink: #cbd5e1;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+}
+
+@theme {
+  --font-sans: 'Manrope Variable', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, Consolas, monospace;
+
+  /* Base text is 14px. */
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.1875rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 2.25rem;
+  --text-4xl: 3.25rem;
+
+  --container-page: 80rem;
+  --container-reading: 42rem;
+}
+
+/* One hue per phase, used for its number badge. */
+[data-phase='1'] { --tint: var(--blue-tint);   --ink: var(--blue-ink); }
+[data-phase='2'] { --tint: var(--cyan-tint);   --ink: var(--cyan-ink); }
+[data-phase='3'] { --tint: var(--purple-tint); --ink: var(--purple-ink); }
+[data-phase='4'] { --tint: var(--pink-tint);   --ink: var(--pink-ink); }
+[data-phase='5'] { --tint: var(--orange-tint); --ink: var(--orange-ink); }
+[data-phase='6'] { --tint: var(--yellow-tint); --ink: var(--yellow-ink); }
+[data-phase='7'] { --tint: var(--green-tint);  --ink: var(--green-ink); }
+[data-phase='8'] { --tint: var(--red-tint);    --ink: var(--red-ink); }
+[data-phase='9'] { --tint: var(--slate-tint);  --ink: var(--slate-ink); }
+
+/* ---------- Base ---------- */
+
+@layer base {
+  html {
+    scroll-padding-top: 5rem;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    font-weight: 450; /* Manrope's regular weight is thin at 14px. */
+    line-height: 1.7;
+  }
+  h1, h2, h3 { line-height: 1.25; letter-spacing: -0.02em; text-wrap: balance; }
+  button, summary { cursor: pointer; }
+  summary { list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+}
+
+@layer components {
+  .icon-button {
+    display: inline-grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 6px;
+    color: var(--muted);
+  }
+  .icon-button:hover { background: var(--surface); color: var(--text); }
+
+  .button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.5rem 1.25rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-weight: 700;
+  }
+  .button:hover { border-color: var(--text); }
+  .button-primary { border-color: var(--text); background: var(--text); color: var(--bg); }
+  .button-primary:hover { border-color: var(--accent); background: var(--accent); }
+
+  .planned {
+    display: inline-block;
+    padding-inline: 0.375rem;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  .phase-badge {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    min-width: 1.625rem;
+    height: 1.375rem;
+    padding-inline: 0.25rem;
+    border-radius: 4px;
+    background: var(--tint);
+    color: var(--ink);
+    font-size: var(--text-xs);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---------- Chapter prose ---------- */
+  .prose > * + * { margin-top: 1rem; }
+  .prose h2 { margin-top: 3.5rem; font-size: var(--text-2xl); font-weight: 800; }
+  .prose h3 { margin-top: 2rem; font-size: var(--text-lg); font-weight: 700; }
+  .prose :is(h2, h3) + * { margin-top: 0.625rem; }
+  .prose :is(ul, ol) { padding-left: 1.375rem; }
+  .prose ul { list-style: disc; }
+  .prose ol { list-style: decimal; }
+  .prose li + li { margin-top: 0.25rem; }
+  .prose li::marker { color: var(--ink, var(--muted)); font-weight: 700; }
+  .prose strong { font-weight: 700; }
+  .prose a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+  .prose a:hover { text-decoration-thickness: 2px; }
+  .prose :not(pre) > code {
+    padding: 0.125rem 0.3125rem;
+    border-radius: 4px;
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--border);
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+  }
+  .prose table { width: 100%; border-collapse: collapse; }
+  .prose :is(th, td) {
+    padding: 0.625rem 1rem;
+    border-bottom: 1px solid var(--border);
+    overflow-wrap: anywhere;
+    text-align: left;
+    vertical-align: top;
+  }
+  .prose th { background: var(--tint, var(--surface)); color: var(--ink, inherit); font-weight: 700; }
+  .prose td:first-child { font-weight: 600; }
+
+  /* Output belongs to the code above it, so the two blocks are joined. */
+  .prose [data-code]:has(+ [data-code='output']) { border-bottom-right-radius: 0; border-bottom-left-radius: 0; }
+  .prose [data-code] + [data-code='output'] { margin-top: 0; border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
+}
+
+/* Shiki writes both themes inline; pick the dark one when it is active. */
+.astro-code { background-color: transparent !important; }
+[data-theme='dark'] .astro-code,
+[data-theme='dark'] .astro-code span { color: var(--shiki-dark) !important; }
+
+/* Comfortable touch targets, without making the layout looser for a mouse. */
+@media (pointer: coarse) {
+  .icon-button { min-width: 2.75rem; min-height: 2.75rem; }
+  [data-toc] a,
+  nav[aria-label='Breadcrumb'] a,
+  summary:has(+ div > [data-toc]),
+  nav[aria-label='Curriculum'] :is(a, summary) { min-height: 2.75rem; align-content: center; }
+  nav[aria-label='Breadcrumb'] li { display: flex; align-items: center; }
+  nav[aria-label='Breadcrumb'] a { display: inline-grid; }
+}

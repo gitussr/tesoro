@@ -1,0 +1,51 @@
+---
+import { Menu, X } from '@lucide/astro';
+import { site } from '@/config/site';
+---
+
+<button
+  type="button"
+  class="icon-button -ml-2 lg:hidden"
+  aria-label="Open curriculum menu"
+  aria-haspopup="dialog"
+  data-nav-open
+>
+  <Menu size={18} aria-hidden="true" />
+</button>
+
+<dialog
+  data-nav-dialog
+  aria-label="Curriculum menu"
+  class="m-0 h-dvh max-h-none w-80 max-w-[85vw] overflow-y-auto border-r border-border bg-bg p-4 text-text backdrop:bg-black/40"
+>
+  <form method="dialog" class="mb-2 flex justify-end">
+    <button class="icon-button" aria-label="Close curriculum menu">
+      <X size={18} aria-hidden="true" />
+    </button>
+  </form>
+  <nav aria-label="Site" class="mb-3 border-b border-border pb-3 font-semibold sm:hidden">
+    {
+      site.navigation.map(({ label, href }) => (
+        <a href={href} class="flex min-h-11 items-center rounded-md px-2 hover:bg-surface">
+          {label}
+        </a>
+      ))
+    }
+  </nav>
+  <slot />
+</dialog>
+
+<script>
+  const dialog = document.querySelector<HTMLDialogElement>('[data-nav-dialog]')!;
+  document
+    .querySelector('[data-nav-open]')!
+    .addEventListener('click', () => dialog.showModal());
+  // A click whose target is the dialog itself landed on the backdrop or its padding.
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog && event.clientX > dialog.getBoundingClientRect().right) {
+      dialog.close();
+    }
+  });
+  // Do not leave a modal open over the desktop layout after a resize.
+  matchMedia('(min-width: 64rem)').addEventListener('change', () => dialog.close());
+</script>
