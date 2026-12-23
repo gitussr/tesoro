@@ -189,11 +189,13 @@
   }
   .prose th { background: var(--tint, var(--surface)); color: var(--ink, inherit); font-weight: 700; }
   .prose td:first-child { font-weight: 600; }
-
-  /* Output belongs to the code above it, so the two blocks are joined. */
-  .prose [data-code]:has(+ [data-code='output']) { border-bottom-right-radius: 0; border-bottom-left-radius: 0; }
-  .prose [data-code] + [data-code='output'] { margin-top: 0; border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
 }
+
+/* Output belongs to the code above it, so the two blocks are joined. Unlayered, to override
+   the rounded utility on the block itself. */
+.prose [data-code]:has(+ [data-code='output']) { border-bottom-right-radius: 0; border-bottom-left-radius: 0; }
+.prose [data-code] + [data-code='output'] { margin-top: 0; border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
+
 
 /* Shiki writes both themes inline; pick the dark one when it is active. */
 .astro-code { background-color: transparent !important; }

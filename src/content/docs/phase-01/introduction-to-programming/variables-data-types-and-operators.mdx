@@ -1,0 +1,997 @@
+---
+title: Python Variables, Data Types and Operators
+description: How Python stores information, what kinds of values it works with, and how to calculate and compare them.
+chapter: 2
+difficulty: beginner
+studyTime: 3–4 hours
+prerequisites: [Chapter 1]
+tags: [python, variables, data types, operators]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Explain what a variable is and why programs use variables.
+- Create variables and assign values to them.
+- Identify Python's fundamental built-in data types.
+- Check and convert data types.
+- Use arithmetic, comparison, logical and assignment operators.
+- Explain the difference between `=` and `==`.
+- Read and fix common errors involving variables, types and operators.
+
+You should already be able to run a Python file and use `print()` and comments. If not, start with [Chapter 1](/docs/phase-01/introduction-to-programming/introduction-to-python).
+
+## 2.1 What is a variable?
+
+A program often needs to remember information while it runs. A shopping application, for example, works with a product name, its price and the quantity ordered.
+
+<KeyIdea>A variable is a name that refers to a value.</KeyIdea>
+
+```python
+product_name = "Notebook"
+price = 50
+quantity = 3
+
+print(product_name)
+print(price)
+print(quantity)
+```
+
+```text title="Output"
+Notebook
+50
+3
+```
+
+Here, `product_name` refers to the string `"Notebook"`, `price` to the integer `50`, and `quantity` to the integer `3`. Notice that `print(price)` has no quotation marks. With them, Python would display the word "price" instead of the value.
+
+Names make a program easier to understand. `price * quantity` explains itself, while `50 * 3` leaves the reader guessing.
+
+### A useful mental model
+
+Many tutorials describe a variable as a box that holds a value. A label is a better picture. The value exists on its own, and the variable is a label attached to it. You can move a label to another value, and one value can have several labels.
+
+Python's documentation calls this **binding** a name to an object. The next section shows why the difference matters.
+
+## 2.2 Creating and assigning variables
+
+Create a variable by writing a name, an equals sign (`=`) and a value:
+
+```python
+course = "LLM Engineering"
+number_of_modules = 36
+is_beginner_friendly = True
+```
+
+This is called **assignment**. The equals sign means "make this name refer to this value". It does not ask whether the two sides are equal.
+
+Python works out the right side first, then binds the name on the left to the result.
+
+### Reassigning a variable
+
+You can assign a different value to the same name later:
+
+```python
+status = "Beginner"
+print(status)
+
+status = "Intermediate"
+print(status)
+```
+
+```text title="Output"
+Beginner
+Intermediate
+```
+
+### Assigning one variable to another
+
+Before you read the output, predict what this program displays:
+
+```python
+first_number = 10
+second_number = first_number
+
+first_number = 20
+
+print(first_number)
+print(second_number)
+```
+
+```text title="Output"
+20
+10
+```
+
+The second line makes `second_number` refer to the same value as `first_number`, which is `10`. It does not link the two names. When `first_number` moves to `20`, `second_number` stays where it was.
+
+<Diagram
+  code={`flowchart TD
+  subgraph one["After second_number = first_number"]
+    direction LR
+    A1["first_number"] --> V1(["10"])
+    B1["second_number"] --> V1
+  end
+  subgraph two["After first_number = 20"]
+    direction LR
+    A2["first_number"] --> V3(["20"])
+    B2["second_number"] --> V2(["10"])
+  end
+  one --> two`}
+  caption="Assignment moves one label. It does not change the value or the other label."
+  description="Two stages. In the first, the names first_number and second_number both point to the value 10. In the second, after first_number is assigned 20, first_number points to 20 while second_number still points to 10."
+/>
+
+## 2.3 Rules for naming variables
+
+These names are valid:
+
+```python
+name = "Sage"
+student_age = 18
+price2 = 250
+_total = 500
+```
+
+These are not. Each line causes a syntax error:
+
+```python title="Invalid Python"
+2price = 250       # Begins with a digit
+student age = 18   # Contains a space
+class = "Python"   # Reserved keyword
+```
+
+The rules are:
+
+1. A name can contain letters, digits and underscores.
+2. It must begin with a letter or an underscore, not a digit.
+3. Spaces and hyphens are not allowed.
+4. Python's own keywords, such as `class`, `if` and `True`, cannot be used.
+5. Names are case-sensitive, so `name` and `Name` are two different variables.
+
+```python
+name = "Asha"
+Name = "Ravi"
+
+print(name)
+print(Name)
+```
+
+```text title="Output"
+Asha
+Ravi
+```
+
+### Python naming convention
+
+Python developers write variable names in **snake_case**: lowercase words joined by underscores.
+
+```python
+student_name = "Asha"
+total_price = 750
+number_of_students = 25
+```
+
+Choose names that describe the value. `total_price` is clearer than `tp`. The official recommendations are in [PEP 8's naming conventions](https://peps.python.org/pep-0008/#naming-conventions).
+
+<Callout type="warning" title="Do not reuse built-in names">
+  Python lets you name a variable `print` or `type`, but the original function then stops working in that program. If `print()` suddenly fails, check whether you have assigned something to `print`.
+</Callout>
+
+## 2.4 What are data types?
+
+A **data type** describes what kind of value something is and which operations work on it. You can divide a number, but you cannot divide a name.
+
+```python
+student_name = "Asha"      # text
+student_age = 18           # whole number
+course_fee = 2500.50       # number with a decimal point
+is_enrolled = True         # true or false
+```
+
+Python is **dynamically typed**. You do not declare a type before assigning a variable, because the type belongs to the value, not to the name.
+
+## 2.5 Fundamental data types
+
+### Integer (int)
+
+An integer is a whole number without a decimal point. It can be positive, negative or zero.
+
+```python
+age = 18
+temperature = -3
+
+print(age)
+print(type(age))
+```
+
+```text title="Output"
+18
+<class 'int'>
+```
+
+The built-in `type()` function reports what type a value is. Section 2.6 covers it in more detail.
+
+### Floating-point number (float)
+
+A float is a number with a decimal point.
+
+```python
+price = 49.99
+
+print(price)
+print(type(price))
+```
+
+```text title="Output"
+49.99
+<class 'float'>
+```
+
+Floats are useful for measurements and most calculations, but they can surprise you:
+
+```python
+print(0.1 + 0.2)
+```
+
+```text title="Output"
+0.30000000000000004
+```
+
+Computers store floats in binary, where many decimal fractions can only be approximated. This happens in most programming languages and is not a mistake in Python. When you need exact decimals, as in some financial calculations, Python provides the `decimal` module.
+
+### String (str)
+
+A string is a sequence of characters that represents text. Use single or double quotes, whichever makes the string easier to read.
+
+```python
+name = "Asha"
+city = 'Kolkata'
+
+print(name)
+print(type(name))
+```
+
+```text title="Output"
+Asha
+<class 'str'>
+```
+
+Triple quotes allow a string to span several lines:
+
+```python
+message = """Welcome to
+LLM Engineering."""
+
+print(message)
+```
+
+```text title="Output"
+Welcome to
+LLM Engineering.
+```
+
+### Boolean (bool)
+
+A Boolean is either `True` or `False`. The first letter must be a capital.
+
+```python
+is_logged_in = True
+
+print(is_logged_in)
+print(type(is_logged_in))
+```
+
+```text title="Output"
+True
+<class 'bool'>
+```
+
+Programs use Booleans to make decisions.
+
+### None (NoneType)
+
+`None` represents the absence of a value, such as information that has not been provided.
+
+```python
+middle_name = None
+
+print(middle_name)
+print(type(middle_name))
+```
+
+```text title="Output"
+None
+<class 'NoneType'>
+```
+
+`None` is not the same as `0`, `False` or an empty string. A price of `0` means the item is free. A price of `None` means you do not know the price.
+
+### Types you will meet later
+
+Python also has types that hold several values. A later chapter covers them in detail.
+
+| Type | Example | Typical use |
+| --- | --- | --- |
+| `list` | `[10, 20, 30]` | Ordered collection that can change |
+| `tuple` | `(10, 20, 30)` | Ordered collection that cannot change |
+| `set` | `{10, 20, 30}` | Collection of unique elements |
+| `dict` | `{"name": "Asha"}` | Values looked up by a key |
+
+## 2.6 Checking a type with type()
+
+A value that looks like a number may actually be text:
+
+```python
+age = 20
+age_text = "20"
+
+print(age)
+print(age_text)
+
+print(type(age))
+print(type(age_text))
+```
+
+```text title="Output"
+20
+20
+<class 'int'>
+<class 'str'>
+```
+
+Both values look the same when displayed. Only `type()` reveals that the second one is a string, because of its quotation marks.
+
+This matters in practice. Text typed by a user or read from a file usually arrives as strings, even when it contains numbers.
+
+## 2.7 Type conversion
+
+Converting a value from one type to another is called **type conversion**. Python provides a function for each target type: `int()`, `float()`, `str()` and `bool()`.
+
+```python
+age_text = "20"
+age_number = int(age_text)
+
+print(age_number + 1)
+print(float(100))
+print("My age is " + str(age_number))
+```
+
+```text title="Output"
+21
+100.0
+My age is 20
+```
+
+Conversion creates a new value. `age_text` is still the string `"20"`.
+
+### Converting to a Boolean
+
+```python
+print(bool(1))
+print(bool(0))
+print(bool("Python"))
+print(bool(""))
+print(bool("False"))
+```
+
+```text title="Output"
+True
+False
+True
+False
+True
+```
+
+Zero, `None`, the empty string and other empty collections convert to `False`. Most other values convert to `True`. That includes the string `"False"`, because it is not empty.
+
+### Conversion can fail
+
+```python
+age = int("twenty")
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "convert.py", line 1, in <module>
+    age = int("twenty")
+ValueError: invalid literal for int() with base 10: 'twenty'
+```
+
+`int()` understands digits, not words. It also rejects `int("19.5")`, because that text is not a whole number. When data comes from outside your program, expect that some of it will not convert.
+
+## 2.8 Understanding operators
+
+An **operator** is a symbol or keyword that performs an operation on one or more values. In `10 + 20`, the operator is `+`.
+
+Python has seven categories of operators:
+
+| Category | Examples | Purpose |
+| --- | --- | --- |
+| Arithmetic | `+` `-` `*` `/` | Calculate |
+| Comparison | `==` `<` `>=` | Compare two values |
+| Logical | `and` `or` `not` | Combine conditions |
+| Assignment | `=` `+=` | Set or update a variable |
+| Membership | `in` `not in` | Look inside a collection |
+| Identity | `is` `is not` | Check for the same object |
+| Bitwise | `&` `<<` | Work on individual bits |
+
+You will use the first four constantly. The last three are shorter topics that you should recognize.
+
+## 2.9 Arithmetic operators
+
+| Operator | Meaning | Example | Result |
+| --- | --- | --- | --- |
+| `+` | Addition | `10 + 5` | `15` |
+| `-` | Subtraction | `10 - 5` | `5` |
+| `*` | Multiplication | `10 * 5` | `50` |
+| `/` | Division | `10 / 5` | `2.0` |
+| `//` | Floor division | `11 // 5` | `2` |
+| `%` | Modulus (remainder) | `11 % 5` | `1` |
+| `**` | Exponentiation | `2 ** 3` | `8` |
+
+Addition, subtraction and multiplication work as you would expect:
+
+```python
+price = 50
+quantity = 4
+discount = 20
+
+total = price * quantity - discount
+
+print(total)
+```
+
+```text title="Output"
+180
+```
+
+### Division
+
+The `/` operator always gives a float when you divide integers, even when there is no remainder:
+
+```python
+total_marks = 450
+subjects = 5
+
+print(total_marks / subjects)
+```
+
+```text title="Output"
+90.0
+```
+
+### Floor division
+
+The `//` operator divides and then rounds **down** to a whole number:
+
+```python
+print(11 // 5)
+print(-11 // 5)
+```
+
+```text title="Output"
+2
+-3
+```
+
+The second result surprises many people. The exact answer is -2.2, and rounding down means moving toward the smaller number, which is -3. Floor division does not simply remove the decimal part.
+
+### Modulus
+
+The `%` operator gives the remainder after division. A number is even when dividing it by 2 leaves no remainder:
+
+```python
+print(11 % 5)
+print(12 % 2)
+print(13 % 2)
+```
+
+```text title="Output"
+1
+0
+1
+```
+
+### Exponentiation
+
+The `**` operator raises a number to a power:
+
+```python
+print(2 ** 3)
+print(5 ** 2)
+```
+
+```text title="Output"
+8
+25
+```
+
+## 2.10 Operator precedence
+
+When an expression has several operators, **precedence** decides which one Python applies first.
+
+```python
+print(10 + 5 * 2)
+print((10 + 5) * 2)
+```
+
+```text title="Output"
+20
+30
+```
+
+In the first line, multiplication happens before addition. In the second, the parentheses change the order.
+
+This is a simplified list, from first to last:
+
+1. Parentheses
+2. Exponentiation
+3. Multiplication, division, floor division and modulus
+4. Addition and subtraction
+5. Comparisons
+6. `not`
+7. `and`
+8. `or`
+
+<KeyIdea>When the order is not obvious, add parentheses.</KeyIdea>
+
+They cost nothing, and the next reader does not have to remember the list. The complete rules are in [Python's precedence reference](https://docs.python.org/3/reference/expressions.html#operator-precedence).
+
+## 2.11 Comparison operators
+
+Comparison operators compare two values and produce `True` or `False`.
+
+| Operator | Meaning | Example | Result |
+| --- | --- | --- | --- |
+| `==` | Equal to | `10 == 10` | `True` |
+| `!=` | Not equal to | `10 != 5` | `True` |
+| `>` | Greater than | `10 > 5` | `True` |
+| `<` | Less than | `5 < 10` | `True` |
+| `>=` | Greater than or equal to | `10 >= 10` | `True` |
+| `<=` | Less than or equal to | `5 <= 10` | `True` |
+
+```python
+age = 20
+
+print(age == 20)
+print(age > 18)
+print(age < 18)
+print(age == "20")
+```
+
+```text title="Output"
+True
+True
+False
+False
+```
+
+The last line is `False` because the integer `20` and the string `"20"` are different values.
+
+### = and == are different
+
+<KeyIdea>One equals sign assigns. Two equals signs compare.</KeyIdea>
+
+`age = 20` makes `age` refer to `20`. `age == 20` asks whether `age` is equal to `20` and leaves it unchanged. Confusing them is one of the most common mistakes in programming.
+
+## 2.12 Logical operators
+
+Logical operators combine or reverse conditions.
+
+```python
+age = 20
+has_id = True
+is_weekend = False
+is_holiday = True
+
+print(age >= 18 and has_id)
+print(is_weekend or is_holiday)
+print(not has_id)
+```
+
+```text title="Output"
+True
+True
+False
+```
+
+- `and` is true only when both conditions are true.
+- `or` is true when at least one condition is true.
+- `not` reverses a condition.
+
+This table shows every combination:
+
+| A | B | A and B | A or B |
+| --- | --- | --- | --- |
+| True | True | True | True |
+| True | False | False | True |
+| False | True | False | True |
+| False | False | False | False |
+
+### Short-circuit evaluation
+
+Python stops as soon as it knows the answer. If the left side of `and` is false, the result cannot be true, so Python never looks at the right side. You can use this to prevent errors:
+
+```python
+total = 100
+count = 0
+
+print(count != 0 and total / count > 10)
+```
+
+```text title="Output"
+False
+```
+
+Dividing by zero normally causes an error. Here the division never runs, because `count != 0` is already false.
+
+<Callout title="A detail to remember for later">
+  When the values are not Booleans, `and` and `or` return one of the original values. For example, `"" or "Guest"` gives `"Guest"`.
+</Callout>
+
+## 2.13 Assignment operators
+
+Updating a variable based on its current value is so common that Python has a short form for it:
+
+```python
+score = 50
+score += 10
+
+print(score)
+```
+
+```text title="Output"
+60
+```
+
+`score += 10` means `score = score + 10`. The other arithmetic operators have the same form:
+
+| Operator | Example | Same as |
+| --- | --- | --- |
+| `+=` | `x += 5` | `x = x + 5` |
+| `-=` | `x -= 5` | `x = x - 5` |
+| `*=` | `x *= 5` | `x = x * 5` |
+| `/=` | `x /= 5` | `x = x / 5` |
+| `//=` | `x //= 5` | `x = x // 5` |
+| `%=` | `x %= 5` | `x = x % 5` |
+| `**=` | `x **= 2` | `x = x ** 2` |
+
+## 2.14 Membership operators
+
+`in` and `not in` check whether a value exists inside a collection or a string.
+
+```python
+languages = ["Python", "JavaScript", "Java"]
+
+print("Python" in languages)
+print("PHP" in languages)
+print("PHP" not in languages)
+print("Script" in "JavaScript")
+```
+
+```text title="Output"
+True
+False
+True
+True
+```
+
+These checks are useful for validating input, such as confirming that a chosen option is on the list of allowed ones.
+
+## 2.15 Identity operators
+
+`is` and `is not` check whether two names refer to the same object.
+
+```python
+middle_name = None
+
+print(middle_name is None)
+print(middle_name is not None)
+```
+
+```text title="Output"
+True
+False
+```
+
+Identity is not the same as equality. Two objects can have equal values and still be separate:
+
+```python
+first_list = [1, 2, 3]
+second_list = [1, 2, 3]
+
+print(first_list == second_list)
+print(first_list is second_list)
+```
+
+```text title="Output"
+True
+False
+```
+
+Use `is` to check for `None`, and `==` to compare values such as numbers and strings.
+
+## 2.16 Bitwise operators
+
+Bitwise operators work on the individual bits of integers.
+
+| Operator | Meaning |
+| --- | --- |
+| `&` | Bitwise AND |
+| `\|` | Bitwise OR |
+| `^` | Bitwise XOR |
+| `~` | Bitwise NOT |
+| `<<` | Left shift |
+| `>>` | Right shift |
+
+```python
+print(5 & 3)
+print(5 | 3)
+```
+
+```text title="Output"
+1
+7
+```
+
+To see why, write both numbers in binary and compare them column by column. AND gives `1` where both bits are `1`. OR gives `1` where at least one is.
+
+```text title="The calculation in binary"
+    5 = 0101        5 = 0101
+    3 = 0011        3 = 0011
+        ----            ----
+  AND = 0001 = 1   OR = 0111 = 7
+```
+
+These operators appear in low-level programming, flags and binary data. Most beginner programs do not need them, but you should recognize them.
+
+## 2.17 A practical program
+
+A customer buys three notebooks at 50 each and receives a discount of 20. This program calculates the bill:
+
+```python title="bill.py"
+product_name = "Notebook"
+price = 50
+quantity = 3
+discount = 20
+
+subtotal = price * quantity
+final_amount = subtotal - discount
+
+print("Product:", product_name)
+print("Price:", price)
+print("Quantity:", quantity)
+print("Subtotal:", subtotal)
+print("Discount:", discount)
+print("Final amount:", final_amount)
+```
+
+```text title="Output"
+Product: Notebook
+Price: 50
+Quantity: 3
+Subtotal: 150
+Discount: 20
+Final amount: 130
+```
+
+`print()` accepts several values separated by commas. It puts a space between them and does not need `str()` for the numbers.
+
+All the inputs are at the top. To calculate a different bill, change those values and leave the calculation alone. That is the practical benefit of variables.
+
+## 2.18 Common errors and debugging
+
+### Using an undefined variable
+
+```python
+print(student_name)
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 1, in <module>
+    print(student_name)
+NameError: name 'student_name' is not defined
+```
+
+Python does not know this name. Check the spelling and capitalization first, then check that the assignment comes before the line that uses it.
+
+### Mixing incompatible types
+
+```python
+age = 20
+print("Age: " + age)
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 2, in <module>
+    print("Age: " + age)
+TypeError: can only concatenate str (not "int") to str
+```
+
+Python will not guess whether `+` should add or join. Convert the number yourself, or use an **f-string**, which inserts values into text wherever you write braces:
+
+```python
+age = 20
+
+print("Age: " + str(age))
+print(f"Age: {age}")
+```
+
+```text title="Output"
+Age: 20
+Age: 20
+```
+
+### Dividing by zero
+
+```python
+result = 10 / 0
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 1, in <module>
+    result = 10 / 0
+ZeroDivisionError: division by zero
+```
+
+Check the divisor before you divide. This version uses `if` and `else`, which the next chapter explains. For now, read it as plain English:
+
+```python
+divisor = 0
+
+if divisor != 0:
+    print(10 / divisor)
+else:
+    print("Cannot divide by zero.")
+```
+
+```text title="Output"
+Cannot divide by zero.
+```
+
+### Converting text that is not a number
+
+`int("hello")` causes the `ValueError` you saw in section 2.7. Display the value and its type just before the conversion to see what your program really received.
+
+<Callout type="tip" title="A debugging habit">
+  When a result looks wrong, add `print(type(value))` before the line that uses it. Many beginner bugs are a string where you expected a number.
+</Callout>
+
+## 2.19 Practical exercises
+
+Write your own version of each program before you open the solution. Yours can look different and still be correct.
+
+**Exercise 1.** Create variables for your name, age, city and learning goal. Display all four.
+
+**Exercise 2.** Create two number variables. Display their sum, difference, product and quotient.
+
+**Exercise 3.** Calculate the area (length × width) and perimeter (2 × (length + width)) of a rectangle.
+
+<Question ask="Solution for exercise 3">
+
+```python
+length = 8
+width = 5
+
+print("Area:", length * width)
+print("Perimeter:", 2 * (length + width))
+```
+
+```text title="Output"
+Area: 40
+Perimeter: 26
+```
+
+</Question>
+
+**Exercise 4.** Convert a temperature from Celsius to Fahrenheit. The formula is Fahrenheit = (Celsius × 9/5) + 32.
+
+<Question ask="Solution for exercise 4">
+
+```python
+celsius = 25
+fahrenheit = (celsius * 9 / 5) + 32
+
+print(fahrenheit)
+```
+
+```text title="Output"
+77.0
+```
+
+</Question>
+
+**Exercise 5.** Use the modulus operator to display `True` if a number is even and `False` if it is odd.
+
+<Question ask="Solution for exercise 5">
+
+```python
+number = 7
+
+print(number % 2 == 0)
+```
+
+```text title="Output"
+False
+```
+
+</Question>
+
+**Exercise 6.** Create two number variables and compare them with all six comparison operators. Predict each result before you run the program.
+
+**Exercise 7.** Create variables for a student's marks and attendance. Display whether the marks are at least 40 and the attendance is at least 75.
+
+<Question ask="Solution for exercise 7">
+
+```python
+marks = 62
+attendance = 70
+
+print(marks >= 40 and attendance >= 75)
+```
+
+```text title="Output"
+False
+```
+
+The marks are high enough, but the attendance is not, and `and` needs both.
+
+</Question>
+
+**Exercise 8.** Write a calculator that stores two numbers and displays the result of all four basic operations, using f-strings and descriptive names. Then set the second number to zero, run it, and explain the error in your own words.
+
+## 2.20 Further reading
+
+- [Built-in types](https://docs.python.org/3/library/stdtypes.html), with every operation each type supports.
+- [Built-in functions](https://docs.python.org/3/library/functions.html), including `type()`, `int()` and `str()`.
+- [Expressions](https://docs.python.org/3/reference/expressions.html), the precise rules for operators.
+- [Data model](https://docs.python.org/3/reference/datamodel.html), for a deeper look at names and objects. It is advanced, so treat it as a reference.
+
+## 2.21 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="What is a variable?">
+  A name that refers to a value.
+</Question>
+<Question ask="What does the assignment operator = do?">
+  It works out the value on the right and makes the name on the left refer to it.
+</Question>
+<Question ask="What is the difference between an integer and a float?">
+  An integer is a whole number. A float has a decimal point and may be an approximation.
+</Question>
+<Question ask="What are the two Boolean values?">
+  `True` and `False`, both starting with a capital letter.
+</Question>
+<Question ask="What does type() tell you, and when is it useful?">
+  It gives the type of a value. It helps when something looks like a number but is really a string.
+</Question>
+<Question ask="What is type conversion, and can it fail?">
+  It creates a value of another type, as `int("20")` does. It fails with a `ValueError` when the text does not represent such a value.
+</Question>
+<Question ask="What is the difference between / and //?">
+  `/` gives the exact quotient as a float. `//` rounds the quotient down to a whole number.
+</Question>
+<Question ask="What does the modulus operator % calculate?">
+  The remainder after division. For example, `11 % 5` is `1`.
+</Question>
+<Question ask="What is the difference between = and ==?">
+  `=` assigns a value to a name. `==` checks whether two values are equal.
+</Question>
+<Question ask="What is the difference between and and or?">
+  `and` needs both conditions to be true. `or` needs at least one.
+</Question>
+<Question ask="What is the difference between == and is?">
+  `==` checks whether two values are equal. `is` checks whether they are the same object.
+</Question>
+<Question ask="What happens when a program divides a number by zero?">
+  Python raises a `ZeroDivisionError`, and the program stops unless it handles the error.
+</Question>
+
+The next chapter covers conditions and loops: how programs make decisions and repeat instructions.

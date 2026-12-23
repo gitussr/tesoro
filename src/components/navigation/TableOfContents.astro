@@ -1,28 +1,51 @@
 ---
+/** Lists every section. Subsections appear only while their section is being read. */
 import type { MarkdownHeading } from 'astro';
 
 interface Props {
   headings: MarkdownHeading[];
 }
 
-const { headings } = Astro.props;
+interface Section extends MarkdownHeading {
+  children: MarkdownHeading[];
+}
+
+const sections: Section[] = [];
+for (const heading of Astro.props.headings) {
+  if (heading.depth === 2) sections.push({ ...heading, children: [] });
+  else sections.at(-1)?.children.push(heading);
+}
+
+const linkClass =
+  '-ml-px block border-l border-transparent py-1 leading-snug text-muted hover:text-text ' +
+  'aria-[current=location]:border-accent aria-[current=location]:font-semibold aria-[current=location]:text-text';
 ---
 
 <ul class="border-l border-border text-sm" data-toc>
   {
-    headings.map(({ depth, slug, text }) => (
+    sections.map(({ slug, text, children }) => (
       <li>
-        <a
-          href={`#${slug}`}
-          class:list={[
-            '-ml-px block border-l border-transparent py-1 leading-snug text-muted hover:text-text',
-            'aria-[current=location]:border-accent aria-[current=location]:font-semibold aria-[current=location]:text-text',
-            depth === 2 ? 'pl-3' : 'pl-6',
-          ]}
-        >
+        <a href={`#${slug}`} class:list={[linkClass, 'pl-3']}>
           {text}
         </a>
+        {children.length > 0 && (
+          <ul class="subsections">
+            {children.map((child) => (
+              <li>
+                <a href={`#${child.slug}`} class:list={[linkClass, 'pl-6']}>
+                  {child.text}
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
       </li>
     ))
   }
 </ul>
+
+<style>
+  li:not(:has([aria-current])) > .subsections {
+    display: none;
+  }
+</style>
