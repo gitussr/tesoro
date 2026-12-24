@@ -1,0 +1,1199 @@
+---
+title: Python Classes and Objects
+description: How to keep data and methods together, check changes to an object, and use classes to build a student manager that saves its records in JSON.
+chapter: 9
+difficulty: beginner
+studyTime: 6–8 hours
+prerequisites: [Chapter 8]
+tags: [python, classes, objects, inheritance, dataclasses]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Decide when a class would help and when a function or dictionary is enough.
+- Give each object its own data and write methods that use it.
+- Explain which object `self` refers to in a method call.
+- Find out why a change to one student's marks can affect another student.
+- Choose how Python displays and compares your objects.
+- Check a value both when you create an object and when you change it.
+- Build an object from a dictionary and save its data again.
+- Choose between composition and inheritance.
+- Use a dataclass to write a short definition for a record.
+
+You should already be able to raise and handle exceptions. If not, start with [Chapter 8](/docs/phase-01/intermediate-python/errors-and-exceptions).
+
+## 9.1 What goes into a student record?
+
+In the [student manager from Chapter 7](/docs/phase-01/intermediate-python/files-and-persistence#712-project-a-student-manager-that-remembers), each student has an ID, a name and a mark. Suppose a teacher wants a list of the students who passed.
+
+```python
+def add_student(students, name, marks):
+    student = {"id": len(students) + 1, "name": name.strip(), "marks": marks}
+    students.append(student)
+
+
+def passed(student):
+    return student["marks"] >= 40
+
+
+students = []
+add_student(students, " Rahul ", 40)
+add_student(students, "Priya", 85)
+
+for student in students:
+    if passed(student):
+        print(student["name"])
+```
+
+```text title="Output"
+Rahul
+Priya
+```
+
+Now try `passed` with a record from another school's file. The other school calls the field `"mark"`.
+
+```python
+def passed(student):
+    return student["marks"] >= 40
+
+
+student = {"id": 3, "name": "Riya", "mark": 78}
+print(passed(student))
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 6, in <module>
+    print(passed(student))
+  File "error.py", line 2, in passed
+    return student["marks"] >= 40
+KeyError: 'marks'
+```
+
+The mistake only came to light when you asked whether Riya passed. You could have saved the dictionary and closed the program hours earlier.
+
+You could write a function that builds a dictionary from each row of the file. You would then have several functions that all need to agree on what a student looks like. Which values must you supply? How do you check a mark? How do you decide who passed?
+
+Python lets you define a type with a name of your own, `Student`. You can put the answers to those questions together in its definition.
+
+## 9.2 Classes, objects and attributes
+
+You have already defined a [class for an exception](/docs/phase-01/intermediate-python/errors-and-exceptions#89-defining-your-own-exception). Start with an empty class for a student.
+
+```python
+class Student:
+    pass
+
+
+rahul = Student()
+priya = Student()
+rahul.name = "Rahul"
+priya.name = "Priya"
+
+print(type(rahul))
+print(rahul.name)
+print(priya.name)
+```
+
+```text title="Output"
+<class '__main__.Student'>
+Rahul
+Priya
+```
+
+- `class Student:` defines a **class**, a new type. By convention, class names start with a capital letter. For several words, use a capital for each, as in `StudentManager`.
+- `Student()` creates an **object** of that type. We call it an **instance** of `Student`. Each call here creates a separate student.
+- An **attribute** is a named part of an object. You reach it with a dot. `rahul.name` belongs to one student and `priya.name` to the other.
+
+You have been using objects all along. A list is an instance of `list`. The `__main__` in the output tells you that Python found `Student` in the [file you ran](/docs/phase-01/intermediate-python/modules-and-packages#66-running-and-importing-the-same-file).
+
+Try moving `print(priya.name)` above `priya.name = "Priya"`. You get an `AttributeError`. Nothing in the empty class says that a student needs a name. We still have the problem from section 9.1.
+
+## 9.3 Giving each object a starting value
+
+How can you require a mark each time you create a student? Give the class a method called `__init__` with a parameter for each value you need.
+
+Run each example in a fresh file. Each time you see `class Student:`, you have the whole definition for that example.
+
+```python
+class Student:
+    def __init__(self, name, marks):
+        self.name = name.strip()
+        self.marks = marks
+
+
+rahul = Student(" Rahul ", 40)
+priya = Student("Priya", 85)
+print(rahul.name, rahul.marks)
+print(priya.name, priya.marks)
+```
+
+```text title="Output"
+Rahul 40
+Priya 85
+```
+
+There are three parameters in the definition and only two arguments in each call. Where does the value for `self` come from?
+
+1. When you call `Student(" Rahul ", 40)`, Python creates a new student.
+2. Python calls `__init__` with that student as the first argument, followed by `" Rahul "` and `40`.
+3. Inside `__init__`, `self` refers to the new student. The two assignments give it a name and a mark.
+4. Once `__init__` finishes, the call to `Student` gives you the object. The assignment gives it the name `rahul`.
+
+On the second call, `self` refers to a different student. `self` is the conventional name for this parameter. Python supplies the object even if you choose another name.
+
+### Why write the name twice?
+
+In `self.name = name.strip()`, `name` on the right is a [local variable](/docs/phase-01/introduction-to-programming/functions#58-variable-scope). The attribute on the left stays with the student after the call ends. You could write `self.name = full_name.strip()` if you called the parameter `full_name`.
+
+Try `riya = Student("Riya")`. This time you get a `TypeError` about the missing argument `marks` on the line that tried to create the incomplete record. `Student("Riya", 140)` would still work. Section 9.8 deals with that.
+
+<Callout type="note" title="Two underscores on each side">
+  Python gives certain names a special meaning. Spell `__init__` with two underscores before and after `init`. It sets up the object Python has just created. Leave out the `return` statement. Returning the student from `__init__` raises a `TypeError`.
+</Callout>
+
+## 9.4 Writing methods
+
+You call [a list's append method](/docs/phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#46-adding-items) with `students.append(rahul)`. How would you write a method you could call with `rahul.passed()`?
+
+Define it inside the class, at the same level as `__init__`. The first parameter works the same way in both methods.
+
+```python
+class Student:
+    def __init__(self, name, marks):
+        self.name = name.strip()
+        self.marks = marks
+
+    def passed(self):
+        return self.marks >= 40
+
+    def add_bonus(self, points):
+        self.marks = min(100, self.marks + points)
+
+
+amit = Student("Amit", 38)
+print(amit.passed())
+amit.add_bonus(2)
+print(amit.marks, amit.passed())
+```
+
+```text title="Output"
+False
+40 True
+```
+
+`passed` answers a question. `add_bonus` changes the student. The call to `min` keeps the mark at 100 if the addition would take it higher. For now we assume the points are whole numbers above zero.
+
+You can also call these methods through the class. Then you supply the student yourself.
+
+| You write | The same call using the class |
+| --- | --- |
+| `amit.passed()` | `Student.passed(amit)` |
+| `amit.add_bonus(2)` | `Student.add_bonus(amit, 2)` |
+
+`amit.passed` on its own gives you the method. As with [other functions](/docs/phase-01/introduction-to-programming/functions#510-functions-are-values), you need the parentheses to run it. Try `if amit.passed:` with a mark of 38. The condition succeeds because the method itself is truthy.
+
+<KeyIdea>In `amit.add_bonus(2)`, Python supplies `amit` as `self`. You supply only the number of points.</KeyIdea>
+
+## 9.5 Two names for one student
+
+Suppose a teacher wants to see the effect of a two-point bonus before giving it to Amit. Will the original result be safe?
+
+```python
+class Student:
+    def __init__(self, name, marks):
+        self.name = name
+        self.marks = marks
+
+
+original = Student("Amit", 38)
+trial = original
+trial.marks += 2
+print(original.marks)
+print(trial is original)
+
+trial = Student("Amit", 38)
+print(trial is original)
+print(original.marks)
+```
+
+```text title="Output"
+40
+True
+False
+40
+```
+
+These students are **mutable**. You can change their attributes. Just as with [two names for one list](/docs/phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#410-two-names-one-list), the first assignment to `trial` gives you a second way to reach the same object.
+
+`is` tests **identity**. It asks whether both sides refer to the very same object. Giving `trial` a new student later leaves the first student's mark at 40.
+
+If all you need is the proposed mark, use `proposed = original.marks + 2` before you change anything. You can then decide whether to assign it to `original.marks`.
+
+## 9.6 Instance attributes and class attributes
+
+The school now holds several tests. Give each student a list of scores. Predict what Priya will see when you enter a score for Rahul.
+
+```python
+class Student:
+    scores = []
+
+    def __init__(self, name):
+        self.name = name
+
+
+rahul = Student("Rahul")
+priya = Student("Priya")
+rahul.scores.append(75)
+print(priya.scores)
+print(rahul is priya)
+print(rahul.scores is priya.scores)
+```
+
+```text title="Output"
+[75]
+False
+True
+```
+
+This time there really are two students. Why does Priya have Rahul's score?
+
+`self.name` is an **instance attribute**. Each call to `__init__` sets it on the student being created. `scores` is a **class attribute**. Python ran `scores = []` once, when it ran the class definition.
+
+For these ordinary attributes, Python looks on the instance first. Neither student has a `scores` attribute of their own, so both find `Student.scores`. Calling `append` changes that one list.
+
+<Diagram
+  code={`flowchart TD
+  A["Rahul"] --> C["Student.scores"]
+  B["Priya"] --> C
+  C --> D["One list with 75"]`}
+  caption="Two students reach the same list through the class"
+  description="Rahul and Priya are separate instances. Both look up scores on the Student class and find the list containing 75."
+/>
+
+### A value worth sharing
+
+The pass mark may be the same for every student. Keep it on the class and create the list inside `__init__`.
+
+```python
+class Student:
+    pass_mark = 40
+
+    def __init__(self, name):
+        self.name = name
+        self.scores = []
+
+
+rahul = Student("Rahul")
+priya = Student("Priya")
+rahul.scores.append(75)
+print(rahul.scores, priya.scores)
+
+rahul.pass_mark = 50
+Student.pass_mark = 45
+print(rahul.pass_mark, priya.pass_mark)
+```
+
+```text title="Output"
+[75] []
+50 45
+```
+
+Why does Rahul still need 50? Assigning to `rahul.pass_mark` gave Rahul an instance attribute. It hides the class attribute when you look up `rahul.pass_mark`. Priya still uses the value on the class.
+
+<KeyIdea>To give each instance a fresh list, run `self.scores = []` each time you set up an instance.</KeyIdea>
+
+## 9.7 Displaying and comparing objects
+
+Suppose you read a result from a file twice. You want to show it to the student, inspect it while debugging and check whether the second reading agrees with the first.
+
+Python already has three ways to ask for these things. You can tell it what to do for your type by writing **special methods**, names like `__init__` with two underscores on each side.
+
+| When you write | Python uses | What you want |
+| --- | --- | --- |
+| `str(result)` | `__str__` | Text for the reader |
+| `repr(result)` | `__repr__` | Text for debugging |
+| `first == second` | `__eq__` | A test for equality |
+
+Let two results count as equal if both the student ID and the mark match.
+
+```python
+class Result:
+    def __init__(self, student_id, marks):
+        self.student_id = student_id
+        self.marks = marks
+
+    def __str__(self):
+        return f"Student {self.student_id} scored {self.marks}."
+
+    def __repr__(self):
+        return f"Result(student_id={self.student_id}, marks={self.marks})"
+
+    def __eq__(self, other):
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.student_id == other.student_id and self.marks == other.marks
+
+
+first = Result(3, 78)
+second = Result(3, 78)
+print(first)
+print(repr(first))
+print([first, second])
+print(first == second)
+print(first is second)
+print(first == 78)
+```
+
+```text title="Output"
+Student 3 scored 78.
+Result(student_id=3, marks=78)
+[Result(student_id=3, marks=78), Result(student_id=3, marks=78)]
+True
+False
+False
+```
+
+`print(first)` uses `str`. When Python displays a list, it uses `repr` for each item. Both methods must return strings. If you replace `return` with `print`, the method returns `None` and Python raises a `TypeError`.
+
+### What counts as equal?
+
+Remove `__eq__` and run the program again. The two results now compare unequal. With the default comparison for this class, only another reference to the same object would compare equal.
+
+In `first == 78`, the number has no `student_id`. Returning the special value `NotImplemented` tells Python that this method cannot compare the pair. Python can try the other object's comparison. If neither side handles `==`, Python falls back to identity.
+
+There is one side effect. Once a class defines `__eq__`, you can no longer put its objects in a set or use them as dictionary keys. Python raises a `TypeError` that says `unhashable type`.
+
+Try `second.marks = 79` before the comparisons. Which lines of output change?
+
+## 9.8 Keeping a mark valid
+
+You could use the [check from section 8.7](/docs/phase-01/intermediate-python/errors-and-exceptions#87-raising-an-exception) in `__init__`. That would catch `Student("Riya", 140)`. What would stop someone writing `riya.marks = 140` on the very next line?
+
+A **property** lets you run a function when someone reads an attribute. You can also supply a **setter**, a function that runs when someone assigns to it.
+
+A line starting with `@` is called a **decorator**. It changes the function or class just below it. Here `@property` changes how you read `marks` and `@marks.setter` adds the rule for assigning to it.
+
+```python
+class Student:
+    def __init__(self, name, marks):
+        self.name = name
+        self.marks = marks
+
+    @property
+    def marks(self):
+        return self._marks
+
+    @marks.setter
+    def marks(self, value):
+        if type(value) is not int:
+            raise TypeError("Use a whole number.")
+        if not 0 <= value <= 100:
+            raise ValueError("Use a mark from 0 to 100.")
+        self._marks = value
+
+
+riya = Student("Riya", 78)
+riya.marks = 80
+try:
+    riya.marks = 140
+except ValueError as error:
+    print(error)
+
+print(riya.marks)
+```
+
+```text title="Output"
+Use a mark from 0 to 100.
+80
+```
+
+You read `riya.marks` without parentheses. Python calls the method under `@property` for you. To see why it returns 80, follow the three assignments.
+
+1. In `__init__`, `self.marks = marks` calls the setter with `78`. The checks pass and the setter stores 78 in `self._marks`.
+2. `riya.marks = 80` calls the same setter. It replaces 78 with 80.
+3. `riya.marks = 140` raises a `ValueError` before the assignment to `self._marks`. Reading `riya.marks` still gives you 80.
+
+The single leading underscore in `_marks` means "for use inside this class" by convention. Python still lets you write `riya._marks = 140`. Doing so skips the check.
+
+Why use two names? If the last line of the setter were `self.marks = value`, that line would call the setter again. The calls would continue until Python raised a [recursion error](/docs/phase-01/introduction-to-programming/functions#513-recursion).
+
+<Callout type="tip" title="A value you can only read">
+  Leave out the setter to make a property read-only. For example, a student manager could set `self._id` once in `__init__` and offer a property called `id`. An assignment to `student.id` would then raise an `AttributeError`.
+</Callout>
+
+## 9.9 Creating an object from a dictionary
+
+When you [load a student from JSON](/docs/phase-01/intermediate-python/files-and-persistence#79-json-files), you have a dictionary. You want to write `Student.from_dict(row)`. Which student should be `self`? You have yet to create one.
+
+A **class method** receives the class as its first argument. By convention you call that parameter `cls`. Call `cls(...)` to create an instance in the usual way.
+
+```python
+class Student:
+    def __init__(self, name, marks):
+        self.name = name.strip()
+        self.marks = marks
+
+    @classmethod
+    def from_dict(cls, row):
+        return cls(row["name"], row["marks"])
+
+    def to_dict(self):
+        return {"name": self.name, "marks": self.marks}
+
+
+row = {"name": " Riya ", "marks": 78}
+student = Student.from_dict(row)
+print(student.name)
+print(student.to_dict())
+
+try:
+    Student.from_dict({"name": "Amit", "mark": 65})
+except KeyError as error:
+    print("Missing field:", error)
+```
+
+```text title="Output"
+Riya
+{'name': 'Riya', 'marks': 78}
+Missing field: 'marks'
+```
+
+`@classmethod` makes Python supply `Student` as `cls` here. `cls(row["name"], row["marks"])` calls `Student(" Riya ", 78)`, so the usual `__init__` removes the spaces. This second way to create a student is called an **alternative constructor**.
+
+The missing `"marks"` from section 9.1 now comes to light as you read the row. Going the other way, `to_dict` needs a particular student's values, so it takes `self`.
+
+You may also see `@staticmethod`. A **static method** receives neither the instance nor the class automatically, so a separate function often works just as well.
+
+## 9.10 Composition
+
+A chat program needs to remember who wrote each message. It also needs to keep the messages in order. Which of those jobs belongs to one message?
+
+Let a `Message` hold the role of the writer and the text. Let a `Conversation` keep a list of `Message` objects. Building one object out of other objects this way is called **composition**.
+
+```python
+class Message:
+    def __init__(self, role, text):
+        self.role = role
+        self.text = text
+
+    def __str__(self):
+        return f"{self.role}: {self.text}"
+
+
+class Conversation:
+    def __init__(self):
+        self.messages = []
+
+    def add(self, role, text):
+        self.messages.append(Message(role, text))
+
+    def show(self):
+        for message in self.messages:
+            print(message)
+
+
+chat = Conversation()
+chat.add("user", "What is half of 90?")
+chat.add("assistant", "45")
+chat.show()
+```
+
+```text title="Output"
+user: What is half of 90?
+assistant: 45
+```
+
+You supplied both lines. No request went to a model. To change how one line looks, edit `Message.__str__`. To show only the last two messages, change the loop in `Conversation.show` to use `self.messages[-2:]`.
+
+Where would you put a method to count the messages? It needs the whole list, so it belongs on `Conversation`.
+
+## 9.11 Inheritance
+
+Suppose a school prints a name label for each person who enters the building. Every person has a name. A visitor's label must also show whom they came to see.
+
+A visitor is a kind of person. With **inheritance**, you can define `Visitor` as a more specific kind of `Person`. We call `Person` the **base class** and `Visitor` a **subclass**.
+
+```python
+class Person:
+    def __init__(self, name):
+        self.name = name.strip()
+
+    def label(self):
+        return self.name
+
+    def show(self):
+        print(self.label())
+
+
+class Visitor(Person):
+    def __init__(self, name, host):
+        super().__init__(name)
+        self.host = host
+
+    def label(self):
+        return f"{super().label()} visiting {self.host}"
+
+
+person = Person("Priya")
+visitor = Visitor(" Amit ", "Priya")
+person.show()
+visitor.show()
+print(isinstance(visitor, Visitor))
+print(isinstance(visitor, Person))
+print(type(visitor) is Person)
+```
+
+```text title="Output"
+Priya
+Amit visiting Priya
+True
+True
+False
+```
+
+How did `visitor.show()` work when you never wrote a `show` method in `Visitor`?
+
+1. Python looks for `show` on `Visitor` and finds it on `Person`. The inherited method still receives the visitor as `self`.
+2. `self.label()` finds the version on `Visitor`. Giving an inherited method a new definition is called **overriding** it.
+3. `super().label()` looks for the next version of `label`, here the one on `Person`. It supplies `"Amit"`. The visitor's method adds `" visiting Priya"`.
+
+The same idea applies to `__init__`. Once you define it on `Visitor`, Python no longer calls the one on `Person` automatically. Here `super().__init__(name)` does that work. Remove that call and try printing the label again.
+
+`isinstance(visitor, Person)` includes instances of subclasses. `type(visitor) is Person` asks for the exact type. This also explains why `except OSError` [catches a missing file](/docs/phase-01/intermediate-python/errors-and-exceptions#when-the-order-matters). `FileNotFoundError` is a subclass of `OSError`.
+
+### Which relationship do you need?
+
+Could you pass a visitor to a function that prints a person's label? Yes. Could you pass a student manager to a function that checks whether one student passed? You need to pick one of the students that the manager holds. Use composition for that relationship.
+
+If you want only one calculation from another class, consider putting that calculation in a function both classes can call.
+
+An **abstract base class** can require subclasses to supply particular methods before you can create instances of those subclasses. **Multiple inheritance** lets a class have more than one direct base class.
+
+## 9.12 Dataclasses
+
+Look back at `Result` in section 9.7. You had to write the same two attribute names in the setup, the display for debugging and the comparison. Add a subject and it is easy to forget it in one of those places.
+
+A **dataclass** can write the setup, comparison and debugging display for you. List the values you want to store, called **fields**, with their [type hints](/docs/phase-01/introduction-to-programming/functions#515-type-hints).
+
+```python
+from dataclasses import dataclass
+
+
+@dataclass
+class Result:
+    student_id: int
+    marks: int
+    subject: str
+
+    def passed(self):
+        return self.marks >= 40
+
+
+first = Result(3, 78, "Maths")
+print(first)
+print(first.passed())
+print(first == Result(3, 78, "Maths"))
+print(first == Result(3, 78, "English"))
+```
+
+```text title="Output"
+Result(student_id=3, marks=78, subject='Maths')
+True
+True
+False
+```
+
+Here `@dataclass` supplies `__init__`, `__repr__` and `__eq__`. The comparison checks that the two objects have the same type and that all three fields agree. Without a separate `__str__`, printing the result uses `__repr__`.
+
+You can still write your own methods. The hints alone will let `Result(3, "absent", "Maths")` through. You would discover the problem when `passed` tried to compare a string with 40.
+
+### A separate list for each record
+
+How do you give each student an empty list when the dataclass writes `__init__` for you?
+
+```python
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Student:
+    name: str
+    scores: list[int] = field(default_factory=list)
+
+
+rahul = Student("Rahul")
+priya = Student("Priya")
+rahul.scores.append(75)
+print(rahul)
+print(priya)
+```
+
+```text title="Output"
+Student(name='Rahul', scores=[75])
+Student(name='Priya', scores=[])
+```
+
+`field(default_factory=list)` tells the dataclass to call `list()` whenever you leave out `scores`. Pass `list` without parentheses. If you wrote `default_factory=list()`, you would give Python an empty list and ask it to call that list.
+
+Try `scores: list[int] = []` instead. Python 3.13 raises a `ValueError` when it reaches the class definition. You have seen in section 9.6 what could go wrong with a shared list.
+
+## 9.13 When is a class worth writing?
+
+Suppose you have a JSON file of marks and need to print the highest mark once. A list and `max` may be all you need. If the file contains a dictionary for each student and you only need to print the names, read `row["name"]` directly.
+
+A function such as `get_grade(marks)` can serve a student manager, a report and a teacher checking one mark. Making the teacher supply a student ID and name just to get a grade would add work.
+
+A class helps when several operations need the same data over time. A manager must remember which students it has added and which ID it can give out next. Adding, deleting and saving all depend on those decisions.
+
+## 9.14 Project: a student manager with classes
+
+Give Rahul, Priya and Amit the IDs 1, 2 and 3. Delete Priya. What ID will `len(students) + 1` give Riya? There are two students left, so Riya gets 3. Amit already has it.
+
+You might try adding one to the largest ID left. Now delete Amit instead of Priya. Riya would get Amit's old ID. A report you printed yesterday would have the same number for a different student.
+
+Keep the next unused ID in the file. Increase it each time you add a student and leave it alone when you delete one.
+
+<Callout type="warning" title="Start in a new folder">
+  Keep your Chapter 7 file. This version uses a dictionary with two keys, `"next_id"` and `"students"`. The old file contains just a list. Save the following three Python files together in a new folder.
+</Callout>
+
+### One student
+
+A student knows how to check and display one record. Make the ID, name and mark read-only after you check them. If someone changed an ID after you filed the student under that number, you could no longer find the right record.
+
+```python title="student.py"
+class StudentError(Exception):
+    pass
+
+
+class Student:
+    def __init__(self, student_id, name, marks):
+        if type(student_id) is not int or student_id < 1:
+            raise StudentError("Use a positive whole number for the ID.")
+        if type(name) is not str or not name.strip():
+            raise StudentError("Give the student a name.")
+        if type(marks) is not int or not 0 <= marks <= 100:
+            raise StudentError("Use a whole number from 0 to 100 for marks.")
+        self._id = student_id
+        self._name = name.strip()
+        self._marks = marks
+
+    @property
+    def id(self):
+        return self._id
+
+    @property
+    def name(self):
+        return self._name
+
+    @property
+    def marks(self):
+        return self._marks
+
+    def grade(self):
+        grades = [(90, "A+"), (80, "A"), (70, "B"), (60, "C"), (40, "D")]
+        for minimum, grade in grades:
+            if self.marks >= minimum:
+                return grade
+        return "F"
+
+    def __str__(self):
+        return f"{self.id}. {self.name}: {self.marks} ({self.grade()})"
+
+    def to_dict(self):
+        return {"id": self.id, "name": self.name, "marks": self.marks}
+
+    @classmethod
+    def from_dict(cls, row):
+        if type(row) is not dict:
+            raise StudentError("Expected a dictionary.")
+        try:
+            return cls(row["id"], row["name"], row["marks"])
+        except KeyError as error:
+            raise StudentError(f"Missing field {error}.") from error
+```
+
+The grade boundaries are in descending order. A mark of 85 meets several of them. Returning at the first match gives you an A. The [two names in the loop](/docs/phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#414-unpacking) take the two values in each pair.
+
+### Keeping track of the students
+
+Use a dictionary with the ID as the key so you can delete by number. Two students can have the same name. For a name search, return all the matches.
+
+```python title="manager.py"
+import json
+import statistics
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from student import Student, StudentError
+
+
+class StudentManager:
+    def __init__(self):
+        self._students = {}
+        self._next_id = 1
+
+    def add(self, name, marks):
+        student = Student(self._next_id, name, marks)
+        self._students[student.id] = student
+        self._next_id += 1
+        return student
+
+    def delete(self, student_id):
+        if student_id not in self._students:
+            raise StudentError("No student with that ID.")
+        del self._students[student_id]
+
+    def all_students(self):
+        return list(self._students.values())
+
+    def find(self, name):
+        wanted = name.strip().lower()
+        return [s for s in self.all_students() if s.name.lower() == wanted]
+
+    def average(self):
+        if not self._students:
+            return None
+        return statistics.mean([s.marks for s in self.all_students()])
+
+    def save(self, path):
+        data = {
+            "next_id": self._next_id,
+            "students": [s.to_dict() for s in self.all_students()],
+        }
+        with NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, delete=False
+        ) as file:
+            temporary = Path(file.name)
+            json.dump(data, file, indent=2)
+        temporary.replace(path)
+
+    @classmethod
+    def load(cls, path):
+        manager = cls()
+        try:
+            with path.open(encoding="utf-8") as file:
+                data = json.load(file)
+        except FileNotFoundError:
+            return manager
+
+        if type(data) is not dict or type(data.get("students")) is not list:
+            raise StudentError("Expected a dictionary with a list called students.")
+        next_id = data.get("next_id")
+        if type(next_id) is not int or next_id < 1:
+            raise StudentError("Expected a positive whole number for next_id.")
+
+        for number, row in enumerate(data["students"], start=1):
+            try:
+                student = Student.from_dict(row)
+            except StudentError as error:
+                raise StudentError(f"Record {number}: {error}") from error
+            if student.id in manager._students:
+                raise StudentError(f"Record {number}: repeated ID {student.id}.")
+            if student.id >= next_id:
+                raise StudentError(f"next_id must be greater than ID {student.id}.")
+            manager._students[student.id] = student
+
+        manager._next_id = next_id
+        return manager
+```
+
+Why does `load` put students straight into the dictionary? Calling `add` would issue fresh numbers. If you saved IDs 1 and 3, you would get back 1 and 2.
+
+`json.dump` cannot save our `Student` objects directly. We save a list of dictionaries and rebuild the lookup by ID when we read it. The [temporary file](/docs/phase-01/intermediate-python/files-and-persistence#711-a-safer-way-to-save-a-file) keeps the old file in place until writing finishes.
+
+On the first run, `FileNotFoundError` gives you an empty manager. If record 2 fails a check, `load` [keeps the cause](/docs/phase-01/intermediate-python/errors-and-exceptions#810-keeping-the-original-error) and adds the record number. The caller never receives a manager with only record 1 in it.
+
+### Running the menu
+
+Save each change before reporting success. If saving fails, stop. Otherwise the menu could show a change that would disappear the next time you started the program.
+
+```python title="main.py"
+import json
+from pathlib import Path
+
+from manager import StudentManager
+from student import StudentError
+
+
+def show(students):
+    if not students:
+        print("No students found.")
+    for student in students:
+        print(student)
+
+
+def read_number(prompt):
+    text = input(prompt).strip()
+    try:
+        return int(text)
+    except ValueError as error:
+        raise StudentError("Enter a whole number.") from error
+
+
+def main(path):
+    try:
+        manager = StudentManager.load(path)
+    except json.JSONDecodeError as error:
+        print(f"Invalid JSON at line {error.lineno}, column {error.colno}.")
+        return
+    except UnicodeDecodeError:
+        print("Cannot read the file as UTF-8.")
+        return
+    except (StudentError, ValueError, OSError) as error:
+        print(f"Cannot load {path.name}:", error)
+        return
+
+    print("1. Add  2. Show all  3. Search  4. Average  5. Delete  6. Exit")
+    while True:
+        choice = input("Choose: ")
+        try:
+            if choice == "1":
+                student = manager.add(input("Name: "), read_number("Marks: "))
+                manager.save(path)
+                print("Saved with ID", student.id)
+            elif choice == "2":
+                show(manager.all_students())
+            elif choice == "3":
+                show(manager.find(input("Name: ")))
+            elif choice == "4":
+                average = manager.average()
+                if average is None:
+                    print("No marks yet.")
+                else:
+                    print("Average:", average)
+            elif choice == "5":
+                manager.delete(read_number("ID: "))
+                manager.save(path)
+                print("Deleted.")
+            elif choice == "6":
+                return
+            else:
+                print("Choose a number from 1 to 6.")
+        except StudentError as error:
+            print(error)
+        except OSError as error:
+            print("Could not save:", error)
+            return
+
+
+if __name__ == "__main__":
+    main(Path(__file__).resolve().parent / "students.json")
+```
+
+### Testing a deletion across two runs
+
+Add two students and delete the one with the largest ID.
+
+```bash
+python main.py
+```
+
+```text title="Output"
+1. Add  2. Show all  3. Search  4. Average  5. Delete  6. Exit
+Choose: 1
+Name: Rahul
+Marks: 85
+Saved with ID 1
+Choose: 1
+Name: Priya
+Marks: 92
+Saved with ID 2
+Choose: 5
+ID: 2
+Deleted.
+Choose: 6
+```
+
+Open `students.json`. You should see just Rahul and a `next_id` of 3. Try an invalid mark before adding Riya.
+
+```bash
+python main.py
+```
+
+```text title="Output"
+1. Add  2. Show all  3. Search  4. Average  5. Delete  6. Exit
+Choose: 1
+Name: Riya
+Marks: 105
+Use a whole number from 0 to 100 for marks.
+Choose: 1
+Name: Riya
+Marks: 75
+Saved with ID 3
+Choose: 2
+1. Rahul: 85 (A)
+3. Riya: 75 (B)
+Choose: 4
+Average: 80
+Choose: 6
+```
+
+The rejected mark used no ID. `Student(...)` raised an exception before `add` reached the line that increases `_next_id`.
+
+### Trying a bad file
+
+Use another file to try a missing field. This program replaces `practice.json` and runs the same menu program with that path.
+
+```python title="check.py"
+from pathlib import Path
+
+from main import main
+
+path = Path("practice.json")
+text = '{"next_id": 2, "students": [{"id": 1, "name": "Amit"}]}'
+path.write_text(text, encoding="utf-8")
+main(path)
+print(path.read_text(encoding="utf-8") == text)
+```
+
+```bash
+python check.py
+```
+
+```text title="Output"
+Cannot load practice.json: Record 1: Missing field 'marks'.
+True
+```
+
+The menu never appeared and the file stayed unchanged. Try adding `"marks": true` to the record. Which check will reject it?
+
+<Callout type="note" title="One copy of the program at a time">
+  Each save writes the whole collection. Two copies of the program could read the same next ID and one could overwrite the other's changes. The file also has no history of deleted students. If you change the counter by hand, the manager can check it only against the IDs still in the file.
+</Callout>
+
+## 9.15 Common errors and debugging
+
+| Symptom | What to check |
+| --- | --- |
+| `Student() takes no arguments` | Check the spelling and indentation of `__init__`. |
+| One argument too many | Did you leave `self` out of the definition? |
+| `NameError` inside a method | Did you write `marks` where you meant `self.marks`? |
+| Every student passes | Did you write `if student.passed:` without `()`? |
+| A setter keeps calling itself | Store the value in `self._marks`. |
+| Two students gain the same score | Compare their lists with `is`. |
+
+### Where did the name go?
+
+```python
+class Student:
+    def __init__(self, name):
+        name = name.strip()
+
+
+student = Student(" Priya ")
+print(student.name)
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 7, in <module>
+    print(student.name)
+AttributeError: 'Student' object has no attribute 'name'
+```
+
+The traceback ends at `print`. The mistake happened earlier. Put a [breakpoint](/docs/phase-01/intermediate-python/errors-and-exceptions#using-the-vs-code-debugger) on the assignment in `__init__`. Step over it and look at `name` and `self` separately. The spaces have gone from the local variable. What did you store on the student?
+
+Change the left side to `self.name`. Run the same check again and expand `self` in the debugger.
+
+## 9.16 Practical exercises
+
+Write your own version of each program before you open the solution.
+
+### Creating and changing objects
+
+**Exercise 1.** Write a `Counter` that starts at zero. Give it an `increment` method. Call the method twice on one counter and once on another.
+
+<Question ask="Solution for exercise 1">
+
+```python
+class Counter:
+    def __init__(self):
+        self.count = 0
+
+    def increment(self):
+        self.count += 1
+
+
+first = Counter()
+second = Counter()
+first.increment()
+first.increment()
+second.increment()
+print(first.count, second.count)
+```
+
+```text title="Output"
+2 1
+```
+
+</Question>
+
+**Exercise 2.** Replace `second = Counter()` with `second = first`. Predict both numbers before running the program. Explain the result using `is`.
+
+**Exercise 3.** Write a `Team` dataclass with a name and a list of members. Add Rahul to one team. Check that the other team is still empty.
+
+<Question ask="Solution for exercise 3">
+
+```python
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Team:
+    name: str
+    members: list[str] = field(default_factory=list)
+
+
+red = Team("Red")
+blue = Team("Blue")
+red.members.append("Rahul")
+print(red)
+print(blue)
+```
+
+```text title="Output"
+Team(name='Red', members=['Rahul'])
+Team(name='Blue', members=[])
+```
+
+</Question>
+
+### Checking and comparing values
+
+**Exercise 4.** Give the student in section 9.8 a read-only property called `passed`. Check it at 39 and again after changing the mark to 40. Try assigning to `passed` directly.
+
+**Exercise 5.** Write a `Result` dataclass with a name and a mark. Add `from_dict`. Check that a result made from a dictionary compares equal to one made by calling `Result` directly.
+
+<Question ask="Solution for exercise 5">
+
+```python
+from dataclasses import dataclass
+
+
+@dataclass
+class Result:
+    name: str
+    marks: int
+
+    @classmethod
+    def from_dict(cls, row):
+        return cls(row["name"], row["marks"])
+
+
+first = Result.from_dict({"name": "Amit", "marks": 0})
+second = Result("Amit", 0)
+print(first == second)
+print(first is second)
+```
+
+```text title="Output"
+True
+False
+```
+
+</Question>
+
+**Exercise 6.** Add `__str__` to the result in exercise 5. Make `print(first)` display `Amit: 0`. Predict what `print([first])` will display.
+
+### Working with several objects
+
+**Exercise 7.** A course has a limited number of places. Write a `Course` class with a method that adds a name or raises `ValueError` if the course is full. Show that a failed addition leaves the original list alone.
+
+<Question ask="Solution for exercise 7">
+
+```python
+class Course:
+    def __init__(self, places):
+        self.places = places
+        self.names = []
+
+    def enrol(self, name):
+        if len(self.names) >= self.places:
+            raise ValueError("The course is full.")
+        self.names.append(name)
+
+
+course = Course(1)
+course.enrol("Priya")
+try:
+    course.enrol("Riya")
+except ValueError as error:
+    print(error)
+print(course.names)
+```
+
+```text title="Output"
+The course is full.
+['Priya']
+```
+
+</Question>
+
+**Exercise 8.** Add a `Teacher` subclass of `Person` to section 9.11. Include the subject on the label. Put a person, a visitor and a teacher in one list and call `show` on each.
+
+**Exercise 9.** Start the project in a fresh folder and add two students called Rahul. Search for `" rahul "`, delete one by ID and search again after restarting. Then delete the last student and check the ID you get on the next run.
+
+## 9.17 Challenge: several tests per student
+
+A teacher wants to record a subject and a mark each time a student takes a test. A student can join the class before taking any tests.
+
+1. Give each student a list of `Result` objects. Check every mark as you add it.
+2. Display each student's average or `No tests yet`. Count a mark of zero.
+3. Save and reload the subjects and marks. Report the student ID and test number if a saved mark is invalid.
+4. Keep the rule for assigning IDs, even when the last student leaves.
+
+<Question ask="Hint: which object should read a list of tests?">
+  Let `Student.from_dict` go through one student's tests. It knows the student ID and can count the tests with `enumerate`. Let `StudentManager.load` deal with the collection of students as before.
+</Question>
+
+## 9.18 Further reading
+
+- [Classes](https://docs.python.org/3.13/tutorial/classes.html), the official Python tutorial.
+- [Built-in functions](https://docs.python.org/3.13/library/functions.html), including `property`, `classmethod` and `super`.
+- [Special method names](https://docs.python.org/3.13/reference/datamodel.html#special-method-names), for the operations Python lets you define.
+- [Data classes](https://docs.python.org/3.13/library/dataclasses.html), including examples of default factories.
+
+## 9.19 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="How does a class differ from an instance?">
+  A class defines a type. Each student you create by calling `Student` is an instance of that type.
+</Question>
+<Question ask="Why does Student take two arguments when its __init__ method has three parameters?">
+  Python supplies the new student as `self`. The two values you pass fill the remaining parameters.
+</Question>
+<Question ask="What is the difference between student.passed and student.passed() for a method?">
+  The first gives you the method. The second calls it and gives you its result.
+</Question>
+<Question ask="How can two different students share one list of scores by mistake?">
+  If the list is a class attribute, both can find it on the class. Create a new list in `__init__` for each student.
+</Question>
+<Question ask="Can two results be equal when they are separate objects?">
+  Yes. `__eq__` can compare their fields. The identity test with `is` will still give you `False`.
+</Question>
+<Question ask="Why might a student look different when you print a list containing that student?">
+  Printing the student uses `__str__` if you supplied it. The list uses `__repr__` for each item.
+</Question>
+<Question ask="How can a setter keep the old mark when the new one is invalid?">
+  Check the new value and raise an exception before assigning to `self._marks`. The underscore alone cannot enforce the rule.
+</Question>
+<Question ask="What does a class method receive in place of an instance?">
+  It receives the class as `cls`. Calling `cls(...)` lets it build an instance from another form of the data.
+</Question>
+<Question ask="Why does the manager hold students while Visitor inherits from Person?">
+  The manager works with a collection of students. A visitor is a kind of person and can use the methods a person already has.
+</Question>
+<Question ask="What does a dataclass do with default_factory=list?">
+  It calls `list()` to make a fresh list each time you leave out that field.
+</Question>
+<Question ask="Why save the next ID when the file already holds every current ID?">
+  The largest ID ever issued may belong to a student you deleted. The remaining records cannot tell you that number.
+</Question>
+
+The next chapter starts the Advanced Python for Engineering module.

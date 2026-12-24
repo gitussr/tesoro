@@ -245,6 +245,48 @@ traceback:
   learn: phase-01/intermediate-python/errors-and-exceptions#82-reading-a-traceback
   related: [exception]
 
+attribute:
+  term: Attribute
+  definition: A named value that belongs to an object. You reach it with a dot, as in `student.name`.
+  learn: phase-01/intermediate-python/classes-and-objects#92-classes-objects-and-attributes
+  related: [object]
+
+class:
+  term: Class
+  definition: A definition of a type of your own. It describes the data its objects hold and the methods you can call on them.
+  learn: phase-01/intermediate-python/classes-and-objects#92-classes-objects-and-attributes
+  related: [object, method]
+
+composition:
+  term: Composition
+  definition: Building an object out of other objects, such as a conversation that holds a list of messages.
+  learn: phase-01/intermediate-python/classes-and-objects#910-composition
+  related: [class, inheritance]
+
+dataclass:
+  term: Dataclass
+  definition: A class that lists its fields and lets Python write the setup, comparison and debugging display.
+  learn: phase-01/intermediate-python/classes-and-objects#912-dataclasses
+  related: [class, type-hint]
+
+inheritance:
+  term: Inheritance
+  definition: Defining a class as a more specific kind of another class. The new class can use the methods of the original and replace some of them.
+  learn: phase-01/intermediate-python/classes-and-objects#911-inheritance
+  related: [class, composition]
+
+method:
+  term: Method
+  definition: A function that belongs to a class. You call it on an object, as in `names.append("Priya")`, and it can use the data of that object.
+  learn: phase-01/intermediate-python/classes-and-objects#94-writing-methods
+  related: [class, function]
+
+object:
+  term: Object
+  definition: A value with a type, such as a string, a list or a student you define yourself. An object made from a class is also called an instance of that class.
+  learn: phase-01/intermediate-python/classes-and-objects#92-classes-objects-and-attributes
+  related: [class, attribute]
+
 # ---------- Mathematics, data and machine learning ----------
 
 classification:
