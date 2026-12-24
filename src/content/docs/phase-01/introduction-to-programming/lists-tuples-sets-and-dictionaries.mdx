@@ -1,0 +1,1378 @@
+---
+title: Lists, Tuples, Sets and Dictionaries
+description: How Python stores collections of data, how to read and change them, and how to choose the right one for a problem.
+chapter: 4
+difficulty: beginner
+studyTime: 6–8 hours
+prerequisites: [Chapter 3]
+tags: [python, lists, tuples, sets, dictionaries, data structures]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Create, read, change and sort lists.
+- Explain what happens when two names refer to the same list.
+- Use tuples for fixed groups of values, and unpack them.
+- Use sets to remove duplicates and compare collections.
+- Store and look up data by key with dictionaries.
+- Loop through each kind of collection, and build new ones with comprehensions.
+- Combine lists and dictionaries to represent structured data.
+- Choose the right collection for a problem.
+
+You should already be able to write conditions and loops. If not, start with [Chapter 3](/docs/phase-01/introduction-to-programming/conditions-and-loops).
+
+## 4.1 What is a data structure?
+
+Storing each value in its own variable works for three students:
+
+```python
+student_1 = "Rahul"
+student_2 = "Priya"
+student_3 = "Amit"
+```
+
+It does not work for a thousand. You would need a thousand names, and no loop could go through them.
+
+A **data structure** is a way of organizing values so that a program can use them together. Python has four built-in ones that you will use constantly:
+
+| Type | Example | Main use |
+| --- | --- | --- |
+| List | `["Rahul", "Priya"]` | An ordered collection that can change |
+| Tuple | `(23.5, 87.3)` | A fixed group of values |
+| Set | `{"Python", "SQL"}` | Unique values, in no particular order |
+| Dictionary | `{"name": "Rahul"}` | Values looked up by a key |
+
+A value that can be changed after it is created is called **mutable**. One that cannot is **immutable**. Lists, sets and dictionaries are mutable. Tuples are immutable, and so are the strings and numbers you already know.
+
+## 4.2 Lists
+
+A **list** is an ordered, mutable collection. Write it in square brackets, with commas between the items:
+
+```python
+fruits = ["Apple", "Banana", "Mango"]
+empty = []
+
+print(fruits)
+print(len(fruits))
+print(len(empty))
+```
+
+```text title="Output"
+['Apple', 'Banana', 'Mango']
+3
+0
+```
+
+`len()` returns the number of items. It works on every collection in this chapter, and on strings.
+
+A list can hold any type of value, can mix types, and can contain the same value more than once. In practice, most lists hold one kind of thing, such as names or prices.
+
+## 4.3 Reading items by position
+
+Each item has a position, called its **index**. Write the index in square brackets after the name:
+
+```python
+fruits = ["Apple", "Banana", "Mango", "Orange"]
+
+print(fruits[0])
+print(fruits[2])
+print(fruits[-1])
+```
+
+```text title="Output"
+Apple
+Mango
+Orange
+```
+
+<KeyIdea>The first item has index 0. The last has index -1.</KeyIdea>
+
+Negative indexes count from the end, so you can reach the last item without knowing how long the list is:
+
+| Item | Index | Negative index |
+| --- | --- | --- |
+| Apple | `0` | `-4` |
+| Banana | `1` | `-3` |
+| Mango | `2` | `-2` |
+| Orange | `3` | `-1` |
+
+This list has four items, but its highest index is 3. Asking for `fruits[4]` causes an `IndexError`, which section 4.25 covers.
+
+## 4.4 Slicing
+
+A **slice** copies part of a list into a new one. Write `[start:stop]`. As with `range()`, the stop position is not included:
+
+```python
+numbers = [10, 20, 30, 40, 50, 60]
+
+print(numbers[1:4])
+print(numbers[:3])
+print(numbers[3:])
+print(numbers[-2:])
+```
+
+```text title="Output"
+[20, 30, 40]
+[10, 20, 30]
+[40, 50, 60]
+[50, 60]
+```
+
+If you leave out the start, the slice begins at the first item. If you leave out the stop, it runs to the end.
+
+A third number sets the step. A step of `-1` goes backward, which reverses the list:
+
+```python
+numbers = [10, 20, 30, 40, 50, 60]
+
+print(numbers[::2])
+print(numbers[::-1])
+```
+
+```text title="Output"
+[10, 30, 50]
+[60, 50, 40, 30, 20, 10]
+```
+
+Unlike a single index, a slice that reaches past the end causes no error. `numbers[4:100]` gives `[50, 60]`.
+
+Strings support indexes and slices too: `"Python"[0]` is `"P"`, and `"Python"[:2]` is `"Py"`.
+
+## 4.5 Changing items
+
+Assign to an index to replace the item at that position:
+
+```python
+fruits = ["Apple", "Banana", "Mango"]
+
+fruits[1] = "Orange"
+
+print(fruits)
+```
+
+```text title="Output"
+['Apple', 'Orange', 'Mango']
+```
+
+You can replace several items at once by assigning to a slice:
+
+```python
+numbers = [10, 20, 30, 40]
+
+numbers[1:3] = [200, 300]
+
+print(numbers)
+```
+
+```text title="Output"
+[10, 200, 300, 40]
+```
+
+## 4.6 Adding items
+
+A **method** is a function that belongs to a value. You call it with a dot after the value: `fruits.append("Mango")` means "append Mango to this list". Lists have three methods for adding items:
+
+```python
+fruits = ["Apple", "Banana"]
+
+fruits.append("Mango")
+print(fruits)
+
+fruits.insert(1, "Orange")
+print(fruits)
+
+fruits.extend(["Grape", "Kiwi"])
+print(fruits)
+```
+
+```text title="Output"
+['Apple', 'Banana', 'Mango']
+['Apple', 'Orange', 'Banana', 'Mango']
+['Apple', 'Orange', 'Banana', 'Mango', 'Grape', 'Kiwi']
+```
+
+- `append()` adds one item at the end. You will use this one most.
+- `insert()` adds one item before the given index.
+- `extend()` adds every item from another collection.
+
+### append() and extend() are different
+
+```python
+first = [1, 2]
+second = [1, 2]
+
+first.append([3, 4])
+second.extend([3, 4])
+
+print(first)
+print(second)
+```
+
+```text title="Output"
+[1, 2, [3, 4]]
+[1, 2, 3, 4]
+```
+
+`append()` always adds exactly one item, even when that item is a list.
+
+## 4.7 Removing items
+
+```python
+fruits = ["Apple", "Banana", "Mango", "Orange", "Grape"]
+
+fruits.remove("Banana")
+print(fruits)
+
+last = fruits.pop()
+print("Removed:", last)
+print(fruits)
+
+del fruits[0]
+print(fruits)
+```
+
+```text title="Output"
+['Apple', 'Mango', 'Orange', 'Grape']
+Removed: Grape
+['Apple', 'Mango', 'Orange']
+['Mango', 'Orange']
+```
+
+| Code | What it does |
+| --- | --- |
+| `fruits.remove("Apple")` | Removes the first item equal to that value. Raises a `ValueError` if there is none. |
+| `fruits.pop()` | Removes the last item and returns it |
+| `fruits.pop(1)` | Removes the item at index 1 and returns it |
+| `del fruits[1]` | Removes the item at index 1. Also accepts a slice. |
+| `fruits.clear()` | Removes everything |
+
+Choose by what you know. If you know the value, use `remove()`. If you know the position, use `del`, or `pop()` when you still need the item.
+
+## 4.8 Searching and sorting
+
+```python
+numbers = [40, 10, 30, 10]
+
+print(30 in numbers)
+print(numbers.index(30))
+print(numbers.count(10))
+```
+
+```text title="Output"
+True
+2
+2
+```
+
+`index()` returns the position of the first match, and raises a `ValueError` when there is none. Check with `in` first if you are not sure.
+
+There are two ways to sort. `sorted()` gives you a new list, and `sort()` changes the list you have:
+
+```python
+numbers = [40, 10, 30, 20]
+
+print(sorted(numbers))
+print(numbers)
+
+numbers.sort(reverse=True)
+print(numbers)
+```
+
+```text title="Output"
+[10, 20, 30, 40]
+[40, 10, 30, 20]
+[40, 30, 20, 10]
+```
+
+`reverse=True` sorts from largest to smallest and works with both. The separate method `numbers.reverse()` does not sort. It only turns the current order around.
+
+<Callout type="warning" title="Do not assign the result of sort()">
+  `numbers = numbers.sort()` loses your list. Methods that change a list, such as `sort()`, `append()` and `reverse()`, return `None`, so `numbers` would now refer to `None`.
+</Callout>
+
+## 4.9 Built-in functions for collections
+
+```python
+marks = [72, 95, 60, 81]
+
+print(max(marks))
+print(min(marks))
+print(sum(marks))
+print(sum(marks) / len(marks))
+```
+
+```text title="Output"
+95
+60
+308
+77.0
+```
+
+Two more functions answer yes-or-no questions. `any()` is true when at least one item is truthy, and `all()` is true when every item is:
+
+```python
+tasks_done = [True, True, False]
+
+print(any(tasks_done))
+print(all(tasks_done))
+```
+
+```text title="Output"
+True
+False
+```
+
+`max()` and `min()` raise a `ValueError` when the collection is empty, and dividing by `len()` of an empty list is a division by zero. If a list might be empty, check it first with `if marks:`.
+
+## 4.10 Two names, one list
+
+In [Chapter 2](/docs/phase-01/introduction-to-programming/variables-data-types-and-operators#assigning-one-variable-to-another) you learned that a variable is a label attached to a value. With mutable values, that matters. Predict what this prints:
+
+```python
+original = [1, 2, 3]
+other = original
+
+other.append(4)
+
+print(original)
+```
+
+```text title="Output"
+[1, 2, 3, 4]
+```
+
+`other = original` does not copy the list. It attaches a second label to the same list, so a change made through one name is visible through both.
+
+To get an independent list, ask for a copy:
+
+```python
+original = [1, 2, 3]
+other = original.copy()
+
+other.append(4)
+
+print(original)
+print(other)
+```
+
+```text title="Output"
+[1, 2, 3]
+[1, 2, 3, 4]
+```
+
+<Diagram
+  code={`flowchart TD
+  subgraph one["other = original"]
+    direction LR
+    A1["original"] --> L1(["[1, 2, 3, 4]"])
+    B1["other"] --> L1
+  end
+  subgraph two["other = original.copy()"]
+    direction LR
+    A2["original"] --> L2(["[1, 2, 3]"])
+    B2["other"] --> L3(["[1, 2, 3, 4]"])
+  end
+  one ~~~ two`}
+  caption="After appending 4: assignment shares one list, and copy() creates a second"
+  description="Two cases after appending 4 to other. With other = original, both names point to the same list, which contains 1, 2, 3 and 4. With other = original.copy(), original points to a list with 1, 2 and 3, and other points to a separate list with 1, 2, 3 and 4."
+/>
+
+<KeyIdea>Assignment never copies. It gives the same value another name.</KeyIdea>
+
+<Callout title="Lists inside lists">
+  `copy()` is shallow: it creates a new outer list, but any lists inside it are still shared. When you need to copy everything, use `deepcopy()` from Python's [copy module](https://docs.python.org/3/library/copy.html).
+</Callout>
+
+## 4.11 Looping through a list
+
+A `for` loop gives you each item, and `enumerate()` adds its position:
+
+```python
+fruits = ["Apple", "Banana", "Mango"]
+
+for fruit in fruits:
+    print(fruit)
+
+for number, fruit in enumerate(fruits, start=1):
+    print(number, fruit)
+```
+
+```text title="Output"
+Apple
+Banana
+Mango
+1 Apple
+2 Banana
+3 Mango
+```
+
+You will also see `for i in range(len(fruits))`, which loops over the indexes. Prefer the versions above. They are shorter, and there is no index to get wrong.
+
+### Do not remove items while looping
+
+This program should remove every even number:
+
+```python
+numbers = [2, 4, 5, 6]
+
+for number in numbers:
+    if number % 2 == 0:
+        numbers.remove(number)
+
+print(numbers)
+```
+
+```text title="Output"
+[4, 5]
+```
+
+The 4 survived. When the 2 was removed, every later item moved one place to the left, and the loop stepped over the 4. Build a new list instead, as the next section shows.
+
+## 4.12 List comprehensions
+
+Creating a list from another collection is so common that Python has a short form for it. These two programs build the same list:
+
+```python
+numbers = [1, 2, 3, 4]
+
+squares = []
+for number in numbers:
+    squares.append(number ** 2)
+
+print(squares)
+```
+
+```python
+numbers = [1, 2, 3, 4]
+
+squares = [number ** 2 for number in numbers]
+
+print(squares)
+```
+
+```text title="Output"
+[1, 4, 9, 16]
+```
+
+The second version is a **list comprehension**. Read it as "`number ** 2`, for each `number` in `numbers`".
+
+Add `if` to keep only some of the items. This is the safe way to remove the even numbers:
+
+```python
+numbers = [2, 4, 5, 6]
+
+odd_numbers = [number for number in numbers if number % 2 != 0]
+
+print(odd_numbers)
+```
+
+```text title="Output"
+[5]
+```
+
+Use a comprehension when it fits comfortably on one line. For anything longer, a normal loop is easier to read and to debug.
+
+## 4.13 Tuples
+
+A **tuple** is an ordered collection that cannot be changed. Write it in parentheses:
+
+```python
+location = (23.5, 87.3)
+
+print(location[0])
+print(location[-1])
+print(len(location))
+```
+
+```text title="Output"
+23.5
+87.3
+2
+```
+
+Indexes, slices, `in`, `count()` and `index()` work as they do for lists. Everything that would change the tuple does not:
+
+```python
+location = (23.5, 87.3)
+
+location[0] = 24.0
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 3, in <module>
+    location[0] = 24.0
+TypeError: 'tuple' object does not support item assignment
+```
+
+If you need a different value, create a new tuple. If you keep needing to, a list is probably the better choice.
+
+### A tuple with one item
+
+The comma makes the tuple, not the parentheses:
+
+```python
+print(type(("Apple",)))
+print(type(("Apple")))
+```
+
+```text title="Output"
+<class 'tuple'>
+<class 'str'>
+```
+
+### Why use something you cannot change?
+
+- It tells the reader that these values belong together and are not meant to change, like a pair of coordinates.
+- Python stops any code that tries to change it by accident.
+- A tuple of immutable values can be a dictionary key. A list cannot.
+
+## 4.14 Unpacking
+
+**Unpacking** assigns the items of a collection to separate names in one step:
+
+```python
+student = ("Rahul", 18, "Computer Science")
+
+name, age, course = student
+
+print(name)
+print(age)
+print(course)
+```
+
+```text title="Output"
+Rahul
+18
+Computer Science
+```
+
+The number of names must match the number of items. Otherwise Python raises a `ValueError`. Put `*` before one name to collect whatever is left in a list:
+
+```python
+scores = (95, 88, 72, 60)
+
+first, *middle, last = scores
+
+print(first)
+print(middle)
+print(last)
+```
+
+```text title="Output"
+95
+[88, 72]
+60
+```
+
+Unpacking also swaps two variables without a third one:
+
+```python
+a = 1
+b = 2
+
+a, b = b, a
+
+print(a, b)
+```
+
+```text title="Output"
+2 1
+```
+
+The right side, `b, a`, creates a tuple without parentheses, which is called **packing**. You have already used unpacking: `for number, fruit in enumerate(fruits)` unpacks one pair in each iteration.
+
+## 4.15 Sets
+
+A **set** is a collection of unique values. Write it in curly braces, or convert another collection with `set()`:
+
+```python
+numbers = [10, 20, 10, 30, 20]
+
+unique_numbers = set(numbers)
+
+print(len(unique_numbers))
+print(20 in unique_numbers)
+print(sorted(unique_numbers))
+```
+
+```text title="Output"
+3
+True
+[10, 20, 30]
+```
+
+The duplicates are gone. So is the order: a set does not keep track of positions, so it has no indexes, and `unique_numbers[0]` causes a `TypeError`. When you display a set, its items can appear in any order. The examples here use `sorted()`, which returns a list in a predictable order.
+
+<Callout type="warning" title="Empty braces are not a set">
+  `{}` creates an empty dictionary. For an empty set, write `set()`.
+</Callout>
+
+### Changing a set
+
+```python
+skills = {"Python", "SQL"}
+
+skills.add("Git")
+skills.add("Python")
+skills.update(["Docker", "Linux"])
+skills.remove("SQL")
+skills.discard("Java")
+
+print(sorted(skills))
+```
+
+```text title="Output"
+['Docker', 'Git', 'Linux', 'Python']
+```
+
+Adding `"Python"` again has no effect, because it is already there. `remove()` raises a `KeyError` if the value is missing, while `discard()` does nothing. `pop()` removes and returns an item, but you cannot choose which one.
+
+### Why use a set?
+
+Uniqueness is one reason. Speed is the other. To check whether a value is in a list, Python compares the items one by one. A set can usually find the answer directly, however large it is. If you check membership many times in a large collection, use a set.
+
+## 4.16 Comparing sets
+
+Sets can answer questions about two collections at once:
+
+```python
+backend = {"Python", "SQL", "Docker"}
+data = {"Python", "SQL", "pandas"}
+
+print(sorted(backend | data))
+print(sorted(backend & data))
+print(sorted(backend - data))
+print(sorted(backend ^ data))
+```
+
+```text title="Output"
+['Docker', 'Python', 'SQL', 'pandas']
+['Python', 'SQL']
+['Docker']
+['Docker', 'pandas']
+```
+
+| Operation | Operator | Method | Result |
+| --- | --- | --- | --- |
+| Union | `a \| b` | `union()` | In either set |
+| Intersection | `a & b` | `intersection()` | In both sets |
+| Difference | `a - b` | `difference()` | In `a` but not in `b` |
+| Symmetric difference | `a ^ b` | `symmetric_difference()` | In exactly one of them |
+
+Call a method on the first set and pass the second, as in `a.union(b)`. The order matters only for the difference: `data - backend` is `{"pandas"}`.
+
+Three methods compare whole sets:
+
+```python
+required = {"Python", "SQL"}
+skills = {"Python", "SQL", "Git"}
+
+print(required.issubset(skills))
+print(skills.issuperset(required))
+print(skills.isdisjoint({"Java", "Go"}))
+```
+
+```text title="Output"
+True
+True
+True
+```
+
+The first line asks whether every required skill is present. `isdisjoint()` asks whether two sets have nothing in common.
+
+## 4.17 Dictionaries
+
+A **dictionary** stores pairs. Each pair has a **key**, which you use to look something up, and a **value**, which is what you get back:
+
+```python
+student = {
+    "name": "Rahul",
+    "age": 18,
+    "course": "Python",
+}
+
+print(student["name"])
+print(student["age"])
+print(len(student))
+```
+
+```text title="Output"
+Rahul
+18
+3
+```
+
+With a list you ask "what is at position 0?". With a dictionary you ask "what is the name?".
+
+- Each key is unique. Different keys can have the same value.
+- A key must be a value that cannot change, such as a string, a number or a tuple of those. A value can be anything.
+- A dictionary keeps its pairs in the order in which you added them.
+
+The comma after the last pair is optional. It makes adding another line easier.
+
+### When a key might be missing
+
+`student["marks"]` causes a `KeyError` if there is no such key. When that is a normal situation, use `get()`, which returns `None` or a default you choose:
+
+```python
+student = {"name": "Rahul", "age": 18}
+
+print(student.get("marks"))
+print(student.get("marks", "Not available"))
+print("age" in student)
+```
+
+```text title="Output"
+None
+Not available
+True
+```
+
+`in` checks the keys, not the values.
+
+<Callout type="tip" title="Which one should I use?">
+  Use square brackets when the key must be there, so that a typing mistake causes an error at once. Use `get()` when a missing key is expected.
+</Callout>
+
+## 4.18 Changing a dictionary
+
+Assigning to a key updates it if it exists and adds it if it does not:
+
+```python
+student = {"name": "Rahul", "age": 18}
+
+student["age"] = 19
+student["course"] = "Python"
+print(student)
+
+student.update({"age": 20, "city": "Kolkata"})
+print(student)
+```
+
+```text title="Output"
+{'name': 'Rahul', 'age': 19, 'course': 'Python'}
+{'name': 'Rahul', 'age': 20, 'course': 'Python', 'city': 'Kolkata'}
+```
+
+To remove a pair, use `del`, or `pop()` when you need the value:
+
+```python
+student = {"name": "Rahul", "age": 18, "course": "Python"}
+
+del student["age"]
+course = student.pop("course")
+
+print(course)
+print(student)
+```
+
+```text title="Output"
+Python
+{'name': 'Rahul'}
+```
+
+These methods are also worth recognizing:
+
+| Method | What it does |
+| --- | --- |
+| `popitem()` | Removes and returns the pair that was added last |
+| `setdefault(key, default)` | Returns the value of the key, adding it with the default first if it is missing |
+| `copy()` | Creates a shallow copy, as it does for a list |
+| `clear()` | Removes everything |
+
+### Counting with a dictionary
+
+`get()` with a default of zero turns a dictionary into a counter:
+
+```python
+votes = ["tea", "coffee", "tea", "tea"]
+counts = {}
+
+for vote in votes:
+    counts[vote] = counts.get(vote, 0) + 1
+
+print(counts)
+```
+
+```text title="Output"
+{'tea': 3, 'coffee': 1}
+```
+
+The first time a drink appears, `get()` returns `0`. After that, it returns the count so far.
+
+## 4.19 Looping through a dictionary
+
+A `for` loop over a dictionary gives you its keys. Use `items()` when you want the values as well:
+
+```python
+capitals = {"India": "New Delhi", "Japan": "Tokyo", "Kenya": "Nairobi"}
+
+for country in capitals:
+    print(country)
+
+for country, capital in capitals.items():
+    print(f"{capital} is the capital of {country}")
+```
+
+```text title="Output"
+India
+Japan
+Kenya
+New Delhi is the capital of India
+Tokyo is the capital of Japan
+Nairobi is the capital of Kenya
+```
+
+`values()` gives only the values, for example in `sum(prices.values())`. There is also `keys()`, but you rarely need it, because looping over the dictionary does the same.
+
+Do not add or remove keys while you loop. Python stops with a `RuntimeError`.
+
+## 4.20 Nested data
+
+Collections can contain other collections. A list of dictionaries is the usual way to hold many records of the same kind:
+
+```python
+students = [
+    {"name": "Rahul", "marks": 85},
+    {"name": "Priya", "marks": 92},
+]
+
+print(students[1]["name"])
+
+for student in students:
+    print(student["name"], student["marks"])
+```
+
+```text title="Output"
+Priya
+Rahul 85
+Priya 92
+```
+
+Read `students[1]["name"]` from left to right: take the item at index 1, which is a dictionary, then take its name.
+
+If you look records up by a key, use a dictionary of dictionaries:
+
+```python
+students = {
+    "S01": {"name": "Rahul", "marks": 85},
+    "S02": {"name": "Priya", "marks": 92},
+}
+
+print(students["S02"]["marks"])
+```
+
+```text title="Output"
+92
+```
+
+You will meet this shape again when you work with language models. Many model APIs accept a conversation as a list of dictionaries, one for each message.
+
+## 4.21 Dictionary comprehensions
+
+A comprehension can build a dictionary too. Write a key and a value, separated by a colon:
+
+```python
+names = ["Rahul", "Priya", "Amit"]
+
+lengths = {name: len(name) for name in names}
+long_names = {name: len(name) for name in names if len(name) > 4}
+
+print(lengths)
+print(long_names)
+```
+
+```text title="Output"
+{'Rahul': 5, 'Priya': 5, 'Amit': 4}
+{'Rahul': 5, 'Priya': 5}
+```
+
+## 4.22 Choosing a collection
+
+| Type | Can change | Duplicates | Look up by |
+| --- | --- | --- | --- |
+| List | Yes | Yes | Index |
+| Tuple | No | Yes | Index |
+| Set | Yes | No | Nothing |
+| Dictionary | Yes | Not in keys | Key |
+
+All of them keep their items in order except sets.
+
+<Diagram
+  code={`flowchart TD
+  A{"Do you look values up by a name or ID?"} -- "Yes" --> D["Dictionary"]
+  A -- "No" --> B{"Do you only need unique values, in any order?"}
+  B -- "Yes" --> S["Set"]
+  B -- "No" --> C{"Is it a fixed group that should not change?"}
+  C -- "Yes" --> T["Tuple"]
+  C -- "No" --> L["List"]`}
+  caption="Three questions that usually lead to the right collection"
+  description="A decision tree. If you look values up by a name or ID, use a dictionary. If not, and you only need unique values in any order, use a set. If not, and it is a fixed group that should not change, use a tuple. Otherwise use a list."
+/>
+
+If you are not sure, start with a list. Changing your mind later is easy, because `list()`, `tuple()` and `set()` convert between them.
+
+## 4.23 Project: student records
+
+This program stores students, adds one, searches by name and calculates the average mark:
+
+```python title="students.py"
+students = [
+    {"name": "Rahul", "age": 18, "marks": 85},
+    {"name": "Priya", "age": 19, "marks": 92},
+    {"name": "Amit", "age": 18, "marks": 78},
+]
+
+students.append({"name": "Riya", "age": 20, "marks": 88})
+
+print("All students")
+for student in students:
+    print(f"- {student['name']}, age {student['age']}, marks {student['marks']}")
+
+search_name = "Priya"
+
+for student in students:
+    if student["name"] == search_name:
+        print("Found:", student["name"], "with", student["marks"], "marks")
+        break
+else:
+    print("Student not found.")
+
+all_marks = [student["marks"] for student in students]
+print("Average:", sum(all_marks) / len(all_marks))
+```
+
+```text title="Output"
+All students
+- Rahul, age 18, marks 85
+- Priya, age 19, marks 92
+- Amit, age 18, marks 78
+- Riya, age 20, marks 88
+Found: Priya with 92 marks
+Average: 85.75
+```
+
+Inside the f-string, the keys use single quotes because the string itself uses double quotes. The search uses the `else` on a loop from [section 3.19](/docs/phase-01/introduction-to-programming/conditions-and-loops#319-else-on-a-loop).
+
+Change `search_name` to a student who does not exist, and check that the message is right.
+
+## 4.24 Project: contact book
+
+A dictionary fits a contact book, because you look a number up by name. The menu repeats until the user chooses to leave:
+
+```python title="contacts.py"
+contacts = {
+    "Rahul": "555-0101",
+    "Priya": "555-0102",
+}
+
+while True:
+    print("1. Show all  2. Add  3. Search  4. Exit")
+    choice = input("Choose: ")
+
+    if choice == "1":
+        for name, phone in contacts.items():
+            print(name, phone)
+    elif choice == "2":
+        name = input("Name: ")
+        contacts[name] = input("Phone: ")
+        print("Saved.")
+    elif choice == "3":
+        name = input("Name: ")
+        print(contacts.get(name, "Contact not found."))
+    elif choice == "4":
+        print("Goodbye!")
+        break
+    else:
+        print("Please choose a number from 1 to 4.")
+```
+
+```text title="Output"
+1. Show all  2. Add  3. Search  4. Exit
+Choose: 2
+Name: Amit
+Phone: 555-0103
+Saved.
+1. Show all  2. Add  3. Search  4. Exit
+Choose: 3
+Name: Amit
+555-0103
+1. Show all  2. Add  3. Search  4. Exit
+Choose: 4
+Goodbye!
+```
+
+- `while True` never becomes false, so `break` is the only way out. This is an infinite loop on purpose.
+- Phone numbers are strings. You never calculate with them, and `int()` would drop a leading zero.
+- The contacts disappear when the program ends. Saving them needs a file, which a later chapter covers.
+
+Adding a name that already exists replaces the old number without warning. Change the program so that it asks first.
+
+## 4.25 Common errors and debugging
+
+### Using an index that does not exist
+
+```python
+fruits = ["Apple", "Banana"]
+print(fruits[2])
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 2, in <module>
+    print(fruits[2])
+IndexError: list index out of range
+```
+
+Two items have the indexes 0 and 1. For the last item, use `fruits[-1]`. An empty list has no valid index at all.
+
+### Using a key that does not exist
+
+```python
+student = {"name": "Rahul"}
+print(student["Name"])
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 2, in <module>
+    print(student["Name"])
+KeyError: 'Name'
+```
+
+Keys are case-sensitive. Print the dictionary to see which keys it really has.
+
+### Using a list as a dictionary key
+
+```python
+places = {[23.5, 87.3]: "Durgapur"}
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 1, in <module>
+    places = {[23.5, 87.3]: "Durgapur"}
+TypeError: unhashable type: 'list'
+```
+
+"Unhashable" here means that the value can change, so Python cannot use it as a key. Items of a set have the same rule. Use a tuple instead: `(23.5, 87.3)`.
+
+### Losing a list to None
+
+```python
+numbers = [3, 1, 2]
+numbers = numbers.sort()
+print(numbers[0])
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 3, in <module>
+    print(numbers[0])
+TypeError: 'NoneType' object is not subscriptable
+```
+
+"Not subscriptable" means that you used square brackets on something that does not support them. When it mentions `NoneType`, look for an earlier line that assigned the result of a method such as `sort()` or `append()`.
+
+<Callout type="tip" title="Look at the shape of your data">
+  When nested data confuses you, print one level at a time: first `print(type(data))`, then `print(data[0])`, then `print(data[0].keys())`. Most mistakes are one missing or extra level.
+</Callout>
+
+## 4.26 Practical exercises
+
+Write your own version of each program before you open the solution. Yours can look different and still be correct.
+
+### Lists
+
+**Exercise 1.** Create a list of five fruits. Display the first, the third and the last.
+
+**Exercise 2.** Start with three subjects. Add one with `append()` and two with `extend()`, replace the second subject, remove one by name, then display the list and its length.
+
+**Exercise 3.** Find the largest number in a list without using `max()`.
+
+<Question ask="Solution for exercise 3">
+
+```python
+numbers = [-8, -3, -15]
+largest = numbers[0]
+
+for number in numbers:
+    if number > largest:
+        largest = number
+
+print(largest)
+```
+
+```text title="Output"
+-3
+```
+
+Start with the first item, not with `0`. With `0`, a list of negative numbers would give the wrong answer.
+
+</Question>
+
+**Exercise 4.** Use a list comprehension to create a list of the even numbers from 1 to 20.
+
+<Question ask="Solution for exercise 4">
+
+```python
+even_numbers = [number for number in range(1, 21) if number % 2 == 0]
+
+print(even_numbers)
+```
+
+```text title="Output"
+[2, 4, 6, 8, 10, 12, 14, 16, 18, 20]
+```
+
+`list(range(2, 21, 2))` gives the same list.
+
+</Question>
+
+**Exercise 5.** Create a list and a reversed version of it. Check that the original is unchanged.
+
+### Tuples
+
+**Exercise 6.** Store your name, age and city in a tuple, then unpack it into three variables.
+
+**Exercise 7.** Create a list of tuples, each with a product name and a price. Loop through it, unpacking each pair, and display the total price.
+
+<Question ask="Solution for exercise 7">
+
+```python
+products = [("Notebook", 50), ("Pen", 10), ("Bag", 700)]
+total = 0
+
+for name, price in products:
+    print(name, price)
+    total += price
+
+print("Total:", total)
+```
+
+```text title="Output"
+Notebook 50
+Pen 10
+Bag 700
+Total: 760
+```
+
+</Question>
+
+### Sets
+
+**Exercise 8.** Create one set of students who like cricket and one of students who like football. Display who likes both, who likes only cricket, and everyone.
+
+**Exercise 9.** Remove the duplicates from a list, but keep the order in which the values first appear.
+
+<Question ask="Solution for exercise 9">
+
+```python
+numbers = [30, 10, 30, 20, 10]
+seen = set()
+unique = []
+
+for number in numbers:
+    if number not in seen:
+        seen.add(number)
+        unique.append(number)
+
+print(unique)
+```
+
+```text title="Output"
+[30, 10, 20]
+```
+
+`list(set(numbers))` removes the duplicates but loses the order. Because dictionary keys are unique and ordered, `list(dict.fromkeys(numbers))` does the whole job in one line.
+
+</Question>
+
+### Dictionaries
+
+**Exercise 10.** Create a dictionary for a student with a name, age, class and marks. Add a city, update the marks, then display every key and value.
+
+**Exercise 11.** Create a dictionary of five countries and their capitals. Ask for a country and display its capital, or a message if it is not there.
+
+**Exercise 12.** Ask for a sentence and count how often each word appears. `sentence.split()` returns a list of the words, and `sentence.lower()` returns a copy in lowercase.
+
+<Question ask="Solution for exercise 12">
+
+```python
+sentence = input("Enter a sentence: ")
+counts = {}
+
+for word in sentence.lower().split():
+    counts[word] = counts.get(word, 0) + 1
+
+for word, count in counts.items():
+    print(word, count)
+```
+
+```text title="Output"
+Enter a sentence: The cat saw the dog
+the 2
+cat 1
+saw 1
+dog 1
+```
+
+Without `lower()`, "The" and "the" would be counted separately. Punctuation is still a problem: "dog." and "dog" are different words here.
+
+</Question>
+
+## 4.27 Challenge: shopping cart
+
+Write a shopping cart that starts with these products:
+
+```python title="Starting data"
+products = {
+    "Laptop": 50000,
+    "Mouse": 500,
+    "Keyboard": 1200,
+    "Monitor": 10000,
+}
+```
+
+Show a menu that repeats until the user leaves, with these options:
+
+1. Show the products and prices.
+2. Add a product to the cart. Reject names that are not in `products`.
+3. Show the cart and the total.
+4. Remove a product from the cart. Do not crash if it is not there.
+5. Exit and display the final bill.
+
+A user may add the same product twice, so decide how the cart should store that before you write any code.
+
+<Question ask="Hint: how should I store the cart?">
+  A list works: adding a product twice puts its name in the list twice. A dictionary of names and quantities also works, and makes it easier to display "Mouse x 2".
+</Question>
+<Question ask="One possible solution">
+
+```python title="cart.py"
+products = {
+    "Laptop": 50000,
+    "Mouse": 500,
+    "Keyboard": 1200,
+    "Monitor": 10000,
+}
+cart = {}
+
+while True:
+    print("1. Products  2. Add  3. Cart  4. Remove  5. Exit")
+    choice = input("Choose: ")
+
+    if choice == "1":
+        for name, price in products.items():
+            print(name, price)
+    elif choice == "2":
+        name = input("Product: ")
+        if name in products:
+            cart[name] = cart.get(name, 0) + 1
+            print("Added.")
+        else:
+            print("We do not sell that.")
+    elif choice == "4":
+        name = input("Product: ")
+        if name not in cart:
+            print("That is not in your cart.")
+        elif cart[name] > 1:
+            cart[name] -= 1
+            print("Removed one.")
+        else:
+            del cart[name]
+            print("Removed.")
+    elif choice == "3" or choice == "5":
+        total = 0
+        for name, quantity in cart.items():
+            cost = products[name] * quantity
+            total += cost
+            print(f"{name} x {quantity} = {cost}")
+        print("Total:", total)
+        if choice == "5":
+            break
+    else:
+        print("Please choose a number from 1 to 5.")
+```
+
+```text title="Output"
+1. Products  2. Add  3. Cart  4. Remove  5. Exit
+Choose: 2
+Product: Mouse
+Added.
+1. Products  2. Add  3. Cart  4. Remove  5. Exit
+Choose: 2
+Product: Mouse
+Added.
+1. Products  2. Add  3. Cart  4. Remove  5. Exit
+Choose: 2
+Product: Keyboard
+Added.
+1. Products  2. Add  3. Cart  4. Remove  5. Exit
+Choose: 4
+Product: Laptop
+That is not in your cart.
+1. Products  2. Add  3. Cart  4. Remove  5. Exit
+Choose: 5
+Mouse x 2 = 1000
+Keyboard x 1 = 1200
+Total: 2200
+```
+
+The cart stores only names and quantities. Prices stay in `products`, so each one exists in a single place.
+
+</Question>
+
+## 4.28 Further reading
+
+- [Data structures](https://docs.python.org/3/tutorial/datastructures.html), the official tutorial on all four collections and on comprehensions.
+- [Sequence types](https://docs.python.org/3/library/stdtypes.html#sequence-types-list-tuple-range), with every operation for lists and tuples.
+- [Set types](https://docs.python.org/3/library/stdtypes.html#set-types-set-frozenset) and [mapping types](https://docs.python.org/3/library/stdtypes.html#mapping-types-dict-frozendict), the same for sets and dictionaries.
+- [Sorting techniques](https://docs.python.org/3/howto/sorting.html), for sorting records by one of their fields.
+
+## 4.29 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="What do mutable and immutable mean?">
+  A mutable value can be changed after it is created. An immutable one cannot. Lists, sets and dictionaries are mutable. Tuples, strings and numbers are immutable.
+</Question>
+<Question ask="A list has five items. What are the indexes of the first and the last?">
+  0 and 4. You can also reach the last one with `-1`.
+</Question>
+<Question ask="What is the difference between append() and extend()?">
+  `append()` adds its argument as one item. `extend()` adds each item of a collection separately.
+</Question>
+<Question ask="What is the difference between remove() and pop() on a list?">
+  `remove()` takes a value and deletes the first match. `pop()` takes a position, or uses the last one, and returns the item it removed.
+</Question>
+<Question ask="What is the difference between sort() and sorted()?">
+  `sort()` changes the list and returns `None`. `sorted()` leaves the original alone and returns a new list.
+</Question>
+<Question ask="After b = a, where a is a list, what happens to a when you append to b?">
+  `a` shows the change too, because both names refer to the same list. Use `a.copy()` for an independent one.
+</Question>
+<Question ask="How do you create a tuple with one item?">
+  With a comma after the item, as in `("Apple",)`.
+</Question>
+<Question ask="When is a set better than a list?">
+  When you need unique values, want to compare two collections, or check membership many times in a large collection, and the order does not matter.
+</Question>
+<Question ask="What is the difference between student['marks'] and student.get('marks')?">
+  If the key is missing, square brackets raise a `KeyError`, while `get()` returns `None` or the default you give it.
+</Question>
+<Question ask="What does items() give you in a for loop?">
+  Each key together with its value, which you can unpack into two names.
+</Question>
+<Question ask="Why should you not remove items from a list while looping through it?">
+  The later items move to the left, so the loop skips some of them. Build a new list instead.
+</Question>
+<Question ask="How would you represent a hundred students, each with a name and marks?">
+  A list of dictionaries, or a dictionary of dictionaries if you look students up by an ID.
+</Question>
+
+The next chapter covers functions: how to name a piece of code, reuse it and give it different inputs.

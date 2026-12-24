@@ -38,8 +38,8 @@ const outline: (Omit<Phase, 'number' | 'slug' | 'modules'> & { modules: ModuleEn
     technologies: ['Python', 'VS Code', 'Git', 'pytest'],
     project: 'A command-line expense tracker with tests',
     modules: [
-      ['introduction-to-programming', 'Introduction to Programming and Python', 'Programs · Setup · Variables · Control flow · Functions'],
-      ['intermediate-python', 'Intermediate Python', 'Collections · Files · Errors · Modules · Classes'],
+      ['introduction-to-programming', 'Introduction to Programming and Python', 'Programs · Setup · Variables · Control flow · Collections · Functions'],
+      ['intermediate-python', 'Intermediate Python', 'Files · Errors · Modules · Classes'],
       ['advanced-python', 'Advanced Python for Engineering', 'Type hints · Iterators · Decorators · Async code'],
       ['developer-tools', 'Developer Tools and Software Engineering', 'Terminal · Git · Testing · Packaging'],
     ],

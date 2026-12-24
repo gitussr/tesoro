@@ -1,0 +1,1208 @@
+---
+title: Python Functions
+description: How to name a piece of code, give it inputs, get a result back, and build larger programs out of small parts.
+chapter: 5
+difficulty: beginner
+studyTime: 6–8 hours
+prerequisites: [Chapter 4]
+tags: [python, functions, scope, recursion, type hints]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Define functions and call them.
+- Pass information in with parameters, and get results back with `return`.
+- Use positional, keyword and default arguments, `*args` and `**kwargs`.
+- Explain which variables a function can see and change.
+- Pass functions to other functions, and write short ones with `lambda`.
+- Recognize recursion and explain why it needs a base case.
+- Document functions with docstrings and type hints.
+- Divide a program into functions that each do one job.
+
+You should already be comfortable with loops, lists and dictionaries. If not, start with [Chapter 4](/docs/phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries).
+
+## 5.1 What is a function?
+
+A **function** is a named piece of code that does a job when you call it. You have used many already: `print()`, `input()`, `len()`, `sum()` and `sorted()` are functions that come with Python, called **built-in functions**. This chapter is about writing your own.
+
+Here is why you would want to. This program works out two bills:
+
+```python
+price = 50
+quantity = 3
+print("Total:", price * quantity * 1.18)
+
+price = 700
+quantity = 2
+print("Total:", price * quantity * 1.18)
+```
+
+The calculation appears twice. If the tax rate changes, you must find and update every copy, and missing one creates a bug that is hard to notice. With a function, the calculation exists once:
+
+```python
+def show_total(price, quantity):
+    print("Total:", price * quantity * 1.18)
+
+show_total(50, 3)
+show_total(700, 2)
+```
+
+```text title="Output"
+Total: 177.0
+Total: 1652.0
+```
+
+Functions also give a name to an idea. Someone reading `show_total(50, 3)` knows what happens without reading how.
+
+## 5.2 Defining and calling a function
+
+```python
+def greet():
+    print("Hello!")
+
+print("Start")
+greet()
+greet()
+print("End")
+```
+
+```text title="Output"
+Start
+Hello!
+Hello!
+End
+```
+
+- `def` starts the definition, followed by a name of your choice, parentheses and a colon.
+- The indented lines are the function's **body**.
+- `greet()` **calls** the function, which runs the body. The program then continues after the call.
+
+<KeyIdea>Defining a function does not run it. Calling it does.</KeyIdea>
+
+Notice that nothing was displayed before `Start`, although the definition comes first. A function must be defined before the line that calls it runs.
+
+Function names follow the same rules as variable names. Because a function does something, a verb works well: `calculate_total`, `find_student`, `send_email`.
+
+## 5.3 Parameters and arguments
+
+Put names inside the parentheses to let a function receive information:
+
+```python
+def greet(name):
+    print("Hello,", name)
+
+greet("Rahul")
+greet("Priya")
+```
+
+```text title="Output"
+Hello, Rahul
+Hello, Priya
+```
+
+- A **parameter** is the name in the definition. Here it is `name`.
+- An **argument** is the value in the call. Here it is `"Rahul"`, then `"Priya"`.
+
+When you call the function, Python assigns the argument to the parameter, just as `name = "Rahul"` would. The two words are often mixed up, and people will understand you either way.
+
+A function can have several parameters, separated by commas:
+
+```python
+def describe(name, age, course):
+    print(f"{name} is {age} and studies {course}.")
+
+describe("Rahul", 18, "Python")
+```
+
+```text title="Output"
+Rahul is 18 and studies Python.
+```
+
+## 5.4 Returning a result
+
+Most functions should not display their result. They should hand it back, so that the code that called them can decide what to do with it. `return` does that:
+
+```python
+def add(a, b):
+    return a + b
+
+result = add(10, 20)
+
+print(result)
+print(add(1, 2) * 10)
+```
+
+```text title="Output"
+30
+30
+```
+
+A call that returns a value can be used anywhere the value itself could be: in an assignment, a calculation, a condition or another call.
+
+### print() and return are different
+
+Predict the last line of this output:
+
+```python
+def add(a, b):
+    print(a + b)
+
+result = add(10, 20)
+
+print("Result:", result)
+```
+
+```text title="Output"
+30
+Result: None
+```
+
+The function displayed 30 but returned nothing. A function that ends without `return` gives back `None`.
+
+<KeyIdea>print() shows a value to a person. return gives a value to the program.</KeyIdea>
+
+### return ends the function
+
+As soon as Python reaches `return`, it leaves the function. The remaining lines do not run:
+
+```python
+def describe_number(number):
+    if number > 0:
+        return "positive"
+    if number < 0:
+        return "negative"
+    return "zero"
+
+print(describe_number(10))
+print(describe_number(-3))
+print(describe_number(0))
+```
+
+```text title="Output"
+positive
+negative
+zero
+```
+
+No `elif` or `else` is needed, because the later lines run only when no earlier `return` was reached.
+
+### Returning several values
+
+Separate them with commas. Python packs them into a tuple, which you can [unpack](/docs/phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#414-unpacking):
+
+```python
+def find_range(numbers):
+    return min(numbers), max(numbers)
+
+print(find_range([40, 10, 30]))
+
+lowest, highest = find_range([40, 10, 30])
+print("From", lowest, "to", highest)
+```
+
+```text title="Output"
+(10, 40)
+From 10 to 40
+```
+
+## 5.5 Positional and keyword arguments
+
+Python normally matches arguments to parameters by position, so their order matters. You can also name the parameter, and then the order does not matter:
+
+```python
+def describe(name, age):
+    print(f"{name} is {age}")
+
+describe("Rahul", 18)
+describe(18, "Rahul")
+describe(age=18, name="Rahul")
+```
+
+```text title="Output"
+Rahul is 18
+18 is Rahul
+Rahul is 18
+```
+
+The first two calls use **positional arguments**. The second is wrong, and Python cannot tell. The third uses **keyword arguments**.
+
+You can mix them, as long as the positional ones come first: `describe("Rahul", age=18)`. You have done this already, in `sorted(numbers, reverse=True)` and `print("*", end="")`.
+
+Use keyword arguments when a value would be unclear by itself. `create_user("Rahul", True, False)` leaves the reader guessing. `create_user("Rahul", is_admin=True, send_email=False)` does not.
+
+## 5.6 Default values
+
+Give a parameter a value in the definition to make it optional:
+
+```python
+def greet(name, greeting="Hello"):
+    print(f"{greeting}, {name}!")
+
+greet("Rahul")
+greet("Priya", "Welcome")
+greet("Amit", greeting="Good morning")
+```
+
+```text title="Output"
+Hello, Rahul!
+Welcome, Priya!
+Good morning, Amit!
+```
+
+Parameters with a default come after those without one. `def greet(greeting="Hello", name):` is a syntax error.
+
+### Do not use a list as a default
+
+This function should start a new list each time it is called without one:
+
+```python
+def add_item(item, items=[]):
+    items.append(item)
+    return items
+
+print(add_item("Pen"))
+print(add_item("Book"))
+```
+
+```text title="Output"
+['Pen']
+['Pen', 'Book']
+```
+
+The second call still has the pen. Python creates the default once, when it runs the `def` line, so every call shares the same list. Use `None` and create the list inside:
+
+```python
+def add_item(item, items=None):
+    if items is None:
+        items = []
+    items.append(item)
+    return items
+
+print(add_item("Pen"))
+print(add_item("Book"))
+```
+
+```text title="Output"
+['Pen']
+['Book']
+```
+
+The same applies to dictionaries, sets and anything else that can change. Numbers, strings, `True`, `False` and `None` are safe defaults.
+
+## 5.7 Accepting any number of arguments
+
+`print()` accepts as many values as you like. Your functions can too. A parameter with one star collects the extra positional arguments into a tuple:
+
+```python
+def add_all(*args):
+    print(args)
+    return sum(args)
+
+print(add_all(10, 20))
+print(add_all(10, 20, 30))
+```
+
+```text title="Output"
+(10, 20)
+30
+(10, 20, 30)
+60
+```
+
+Two stars collect the extra keyword arguments into a dictionary:
+
+```python
+def show_student(name, **kwargs):
+    print(name)
+    for key, value in kwargs.items():
+        print(f"- {key}: {value}")
+
+show_student("Priya", age=19, city="Kolkata")
+```
+
+```text title="Output"
+Priya
+- age: 19
+- city: Kolkata
+```
+
+| Form | Collects | Into |
+| --- | --- | --- |
+| `*args` | Extra positional arguments | A tuple |
+| `**kwargs` | Extra keyword arguments | A dictionary |
+
+The stars do the work. `args` and `kwargs` are only the usual names, and a more specific one, such as `*numbers`, is often clearer.
+
+### Stars in a call
+
+In a call, the stars do the reverse. They spread a collection out into separate arguments:
+
+```python
+def describe(name, age):
+    print(f"{name} is {age}")
+
+values = ["Rahul", 18]
+student = {"name": "Priya", "age": 19}
+
+describe(*values)
+describe(**student)
+```
+
+```text title="Output"
+Rahul is 18
+Priya is 19
+```
+
+You will read `*args` and `**kwargs` more often than you write them. Libraries use them a lot. In your own code, prefer named parameters when you know what a function needs, because a misspelled name then causes an error instead of going unnoticed.
+
+## 5.8 Variable scope
+
+The **scope** of a variable is the part of the program that can use it. A variable created inside a function is **local**: it exists only while that call is running.
+
+```python
+def greet():
+    message = "Hello"
+    print(message)
+
+greet()
+print(message)
+```
+
+```text title="Error"
+Hello
+Traceback (most recent call last):
+  File "error.py", line 6, in <module>
+    print(message)
+NameError: name 'message' is not defined
+```
+
+This is useful. You can use a name such as `total` in ten functions, and none of them affects the others.
+
+A variable created outside every function is **global**. Functions can read it, but assigning to the same name creates a new local variable instead:
+
+```python
+count = 10
+
+def show_count():
+    print("Inside show_count:", count)
+
+def change_count():
+    count = 99
+    print("Inside change_count:", count)
+
+show_count()
+change_count()
+print("Outside:", count)
+```
+
+```text title="Output"
+Inside show_count: 10
+Inside change_count: 99
+Outside: 10
+```
+
+### The global keyword
+
+`global` tells Python that an assignment should change the global variable:
+
+```python
+count = 0
+
+def add_one():
+    global count
+    count += 1
+
+add_one()
+add_one()
+print(count)
+```
+
+```text title="Output"
+2
+```
+
+It works, but use it rarely. When any function can change a variable, finding out which one did becomes difficult. Passing the value in and returning the new one is easier to follow and to test:
+
+```python
+def add_one(count):
+    return count + 1
+
+count = 0
+count = add_one(count)
+count = add_one(count)
+print(count)
+```
+
+```text title="Output"
+2
+```
+
+### The nonlocal keyword
+
+A function can be defined inside another function. `nonlocal` lets the inner one assign to a variable of the outer one:
+
+```python
+def make_counter():
+    count = 0
+
+    def add_one():
+        nonlocal count
+        count += 1
+        return count
+
+    return add_one
+
+counter = make_counter()
+print(counter())
+print(counter())
+```
+
+```text title="Output"
+1
+2
+```
+
+`make_counter()` returns the inner function, which still remembers `count`. This is an advanced pattern. For now, it is enough to recognize it.
+
+## 5.9 Passing lists and dictionaries
+
+Calling a function gives your value a second name, as assignment does. If the function changes a list, you will see the change:
+
+```python
+def add_bonus(marks):
+    marks.append(5)
+
+my_marks = [70, 80]
+add_bonus(my_marks)
+
+print(my_marks)
+```
+
+```text title="Output"
+[70, 80, 5]
+```
+
+`marks` and `my_marks` are [two names for one list](/docs/phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#410-two-names-one-list). Sometimes that is what you want. When it is not, build a new list and return it:
+
+```python
+def with_bonus(marks):
+    return marks + [5]
+
+my_marks = [70, 80]
+new_marks = with_bonus(my_marks)
+
+print(my_marks)
+print(new_marks)
+```
+
+```text title="Output"
+[70, 80]
+[70, 80, 5]
+```
+
+A good rule: a function should either change its argument or return a result, and its name should make clear which one it does.
+
+## 5.10 Functions are values
+
+A function name without parentheses refers to the function itself. You can pass it to another function:
+
+```python
+def square(number):
+    return number ** 2
+
+def apply_twice(function, value):
+    return function(function(value))
+
+print(square(3))
+print(apply_twice(square, 3))
+```
+
+```text title="Output"
+9
+81
+```
+
+`square` is the function, and `square(3)` is the result of calling it. A function that accepts or returns another function is called a **higher-order function**.
+
+`sorted()` is one that you will use often. Its `key` argument is a function that Python calls on each item to decide what to sort by:
+
+```python
+words = ["banana", "fig", "watermelon", "kiwi"]
+
+print(sorted(words, key=len))
+```
+
+```text title="Output"
+['fig', 'kiwi', 'banana', 'watermelon']
+```
+
+`max()` and `min()` accept `key` too.
+
+## 5.11 Lambda functions
+
+Sometimes you need a tiny function in one place only. `lambda` creates one without a name:
+
+```python
+students = [
+    {"name": "Rahul", "marks": 85},
+    {"name": "Priya", "marks": 92},
+    {"name": "Amit", "marks": 78},
+]
+
+ranking = sorted(students, key=lambda student: student["marks"], reverse=True)
+
+for student in ranking:
+    print(student["name"], student["marks"])
+```
+
+```text title="Output"
+Priya 92
+Rahul 85
+Amit 78
+```
+
+`lambda student: student["marks"]` means "a function that takes `student` and returns its marks". The part after the colon must be a single expression, and its value is returned without writing `return`.
+
+You may see `square = lambda number: number ** 2`. If a function deserves a name, use `def`. It does the same, allows more than one line, and shows its name in error messages.
+
+## 5.12 map() and filter()
+
+`map()` calls a function on every item. `filter()` keeps the items for which a function returns something truthy:
+
+```python
+numbers = [1, 2, 3, 4]
+
+doubled = map(lambda number: number * 2, numbers)
+even = filter(lambda number: number % 2 == 0, numbers)
+
+print(list(doubled))
+print(list(even))
+```
+
+```text title="Output"
+[2, 4, 6, 8]
+[2, 4]
+```
+
+Both produce their items only when asked, which is why `list()` is needed to display them.
+
+A comprehension does the same work and is often easier to read: `[number * 2 for number in numbers]` and `[number for number in numbers if number % 2 == 0]`. Use whichever is clearer, and expect to meet both in other people's code.
+
+## 5.13 Recursion
+
+**Recursion** is when a function calls itself. It suits problems that contain smaller versions of themselves.
+
+The factorial of 5, written 5!, is 5 × 4 × 3 × 2 × 1. That is also 5 × 4!, so the factorial of a number can be worked out from the factorial of a smaller one:
+
+```python
+def factorial(number):
+    if number <= 1:
+        return 1
+    return number * factorial(number - 1)
+
+print(factorial(5))
+```
+
+```text title="Output"
+120
+```
+
+Every recursive function needs two parts:
+
+- A **base case**, which returns an answer without another call. Here, that is `number <= 1`.
+- A **recursive case**, which calls the function with a problem closer to the base case.
+
+<Diagram
+  code={`flowchart TD
+  A["factorial(3)"] --> B["3 * factorial(2)"]
+  B --> C["2 * factorial(1)"]
+  C --> D(["Base case: returns 1"])
+  D -. "2 * 1 = 2" .-> E["3 * 2 = 6"]
+  E --> F(["Result: 6"])`}
+  caption="The calls go down to the base case, then the results are multiplied on the way back"
+  description="factorial(3) becomes 3 times factorial(2). factorial(2) becomes 2 times factorial(1). factorial(1) is the base case and returns 1. On the way back, 2 times 1 gives 2, and 3 times 2 gives the result 6."
+/>
+
+Without a base case, the function would keep calling itself until Python stops it with a `RecursionError`. Python's default limit is about 1,000 calls inside each other, so even correct recursion fails when it goes too deep.
+
+For counting and simple totals, a loop is clearer and has no such limit. Recursion is worth its cost for data nested to an unknown depth, such as folders inside folders.
+
+## 5.14 Docstrings
+
+A **docstring** is a string on the first line of a function's body that explains what the function does. Three quotation marks let it cover several lines:
+
+```python
+def average(numbers):
+    """Return the average of a list of numbers, or None if it is empty."""
+    if not numbers:
+        return None
+    return sum(numbers) / len(numbers)
+
+print(average([70, 80, 90]))
+print(average([]))
+print(average.__doc__)
+```
+
+```text title="Output"
+80.0
+None
+Return the average of a list of numbers, or None if it is empty.
+```
+
+Unlike a comment, a docstring is available while the program runs. VS Code shows it when you point at a call, and `help(average)` displays it.
+
+Describe what the function does and anything a caller could not guess, such as what happens with an empty list. How it works is visible in the code.
+
+## 5.15 Type hints
+
+**Type hints** state which types a function expects and returns:
+
+```python
+def repeat(text: str, times: int = 2) -> str:
+    return text * times
+
+print(repeat("ha"))
+print(repeat("ha", 3))
+```
+
+```text title="Output"
+haha
+hahaha
+```
+
+`text: str` says that `text` should be a string, and `-> str` says that the function returns one. For collections, you can also state what is inside: `list[int]` is a list of integers, and `dict[str, int]` is a dictionary with string keys and integer values.
+
+<Callout type="warning" title="Python does not check type hints">
+  `repeat(5, 3)` runs without complaint and returns `15`. Hints are for people, editors and separate checking tools. A later chapter shows how to use one.
+</Callout>
+
+Docstrings and type hints become more than documentation in Phase 06. When you let a language model use one of your functions as a tool, many libraries build the tool's description from exactly these.
+
+## 5.16 Writing good functions
+
+- **One job each.** If you need the word "and" to describe a function, consider splitting it.
+- **Inputs through parameters, results through `return`.** A function that depends on nothing else is easy to test and reuse.
+- **Keep `input()` and `print()` at the edges.** A function that calculates should not also ask questions or display text. The projects below follow this rule.
+- **Do not create a function for everything.** One that is used once and whose name says no more than its single line of code only makes the reader jump around.
+
+## 5.17 Project: calculator
+
+```python title="calculator.py"
+def add(a, b):
+    return a + b
+
+
+def subtract(a, b):
+    return a - b
+
+
+def multiply(a, b):
+    return a * b
+
+
+def divide(a, b):
+    """Return a divided by b, or None if b is zero."""
+    if b == 0:
+        return None
+    return a / b
+
+
+operations = {"+": add, "-": subtract, "*": multiply, "/": divide}
+
+first = float(input("First number: "))
+symbol = input("Operation (+ - * /): ")
+second = float(input("Second number: "))
+
+if symbol not in operations:
+    print("Unknown operation.")
+else:
+    result = operations[symbol](first, second)
+    if result is None:
+        print("Cannot divide by zero.")
+    else:
+        print("Result:", result)
+```
+
+```text title="Output"
+First number: 20
+Operation (+ - * /): /
+Second number: 5
+Result: 4.0
+```
+
+- `operations` is a dictionary whose values are functions. `operations[symbol]` finds the function, and `(first, second)` calls it. Adding an operation takes one function and one entry, with no longer chain of `elif`.
+- `divide()` returns `None` for a problem and leaves the message to the main program. If it returned the text "Cannot divide by zero.", the caller could mistake that for a result.
+- `if result is None` is deliberate. `if not result` would also reject a correct answer of `0`.
+
+Run it again with a second number of `0`, and with an operation that does not exist. A later chapter introduces exceptions, which are Python's usual way to report such problems.
+
+## 5.18 Project: grade calculator
+
+This is the result checker from [section 3.20](/docs/phase-01/introduction-to-programming/conditions-and-loops#320-project-student-result-checker), divided into functions:
+
+```python title="grades.py"
+PASS_MARK = 40
+
+
+def is_valid(marks):
+    """Return True if every mark is from 0 to 100."""
+    return all(0 <= mark <= 100 for mark in marks)
+
+
+def calculate_average(marks):
+    return sum(marks) / len(marks)
+
+
+def calculate_grade(marks):
+    """Return the grade. A mark below PASS_MARK in any subject is an F."""
+    if min(marks) < PASS_MARK:
+        return "F"
+
+    average = calculate_average(marks)
+    if average >= 90:
+        return "A+"
+    if average >= 80:
+        return "A"
+    if average >= 70:
+        return "B"
+    if average >= 60:
+        return "C"
+    return "D"
+
+
+def read_marks(subjects):
+    marks = []
+    for subject in subjects:
+        marks.append(int(input(f"Marks for {subject}: ")))
+    return marks
+
+
+def main():
+    name = input("Student name: ")
+    marks = read_marks(["English", "Mathematics", "Computing"])
+
+    if not is_valid(marks):
+        print("Marks must be from 0 to 100.")
+        return
+
+    print("Student:", name)
+    print("Total:", sum(marks))
+    print("Average:", round(calculate_average(marks), 2))
+    print("Grade:", calculate_grade(marks))
+
+
+main()
+```
+
+```text title="Output"
+Student name: Rahul
+Marks for English: 85
+Marks for Mathematics: 91
+Marks for Computing: 80
+Student: Rahul
+Total: 256
+Average: 85.33
+Grade: A
+```
+
+Compare it with the earlier version:
+
+- `main()` reads like a summary of the program. You can understand it without looking at the other functions.
+- A fourth subject needs one more item in a list. The old version needed changes in five places.
+- You can check `calculate_grade([95, 95, 39])` on its own, without typing any input. This is the first step toward automated tests.
+- `PASS_MARK` is written in capitals, which is the convention for a value that should not change while the program runs. A global like this causes no trouble, because nothing assigns to it.
+
+The expression inside `all()` works like a list comprehension without the square brackets. It checks the marks one at a time and stops at the first invalid one.
+
+## 5.19 Common errors and debugging
+
+### Passing the wrong number of arguments
+
+```python
+def greet(name):
+    print("Hello,", name)
+
+greet()
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 4, in <module>
+    greet()
+TypeError: greet() missing 1 required positional argument: 'name'
+```
+
+The message names the missing parameter. With too many arguments, it says how many the function takes and how many you gave.
+
+### Changing a global variable by accident
+
+```python
+count = 0
+
+def add_one():
+    count += 1
+
+add_one()
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 6, in <module>
+    add_one()
+  File "error.py", line 4, in add_one
+    count += 1
+UnboundLocalError: cannot access local variable 'count' where it is not associated with a value
+```
+
+The assignment makes `count` local to the function, so there is no value to add 1 to yet. Pass the value in and return the new one.
+
+This error message has two levels because the problem happened inside a call. The last entry shows where it happened, and the ones above show how the program got there.
+
+### Forgetting to return
+
+```python
+def add(a, b):
+    result = a + b
+
+print(add(10, 20) * 2)
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 4, in <module>
+    print(add(10, 20) * 2)
+TypeError: unsupported operand type(s) for *: 'NoneType' and 'int'
+```
+
+When an error mentions `NoneType`, look for a function that calculates something but never returns it.
+
+### Forgetting the parentheses
+
+`greet` on a line of its own does nothing and reports nothing, because it refers to the function without calling it. If you print a function and see something like `<function greet at 0x000001F2>`, the parentheses are missing.
+
+<Callout type="tip" title="Test a function by itself">
+  When a program gives a wrong result, call its functions one at a time with values whose answers you know, such as `print(calculate_average([10, 20]))`. The first one that surprises you contains the bug.
+</Callout>
+
+## 5.20 Practical exercises
+
+Write your own version of each program before you open the solution. Yours can look different and still be correct. Unless an exercise says "display", the function should return its result.
+
+### First functions
+
+**Exercise 1.** Write `square(number)`, which returns the square of a number, and `is_even(number)`, which returns `True` or `False`.
+
+<Question ask="Solution for exercise 1">
+
+```python
+def square(number):
+    return number ** 2
+
+def is_even(number):
+    return number % 2 == 0
+
+print(square(6))
+print(is_even(7))
+```
+
+```text title="Output"
+36
+False
+```
+
+The comparison is already `True` or `False`, so `is_even` needs no `if`.
+
+</Question>
+
+**Exercise 2.** Write `larger(a, b)`, which returns the larger of two numbers, without using `max()`.
+
+**Exercise 3.** Write `celsius_to_fahrenheit(celsius)` and `fahrenheit_to_celsius(fahrenheit)`. Check them by converting a temperature there and back.
+
+<Question ask="Solution for exercise 3">
+
+```python
+def celsius_to_fahrenheit(celsius):
+    return celsius * 9 / 5 + 32
+
+def fahrenheit_to_celsius(fahrenheit):
+    return (fahrenheit - 32) * 5 / 9
+
+print(celsius_to_fahrenheit(100))
+print(fahrenheit_to_celsius(celsius_to_fahrenheit(25)))
+```
+
+```text title="Output"
+212.0
+25.0
+```
+
+</Question>
+
+### Strings and lists
+
+**Exercise 4.** Write `count_vowels(text)`. Capital letters should count too.
+
+<Question ask="Solution for exercise 4">
+
+```python
+def count_vowels(text):
+    count = 0
+    for letter in text.lower():
+        if letter in "aeiou":
+            count += 1
+    return count
+
+print(count_vowels("Artificial Intelligence"))
+```
+
+```text title="Output"
+10
+```
+
+</Question>
+
+**Exercise 5.** Write `is_palindrome(text)`, which returns `True` if the text reads the same in both directions, as "level" does.
+
+**Exercise 6.** Turn the prime number program from Chapter 3 into `is_prime(number)`. Then use it in a comprehension to list the primes below 30.
+
+<Question ask="Solution for exercise 6">
+
+```python
+def is_prime(number):
+    if number < 2:
+        return False
+    for divisor in range(2, number):
+        if number % divisor == 0:
+            return False
+    return True
+
+print([number for number in range(30) if is_prime(number)])
+```
+
+```text title="Output"
+[2, 3, 5, 7, 11, 13, 17, 19, 23, 29]
+```
+
+`return False` replaces both the variable and the `break` of the earlier version.
+
+</Question>
+
+### Flexible arguments
+
+**Exercise 7.** Write `average(*numbers)`, which accepts any number of values. Decide what it returns when there are none.
+
+**Exercise 8.** Write `create_profile(name, **details)`, which returns a dictionary with the name and all the details.
+
+<Question ask="Solution for exercise 8">
+
+```python
+def create_profile(name, **details):
+    profile = {"name": name}
+    profile.update(details)
+    return profile
+
+print(create_profile("Priya", age=19, city="Kolkata"))
+```
+
+```text title="Output"
+{'name': 'Priya', 'age': 19, 'city': 'Kolkata'}
+```
+
+</Question>
+
+### Functions as values
+
+**Exercise 9.** Sort a list of `(product, price)` tuples by price, from the most expensive to the cheapest.
+
+**Exercise 10.** Write a recursive `countdown(number)` that displays the numbers down to 1 and then "Finished". Point to its base case.
+
+<Question ask="Solution for exercise 10">
+
+```python
+def countdown(number):
+    if number == 0:
+        print("Finished")
+        return
+    print(number)
+    countdown(number - 1)
+
+countdown(3)
+```
+
+```text title="Output"
+3
+2
+1
+Finished
+```
+
+The base case is `number == 0`. Calling `countdown(-1)` would never reach it. How would you fix that?
+
+</Question>
+
+## 5.21 Challenge: student manager
+
+Write a program that manages a list of students from a menu:
+
+1. Add a student.
+2. Show all students.
+3. Search for a student by name.
+4. Show the average mark.
+5. Show the student with the highest marks.
+6. Exit.
+
+Start with these students, and give each task its own function:
+
+```python title="Starting data"
+students = [
+    {"name": "Rahul", "marks": 85},
+    {"name": "Priya", "marks": 92},
+    {"name": "Amit", "marks": 78},
+]
+```
+
+Pass the list to each function instead of reading it as a global variable. The program must not crash when the list is empty.
+
+<Question ask="Hint: how do I find the highest marks?">
+  `max()` accepts a `key` function, just like `sorted()`. It returns the whole dictionary, not only the marks.
+</Question>
+<Question ask="One possible solution">
+
+```python title="manager.py"
+def find_student(students, name):
+    """Return the student with this name, or None."""
+    for student in students:
+        if student["name"].lower() == name.lower():
+            return student
+    return None
+
+
+def average_marks(students):
+    """Return the average mark, or None if there are no students."""
+    if not students:
+        return None
+    return sum(student["marks"] for student in students) / len(students)
+
+
+def top_student(students):
+    """Return the student with the highest marks, or None."""
+    if not students:
+        return None
+    return max(students, key=lambda student: student["marks"])
+
+
+def show(student):
+    if student is None:
+        print("No student found.")
+    else:
+        print(student["name"], student["marks"])
+
+
+def main():
+    students = [
+        {"name": "Rahul", "marks": 85},
+        {"name": "Priya", "marks": 92},
+        {"name": "Amit", "marks": 78},
+    ]
+
+    while True:
+        print("1. Add  2. Show all  3. Search  4. Average  5. Top  6. Exit")
+        choice = input("Choose: ")
+
+        if choice == "1":
+            name = input("Name: ")
+            marks = int(input("Marks: "))
+            students.append({"name": name, "marks": marks})
+        elif choice == "2":
+            for student in students:
+                show(student)
+        elif choice == "3":
+            show(find_student(students, input("Name: ")))
+        elif choice == "4":
+            print("Average:", average_marks(students))
+        elif choice == "5":
+            show(top_student(students))
+        elif choice == "6":
+            break
+        else:
+            print("Please choose a number from 1 to 6.")
+
+
+main()
+```
+
+```text title="Output"
+1. Add  2. Show all  3. Search  4. Average  5. Top  6. Exit
+Choose: 1
+Name: Riya
+Marks: 97
+1. Add  2. Show all  3. Search  4. Average  5. Top  6. Exit
+Choose: 3
+Name: priya
+Priya 92
+1. Add  2. Show all  3. Search  4. Average  5. Top  6. Exit
+Choose: 4
+Average: 88.0
+1. Add  2. Show all  3. Search  4. Average  5. Top  6. Exit
+Choose: 5
+Riya 97
+1. Add  2. Show all  3. Search  4. Average  5. Top  6. Exit
+Choose: 6
+```
+
+The three functions that work something out contain no `input()` or `print()`, so you can test each one by itself.
+
+</Question>
+
+## 5.22 Further reading
+
+- [Defining functions](https://docs.python.org/3/tutorial/controlflow.html#defining-functions) and [more on defining functions](https://docs.python.org/3/tutorial/controlflow.html#more-on-defining-functions), the official tutorial, including every kind of argument.
+- [Built-in functions](https://docs.python.org/3/library/functions.html), the full list with examples.
+- [PEP 257](https://peps.python.org/pep-0257/), the conventions for docstrings.
+- [typing](https://docs.python.org/3/library/typing.html), the reference for type hints. It is advanced, so use it to look things up.
+
+## 5.23 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="What is the difference between defining and calling a function?">
+  Defining it with `def` gives a name to some code. Calling it with parentheses runs that code.
+</Question>
+<Question ask="What is the difference between a parameter and an argument?">
+  A parameter is the name in the definition. An argument is the value you pass in the call.
+</Question>
+<Question ask="What is the difference between print() and return?">
+  `print()` displays a value for a person. `return` gives a value back to the code that called the function, and ends the function.
+</Question>
+<Question ask="What does a function return if it has no return statement?">
+  `None`.
+</Question>
+<Question ask="When are keyword arguments better than positional ones?">
+  When a value would be unclear without its name, such as `True` or a bare number, or when you want to skip some optional parameters.
+</Question>
+<Question ask="Why should a default value not be a list?">
+  Python creates the default once, so every call shares the same list and sees earlier changes. Use `None` and create the list inside the function.
+</Question>
+<Question ask="What do *args and **kwargs collect?">
+  `*args` collects extra positional arguments into a tuple. `**kwargs` collects extra keyword arguments into a dictionary.
+</Question>
+<Question ask="What happens to a local variable when its function ends?">
+  The name is gone, and code outside the function cannot use it. Return the value if you need it.
+</Question>
+<Question ask="Why is global best avoided?">
+  Any function could change the variable, which makes mistakes hard to trace. Passing values in and returning results keeps each function understandable by itself.
+</Question>
+<Question ask="When is a lambda a good choice?">
+  For a very short function that is needed in one place, such as the `key` for `sorted()`.
+</Question>
+<Question ask="Why does a recursive function need a base case?">
+  It is the point at which the function stops calling itself. Without it, Python ends the program with a `RecursionError`.
+</Question>
+<Question ask="Does Python stop you from passing the wrong type when there are type hints?">
+  No. Type hints inform people, editors and checking tools. Python itself ignores them when the function is called.
+</Question>
+
+You have reached the end of the first module. Next come modules and packages: how to split a program into several files and use code that other people have written.

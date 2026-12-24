@@ -185,12 +185,16 @@
   .prose :is(th, td) {
     padding: 0.625rem 1rem;
     border-bottom: 1px solid var(--border);
-    overflow-wrap: anywhere;
     text-align: left;
     vertical-align: top;
   }
   .prose th { background: var(--tint, var(--surface)); color: var(--ink, inherit); font-weight: 700; }
   .prose td:first-child { font-weight: 600; }
+  /* Long code may break in a narrow column. Ordinary words may not. */
+  .prose :is(th, td) code { overflow-wrap: anywhere; }
+  @media (width < 40rem) { .prose :is(th, td) { padding-inline: 0.5rem; } }
+  /* The accent color is too light on the tinted background of a callout. */
+  .prose aside a { color: inherit; }
 }
 
 /* Output belongs to the code above it, so the two blocks are joined. Unlayered, to override

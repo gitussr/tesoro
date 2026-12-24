@@ -8,14 +8,15 @@
 #                chapter exists, <phase>/<module>/<chapter>#<heading>.
 #   related:     Optional. IDs of other terms.
 #
+# Put a definition in "double quotes" if it contains a colon followed by a space.
 # The build fails if a module, chapter, heading or related term does not exist.
 
 # ---------- Programming ----------
 
 argument:
   term: Argument
-  definition: A value you pass to a function when you call it. In `print("Hello")`, the argument is `"Hello"`.
-  learn: introduction-to-programming
+  definition: A value you pass to a function when you call it. In `print("Hello")`, the argument is `"Hello"`. The name that receives it inside the function is called a parameter.
+  learn: phase-01/introduction-to-programming/functions#53-parameters-and-arguments
   related: [function]
 
 boolean:
@@ -43,11 +44,30 @@ data-type:
   learn: phase-01/introduction-to-programming/variables-data-types-and-operators#24-what-are-data-types
   related: [string, boolean, variable]
 
+dictionary:
+  term: Dictionary
+  aka: dict
+  definition: A collection of pairs in which you look up each value by its unique key instead of by its position.
+  learn: phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#417-dictionaries
+  related: [list, set]
+
+docstring:
+  term: Docstring
+  definition: A string at the start of a function's body that explains what the function does. Editors and the `help()` function display it.
+  learn: phase-01/introduction-to-programming/functions#514-docstrings
+  related: [function, type-hint]
+
 function:
   term: Function
   definition: A named piece of code that does a job when you call it. It can take arguments and return a result.
-  learn: introduction-to-programming
+  learn: phase-01/introduction-to-programming/functions#51-what-is-a-function
   related: [argument]
+
+index:
+  term: Index
+  definition: The position of an item in a list, tuple or string. Python counts from 0, and negative indexes count from the end.
+  learn: phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#43-reading-items-by-position
+  related: [list]
 
 iterable:
   term: Iterable
@@ -55,11 +75,53 @@ iterable:
   learn: phase-01/introduction-to-programming/conditions-and-loops#312-the-for-loop
   related: [loop]
 
+list:
+  term: List
+  definition: An ordered collection of values that can be changed after it is created. Items are read by their index.
+  learn: phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#42-lists
+  related: [index, tuple, mutable]
+
+list-comprehension:
+  term: List comprehension
+  definition: A short form for building a list from another collection, such as `[n * 2 for n in numbers]`.
+  learn: phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#412-list-comprehensions
+  related: [list, loop]
+
 loop:
   term: Loop
   definition: An instruction that repeats a block of code. In Python, `for` goes through a collection of items, and `while` repeats as long as a condition is true.
   learn: phase-01/introduction-to-programming/conditions-and-loops#311-what-is-a-loop
   related: [condition, iterable]
+
+mutable:
+  term: Mutable
+  definition: Able to be changed after it is created, as lists, sets and dictionaries are. The opposite is immutable, as strings, numbers and tuples are.
+  learn: phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#41-what-is-a-data-structure
+  related: [list, tuple]
+
+recursion:
+  term: Recursion
+  definition: When a function calls itself to solve a smaller version of the same problem. It needs a base case, which returns an answer without another call.
+  learn: phase-01/introduction-to-programming/functions#513-recursion
+  related: [function, loop]
+
+scope:
+  term: Scope
+  definition: The part of a program in which a variable can be used. A variable created inside a function is local to that function.
+  learn: phase-01/introduction-to-programming/functions#58-variable-scope
+  related: [variable, function]
+
+set:
+  term: Set
+  definition: A collection of unique values in no particular order. It is useful for removing duplicates and comparing collections.
+  learn: phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#415-sets
+  related: [list, dictionary]
+
+tuple:
+  term: Tuple
+  definition: An ordered collection that cannot be changed after it is created, often used for a small fixed group of values.
+  learn: phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#413-tuples
+  related: [list, mutable]
 
 operator:
   term: Operator
@@ -84,6 +146,12 @@ syntax:
   definition: The rules for how instructions must be written in a programming language. Breaking them causes a syntax error, and the program does not start.
   learn: phase-01/introduction-to-programming/introduction-to-python#14-what-is-a-programming-language
   related: [source-code]
+
+type-hint:
+  term: Type hint
+  definition: "A note in the code that states which type a value should have, as in `age: int`. Python does not enforce it, but editors and checking tools use it."
+  learn: phase-01/introduction-to-programming/functions#515-type-hints
+  related: [data-type, docstring]
 
 variable:
   term: Variable
