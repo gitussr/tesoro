@@ -1,0 +1,1195 @@
+---
+title: Python Files and Data Persistence
+description: How to read and write files, work with folders, save tables and records, and keep your data when a program ends.
+chapter: 7
+difficulty: beginner
+studyTime: 6–8 hours
+prerequisites: [Chapter 6]
+tags: [python, files, pathlib, csv, json, data persistence]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Explain why a program forgets its data when it ends.
+- Find out which file a program is using.
+- Use `with` to close a text file after reading or writing it.
+- Choose a mode that keeps or replaces the contents of a file.
+- Read a large file one line at a time.
+- Explain why the encoding of a text file matters.
+- Save and load tables in CSV and nested data in JSON.
+- Create, list, rename and delete files and folders with `pathlib`.
+- Replace a file without first emptying it.
+
+You should already be able to split a program into modules and import them. If not, start with [Chapter 6](/docs/phase-01/intermediate-python/modules-and-packages).
+
+## 7.1 Where did the students go?
+
+Run the [student manager from Chapter 6](/docs/phase-01/intermediate-python/modules-and-packages#618-project-student-manager-package), add Rahul and Priya, and choose "Show all". Both students appear. Exit, run the program again and choose "Show all". Neither appears.
+
+You might suspect the line `students = []` at the start of `main()`. Would removing it help? The first time Python needed `students`, it would give you a `NameError`. There is no list left from the last run.
+
+While a program runs, the computer gives it space in memory for its values. When the program ends, the operating system takes that space back. Saving `main.py` saves the instructions that build the list. It does nothing to save the names you type later.
+
+A **file** holds data under a name on a storage device, such as your computer's drive. You can write data to a file today, turn the computer off and read it tomorrow. Keeping data after a program ends is called **persistence**.
+
+<Diagram
+  code={`flowchart TD
+  A["First run"] --> B["Add Rahul and Priya"]
+  B --> C["Write the list to a file"]
+  C --> D["Program ends"]
+  D --> E["Second run"]
+  E --> F["Read the file"]
+  F --> G["New list with Rahul and Priya"]`}
+  caption="The file keeps the data between runs"
+  description="In the first run you add two students and save the list to a file. The program ends. In the second run the program reads the file and builds a new list with the same two students."
+/>
+
+You have two decisions to make. Where will you put the file? How will you write the list so that Python can build it again?
+
+## 7.2 Paths and the current folder
+
+Two folders can each contain a file called `students.txt`. A **path** tells Python which one you mean.
+
+Suppose you have this project:
+
+```text title="Project structure"
+school/
+├── main.py
+└── data/
+    └── students.txt
+```
+
+If you open a terminal in `school` and run `python main.py`, the **current working directory**, or current folder, is `school`. From there the path to the file is `data/students.txt`. A directory is another name for a folder.
+
+A **relative path** gives directions from the current folder. An **absolute path** starts at the top of the drive or file system, called the **root**. It works from any current folder.
+
+| Kind of path | Example | Starts from |
+| --- | --- | --- |
+| Relative | `data/students.txt` | The current folder |
+| Absolute on Windows | `C:\school\data\students.txt` | The root of drive C |
+| Absolute on macOS or Linux | `/school/data/students.txt` | The root folder `/` |
+
+Use [`Path` from the standard library](/docs/phase-01/intermediate-python/modules-and-packages#pathlib) to build a path from its parts. Try this in an empty folder before you create `data`:
+
+```python
+from pathlib import Path
+
+path = Path("data") / "students.txt"
+
+print(path.parent)
+print(path.stem)
+print(path.suffix)
+print(path.exists())
+```
+
+```text title="Output"
+data
+students
+.txt
+False
+```
+
+`parent` is the folder that contains the file, and `stem` is the name without its last suffix. You can ask for both even when the file does not exist.
+
+<KeyIdea>Creating a path creates neither the file nor the folder.</KeyIdea>
+
+### Which folder is Python using?
+
+`Path.cwd()` gives you the current folder. To see the full path to a file, use `resolve()`. For example, if `print(Path.cwd())` shows `C:\school`, then `print(Path("students.txt").resolve())` shows `C:\school\students.txt`. The file you want is one folder further down, in `data`.
+
+Suppose you open the terminal one folder above `school` and run `python school/main.py`. The program is the same, but the current folder has changed. Now even `Path("data") / "students.txt"` points to the wrong place.
+
+### Starting from the program folder
+
+In a Python file, `__file__` holds the path of that Python file. Start there when the location of the data should depend on the location of the program.
+
+Save this file inside a folder named `school`:
+
+```python title="school/main.py"
+from pathlib import Path
+
+
+def main():
+    folder = Path(__file__).resolve().parent
+    path = folder / "data" / "students.txt"
+    print(folder.name)
+    print(path.parent.name)
+    print(folder == Path.cwd())
+
+
+if __name__ == "__main__":
+    main()
+```
+
+Run it from the folder above `school`:
+
+```bash
+python school/main.py
+```
+
+```text title="Output"
+school
+data
+False
+```
+
+Run `python main.py` from inside `school` and only the last line changes, to `True`. The path still points to the same place.
+
+<Callout type="tip" title="Use a practice folder">
+  Start each numbered section in a new, empty folder. Run the examples in a section in order. Some read files that earlier examples create, and some replace or delete them.
+</Callout>
+
+## 7.3 Writing and reading a text file
+
+Start with a file you can also read in an editor. Write two names, one on each line:
+
+```python
+with open("names.txt", "x", encoding="utf-8") as file:
+    file.write("Rahul\n")
+    file.write("Priya\n")
+
+print(file.closed)
+```
+
+```text title="Output"
+True
+```
+
+Look in the current folder. You should find a new file with these contents:
+
+```text title="names.txt"
+Rahul
+Priya
+```
+
+There are several new things in the first line:
+
+- `open()` asks the operating system to open a file. You can give it a name or a `Path`.
+- `"x"` is the **mode**. It means "create a new file, and stop with an error if it already exists".
+- `encoding="utf-8"` tells Python how to store the characters. Section 7.6 explains why it matters.
+- `as file` gives the open file a name you can use in the indented block.
+
+`write()` writes the string you give it. Unlike `print()`, it adds nothing at the end. The `\n` in each string is one character, a **newline**. Leave out the first one and you will get `RahulPriya` on one line.
+
+### Why close a file?
+
+Writing to a drive can be slow. Python often keeps several small writes in memory and sends them to the operating system together. This temporary space is called a **buffer**. Closing the file sends any remaining data on its way. It also releases the resources the operating system set aside for the open file.
+
+You could call `file.close()` yourself. But what if a function returns before it reaches that line? What if a calculation fails?
+
+`with` closes the file for you when you leave the block, including when you leave because of a `return` or an error. That is why `file.closed` was already `True` by the time `print()` ran.
+
+### Reading the contents
+
+Open the same file in mode `"r"` for reading:
+
+```python
+from pathlib import Path
+
+path = Path("names.txt")
+with open(path, "r", encoding="utf-8") as file:
+    names = file.read()
+
+print(names, end="")
+```
+
+```text title="Output"
+Rahul
+Priya
+```
+
+`read()` returns the contents as one string. The string already ends with a newline, so `end=""` keeps `print()` from adding another one.
+
+You can use `names` after the block ends. The file is closed, but the string you read is still in memory.
+
+## 7.4 Choosing a mode
+
+Suppose you keep a list of everyone who attends a class. When Amit arrives, you want to add his name. If you write a report of today's attendance, you might want to replace yesterday's report. Those are different jobs.
+
+| Mode | Job | If the file exists | If it is missing |
+| --- | --- | --- | --- |
+| `"r"` | Read | Start at the beginning | Error |
+| `"w"` | Write | Empty it first | Create it |
+| `"a"` | Append | Write at the end | Create it |
+| `"x"` | Create | Error | Create it |
+
+`"r"` is the default. All three modes that create a file need its parent folder to exist.
+
+### Adding to a file
+
+```python
+with open("attendance.txt", "a", encoding="utf-8") as file:
+    file.write("Rahul\n")
+
+with open("attendance.txt", "a", encoding="utf-8") as file:
+    file.write("Amit\n")
+
+with open("attendance.txt", "r", encoding="utf-8") as file:
+    print(file.read(), end="")
+```
+
+```text title="Output"
+Rahul
+Amit
+```
+
+Run this program a second time and you will have four lines. Append does not check whether a name is already there.
+
+### Replacing the contents
+
+<Callout type="warning" title="Opening a file can erase it">
+  `"w"` empties an existing file as soon as `open()` succeeds. You can lose everything in it without ever calling `write()`.
+</Callout>
+
+Try it on the practice file you just made. [`pass`](/docs/phase-01/introduction-to-programming/conditions-and-loops#pass-does-nothing) does nothing.
+
+```python
+with open("attendance.txt", "w", encoding="utf-8") as file:
+    pass
+
+with open("attendance.txt", "r", encoding="utf-8") as file:
+    print(len(file.read()))
+```
+
+```text title="Output"
+0
+```
+
+The file is still there. Only its contents are gone.
+
+### Refusing to overwrite a file
+
+What happens if you ask for a new file under the same name?
+
+```python
+with open("attendance.txt", "x", encoding="utf-8") as file:
+    file.write("Riya\n")
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 1, in <module>
+    with open("attendance.txt", "x", encoding="utf-8") as file:
+FileExistsError: [Errno 17] File exists: 'attendance.txt'
+```
+
+Even an empty file counts. Use `"x"` when finding an existing file would mean that something is wrong.
+
+## 7.5 Reading one line at a time
+
+A file of names could have ten lines or ten million. To count them you need only the current line and a running total. With `read()` you would first have to fit the whole file in memory.
+
+Make a short file with one blank line:
+
+```python
+with open("class.txt", "w", encoding="utf-8") as file:
+    file.write("Rahul\n\nPriya\nAmit\n")
+
+count = 0
+with open("class.txt", "r", encoding="utf-8") as file:
+    for line in file:
+        name = line.strip()
+        if name:
+            count += 1
+            print(count, name)
+
+print("Students:", count)
+```
+
+```text title="Output"
+1 Rahul
+2 Priya
+3 Amit
+Students: 3
+```
+
+You can loop over an open text file just as you [loop over a list](/docs/phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#411-looping-through-a-list). Each time around the loop, `line` is a string. It includes the newline if there is one. The last line of a file might have none.
+
+`strip()` removes spaces, tabs and newlines from both ends. The blank line becomes `""`, so `if name:` skips it. If spaces matter, use `line.rstrip("\n")` to remove only newlines from the right.
+
+### A blank line and the end of the file
+
+`readline()` reads just the next line. What does it give you for the blank line between Rahul and Priya?
+
+```python
+with open("class.txt", "r", encoding="utf-8") as file:
+    print(file.readline(), end="")
+    print("Blank line:", file.readline() == "\n")
+    print(file.read(), end="")
+    print("End of file:", file.read() == "")
+```
+
+```text title="Output"
+Rahul
+Blank line: True
+Priya
+Amit
+End of file: True
+```
+
+The blank line gives you `"\n"`. The first `read()` takes everything left. The second finds nothing and returns `""`. If you need to tell a blank line from the end of the file, compare the strings before calling `strip()`.
+
+An open file keeps track of your position. `tell()` gives you a value that marks it, and `seek(0)` takes you back to the beginning of an ordinary file.
+
+| If you need | Use |
+| --- | --- |
+| All the remaining text | `file.read()` |
+| The next line | `file.readline()` |
+| A list of the remaining lines | `file.readlines()` |
+| One line at a time | `for line in file:` |
+
+`readlines()` keeps all those strings in memory. For a large file, prefer the loop.
+
+## 7.6 Text and UTF-8
+
+Why have you had to write `encoding="utf-8"` so many times?
+
+A drive stores numbers. A **byte** is a unit of storage that can hold a number from 0 to 255. To save text, Python needs a rule for turning characters into bytes. That rule is an **encoding**. To read the text back, it needs to know which rule was used.
+
+**UTF-8** is an encoding that can represent text in all the world's major writing systems. Different characters can take different amounts of space.
+
+```python
+for text in ["A", "é", "क"]:
+    data = text.encode("utf-8")
+    print(text, len(text), len(data))
+```
+
+```text title="Output"
+A 1 1
+é 1 2
+क 1 3
+```
+
+Each string has length one. The last takes three bytes to store. `encode()` does the conversion so you can see the difference. When you open a text file, Python does this work for you.
+
+```python
+from pathlib import Path
+
+path = Path("subjects.txt")
+path.write_text("English\nहिन्दी\n", encoding="utf-8")
+print(path.read_text(encoding="utf-8"), end="")
+```
+
+```text title="Output"
+English
+हिन्दी
+```
+
+`write_text()` and `read_text()` are shortcuts for small files. Each opens the file, does its work and closes it. Like `"w"`, `write_text()` replaces the contents of an existing file.
+
+<Callout type="note" title="When a file comes from another computer">
+  In Python 3.13 the default encoding can differ between computers. Use UTF-8 for new text files. For an existing file, check how it was saved. Reading with the wrong encoding can give you a `UnicodeDecodeError` or, worse, text that looks wrong without any error.
+</Callout>
+
+## 7.7 Working with files and folders
+
+Suppose your program writes a report for each class. Keeping the reports in their own folder makes them easier to find.
+
+### Creating folders and files
+
+```python
+from pathlib import Path
+
+folder = Path("reports") / "term1"
+folder.mkdir(parents=True, exist_ok=True)
+
+path = folder / "marks.txt"
+path.write_text("Priya: 92\n", encoding="utf-8")
+(folder / "notes.txt").touch()
+
+print(folder.is_dir())
+print(path.is_file())
+```
+
+```text title="Output"
+True
+True
+```
+
+- `mkdir()` creates a directory. `parents=True` also creates `reports` if it is missing.
+- `exist_ok=True` accepts a folder that is already there. A file with the same name still causes an error.
+- `touch()` creates an empty file if it is missing. On an existing file it updates the time without emptying it.
+- `is_dir()` checks for a directory and `is_file()` checks for a regular file. Either kind of path can pass the `exists()` check.
+
+### Listing the contents
+
+`iterdir()` gives you the paths directly inside a folder. They can come in any order, so sort them if the order matters.
+
+```python
+from pathlib import Path
+
+folder = Path("reports") / "term1"
+for path in sorted(folder.iterdir()):
+    if path.is_file():
+        print(path.name)
+```
+
+```text title="Output"
+marks.txt
+notes.txt
+```
+
+To find just the paths with names ending in `.txt`, use `folder.glob("*.txt")`. The star matches any number of characters.
+
+### Renaming a file or folder
+
+Use `rename()` for both. Give it the new path, including the folder. `with_name()` changes the last part of a path and keeps the rest.
+
+```python
+from pathlib import Path
+
+folder = Path("reports") / "term1"
+old = folder / "marks.txt"
+new = old.rename(old.with_name("results.txt"))
+print(old.exists())
+print(new.exists())
+
+archive = folder.rename(folder.with_name("archive"))
+print(archive.name)
+print((archive / "results.txt").exists())
+```
+
+```text title="Output"
+False
+True
+archive
+True
+```
+
+`rename()` returns the new path. The old path still has its old name. Once you rename the folder, even `new` points to a place that no longer exists.
+
+Choose an unused name. If the destination file already exists, `rename()` can replace it on macOS and Linux and raise a `FileExistsError` on Windows.
+
+### Deleting a file or an empty folder
+
+<Callout type="warning" title="Check the path before deleting">
+  These operations do not send files to the Recycle Bin or Trash. Print `path.resolve()` first if you are unsure. Run this example only on the practice files you just created.
+</Callout>
+
+```python
+from pathlib import Path
+
+archive = Path("reports") / "archive"
+(archive / "results.txt").unlink()
+(archive / "notes.txt").unlink()
+archive.rmdir()
+print(archive.exists())
+print(archive.parent.exists())
+```
+
+```text title="Output"
+False
+True
+```
+
+`unlink()` removes a file. `rmdir()` removes a folder only if it is empty. The outer folder, `reports`, is still there.
+
+## 7.8 CSV files
+
+A teacher sends you a spreadsheet of marks. You need the names and marks in Python. Most spreadsheet programs can save a table as **CSV**, short for **comma-separated values**. Each row contains fields separated by commas.
+
+You could write a row yourself with an f-string. But what if one of the fields contains a comma? Use the `csv` module so that the program writing the file and the one reading it agree on where each field ends.
+
+### Writing rows
+
+```python
+import csv
+from pathlib import Path
+
+with open("marks.csv", "w", encoding="utf-8", newline="") as file:
+    writer = csv.writer(file)
+    writer.writerow(["name", "marks", "comment"])
+    writer.writerow(["Rahul", 85, "Good, improving"])
+    writer.writerow(["Priya", 92, "Excellent"])
+
+print(Path("marks.csv").read_text(encoding="utf-8"), end="")
+```
+
+```text title="Output"
+name,marks,comment
+Rahul,85,"Good, improving"
+Priya,92,Excellent
+```
+
+`writerow()` writes one row from a list of values. The first row here is the **header**. It gives the names of the columns. Notice the quotes around Rahul's comment. If you split that line at every comma, you would get four fields instead of three.
+
+When you give a file to the `csv` module, open it with `newline=""` for both reading and writing. This lets the module handle line endings itself. Without it you can get extra blank lines on Windows or read a newline inside a quoted field incorrectly.
+
+### Reading rows
+
+```python
+import csv
+
+with open("marks.csv", "r", encoding="utf-8", newline="") as file:
+    for row in csv.reader(file):
+        print(row)
+```
+
+```text title="Output"
+['name', 'marks', 'comment']
+['Rahul', '85', 'Good, improving']
+['Priya', '92', 'Excellent']
+```
+
+`csv.reader()` gives you a list for each row, including the header. Rahul's comment is one string. His mark is also a string, even though you wrote an integer.
+
+### Reading by column name
+
+Suppose the teacher moves the marks to the last column. A program that uses `row[1]` now gets the comment. If the table has a header, you can ask for `row["marks"]` instead.
+
+```python
+import csv
+
+marks = []
+with open("marks.csv", "r", encoding="utf-8", newline="") as file:
+    for row in csv.DictReader(file):
+        marks.append(int(row["marks"]))
+
+print("Average:", sum(marks) / len(marks))
+```
+
+```text title="Output"
+Average: 88.5
+```
+
+`DictReader` takes the keys from the first row and gives you a dictionary for each remaining row. Here you know both marks are whole numbers. For a file someone else filled in, check for missing or invalid marks before calling `int()`. Also check that you have at least one mark before dividing.
+
+## 7.9 JSON files
+
+What if each student has a list of marks, and some students have taken more tests than others? You already have a way to represent that in Python, a [list of dictionaries](/docs/phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#420-nested-data). JSON lets you keep that arrangement in a file.
+
+In [Chapter 6](/docs/phase-01/intermediate-python/modules-and-packages#json) you used `json.dumps()` and `json.loads()` with strings. Leave off the final "s" to work with open files.
+
+| Job | With a string | With a file |
+| --- | --- | --- |
+| Turn data into JSON | `json.dumps(data)` | `json.dump(data, file)` |
+| Get Python data back | `json.loads(text)` | `json.load(file)` |
+
+### Saving a list
+
+```python
+import json
+from pathlib import Path
+
+students = [
+    {"name": "Rahul", "marks": [85, 91]},
+    {"name": "Priya", "marks": [92]},
+]
+
+path = Path("tests.json")
+with open(path, "w", encoding="utf-8") as file:
+    json.dump(students, file, indent=2)
+
+print(path.read_text(encoding="utf-8"))
+```
+
+```text title="Output"
+[
+  {
+    "name": "Rahul",
+    "marks": [
+      85,
+      91
+    ]
+  },
+  {
+    "name": "Priya",
+    "marks": [
+      92
+    ]
+  }
+]
+```
+
+`indent=2` uses two spaces for each level. It makes the file longer but easier to read in an editor.
+
+### Getting the list back
+
+```python
+import json
+
+with open("tests.json", "r", encoding="utf-8") as file:
+    students = json.load(file)
+
+for student in students:
+    print(student["name"], sum(student["marks"]))
+```
+
+```text title="Output"
+Rahul 176
+Priya 92
+```
+
+You did not have to call `int()`. JSON distinguishes a number from a string. It also has `true`, `false` and `null`, which Python reads as `True`, `False` and `None`.
+
+There are limits. JSON object keys are strings. If you save a dictionary with the key `1`, you get back the key `"1"`. A tuple comes back as a list, and `json.dump()` cannot save a set directly.
+
+<KeyIdea>A JSON file holds one value. To save many students, make that value a list.</KeyIdea>
+
+Opening the file in mode `"a"` and writing another list would put two lists next to each other. `json.load()` would stop with `JSONDecodeError: Extra data`. To add a student, read the list, append to it in memory and save the whole list again.
+
+## 7.10 Binary files
+
+A photograph, a PDF and the saved weights of a language model all contain bytes that you should not interpret as text. In **binary mode**, Python reads and writes the bytes directly.
+
+Add `"b"` to the mode and leave out `encoding`. Here `bytes()` builds a short sequence of bytes from their numbers. `list()` lets you see the individual numbers again.
+
+```python
+data = bytes([0, 10, 65, 255])
+
+with open("sample.bin", "wb") as file:
+    file.write(data)
+
+with open("sample.bin", "rb") as file:
+    saved = file.read()
+
+print(list(saved))
+print(saved == data)
+```
+
+```text title="Output"
+[0, 10, 65, 255]
+True
+```
+
+Even the byte with value 10, which represents a newline in UTF-8, is left alone. For a large binary file, `file.read(4096)` reads up to 4,096 bytes at a time.
+
+## 7.11 A safer way to save a file
+
+You have 100 students on disk and add one more in memory. You open the file with `"w"`. Before Python finishes writing the new list, the drive fills up. How many complete records do you still have on disk?
+
+Possibly none. Even if most of the list was written, a missing closing bracket makes the whole file invalid JSON.
+
+There is a better order for these steps:
+
+1. Write the new data to a **temporary file** in the same folder.
+2. Close it.
+3. Replace the old file with the new one.
+
+The `tempfile` module can choose an unused name and open the file for you. Try it first with a short report:
+
+```python
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+path = Path("report.txt")
+path.write_text("100 students", encoding="utf-8")
+
+with NamedTemporaryFile(
+    mode="w", encoding="utf-8", dir=path.parent, delete=False
+) as file:
+    temporary = Path(file.name)
+    file.write("101 students")
+
+print(path.read_text(encoding="utf-8"))
+temporary.replace(path)
+print(path.read_text(encoding="utf-8"))
+print(temporary.exists())
+```
+
+```text title="Output"
+100 students
+101 students
+False
+```
+
+- `dir=path.parent` keeps both files on the same file system. Replacing a file across drives can fail.
+- `delete=False` keeps the temporary file when `with` closes it. Otherwise it would be gone before you could use `replace()`.
+- `temporary.replace(path)` gives the new file the name of the old one. It also works if there was no old file.
+
+Notice that `replace()` is outside the block. If writing or closing fails, the program stops before it reaches that line. The old report is still there. You may have a temporary file left over.
+
+<Callout type="note" title="What this protects you from">
+  You need room for both files during the save. This method helps if a write fails. It cannot undo a mistake in the new data, and it does not guarantee that the data will survive a sudden power failure. Keep backups of important files.
+</Callout>
+
+## 7.12 Project: a student manager that remembers
+
+Make a copy of the [Chapter 6 project](/docs/phase-01/intermediate-python/modules-and-packages#618-project-student-manager-package). You want to be able to add a student, exit and find that student the next time you run the program.
+
+Add one module, `storage.py`. The program will create `students.json` next to `main.py` the first time you add a student.
+
+```text title="Project structure"
+student-manager/
+├── main.py
+└── student_manager/
+    ├── __init__.py
+    ├── records.py
+    ├── results.py
+    ├── storage.py
+    └── validation.py
+```
+
+### Loading and saving
+
+Before you add the first student, there is no file, so you need an empty list. Once you have a file, read the list from it each time the program starts.
+
+```python title="student_manager/storage.py"
+import json
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+
+def load_students(path):
+    if not path.exists():
+        return []
+
+    with open(path, "r", encoding="utf-8") as file:
+        return json.load(file)
+
+
+def save_students(path, students):
+    with NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=path.parent, delete=False
+    ) as file:
+        temporary = Path(file.name)
+        json.dump(students, file, indent=2)
+
+    temporary.replace(path)
+```
+
+Do not create an empty `students.json` by hand. A file with no characters gives you `JSONDecodeError: Expecting value: line 1 column 1 (char 0)`. The JSON for an empty list is `[]`.
+
+### The rest of the package
+
+Keep `records.py` and `results.py` as they were. Here are both files if you are starting in a new folder:
+
+```python title="student_manager/records.py"
+def add_student(students, name, marks):
+    """Add a student to the list and return the new record."""
+    student = {"id": len(students) + 1, "name": name.strip(), "marks": marks}
+    students.append(student)
+    return student
+
+
+def find_student(students, name):
+    """Return the first student with this name, or None."""
+    for student in students:
+        if student["name"].lower() == name.strip().lower():
+            return student
+    return None
+```
+
+```python title="student_manager/results.py"
+import statistics
+
+
+def average_marks(students):
+    """Return the average mark, or None if there are no students."""
+    if not students:
+        return None
+    return statistics.mean(student["marks"] for student in students)
+
+
+def get_grade(marks):
+    if marks >= 90:
+        return "A+"
+    if marks >= 80:
+        return "A"
+    if marks >= 70:
+        return "B"
+    if marks >= 60:
+        return "C"
+    if marks >= 40:
+        return "D"
+    return "F"
+```
+
+Make one small change to the marks check. Accept at most three digits. A mark never needs more, and `int()` raises an error if the text is thousands of digits long.
+
+```python title="student_manager/validation.py"
+def is_valid_name(name):
+    return name.strip() != ""
+
+
+def is_valid_marks(text):
+    return len(text) <= 3 and text.isdecimal() and int(text) <= 100
+```
+
+Add the two new functions to the ones the package offers:
+
+```python title="student_manager/__init__.py"
+from .records import add_student, find_student
+from .results import average_marks, get_grade
+from .storage import load_students, save_students
+from .validation import is_valid_marks, is_valid_name
+```
+
+### When to save
+
+You could save when the user chooses "Exit". But what happens if you close the terminal instead? Save as soon as a student is added, before you say that the addition succeeded.
+
+```python title="main.py"
+from pathlib import Path
+
+import student_manager as sm
+
+DATA_FILE = Path(__file__).resolve().parent / "students.json"
+
+
+def read_student(students):
+    name = input("Name: ")
+    marks = input("Marks: ")
+
+    if not sm.is_valid_name(name):
+        print("The name cannot be empty.")
+    elif not sm.is_valid_marks(marks):
+        print("Enter up to three digits for a mark from 0 to 100.")
+    else:
+        student = sm.add_student(students, name, int(marks))
+        sm.save_students(DATA_FILE, students)
+        print("Saved with ID", student["id"])
+
+
+def show_student(student):
+    if student is None:
+        print("Student not found.")
+    else:
+        grade = sm.get_grade(student["marks"])
+        print(f"{student['id']}. {student['name']}: {student['marks']} ({grade})")
+
+
+def main():
+    students = sm.load_students(DATA_FILE)
+
+    while True:
+        print("1. Add  2. Show all  3. Search  4. Average  5. Exit")
+        choice = input("Choose: ")
+
+        if choice == "1":
+            read_student(students)
+        elif choice == "2":
+            for student in students:
+                show_student(student)
+        elif choice == "3":
+            show_student(sm.find_student(students, input("Name: ")))
+        elif choice == "4":
+            print("Average:", sm.average_marks(students))
+        elif choice == "5":
+            break
+        else:
+            print("Please choose a number from 1 to 5.")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+### Testing across two runs
+
+From the `student-manager` folder, add Rahul and exit:
+
+```bash
+python main.py
+```
+
+```text title="Output"
+1. Add  2. Show all  3. Search  4. Average  5. Exit
+Choose: 1
+Name: Rahul
+Marks: 85
+Saved with ID 1
+1. Add  2. Show all  3. Search  4. Average  5. Exit
+Choose: 5
+```
+
+Open `students.json` in your editor. Look for a list with one dictionary. Check that the ID and marks are numbers and that the name is in quotes.
+
+Start again. Add Priya, display all the students and ask for the average:
+
+```bash
+python main.py
+```
+
+```text title="Output"
+1. Add  2. Show all  3. Search  4. Average  5. Exit
+Choose: 1
+Name: Priya
+Marks: 92
+Saved with ID 2
+1. Add  2. Show all  3. Search  4. Average  5. Exit
+Choose: 2
+1. Rahul: 85 (A)
+2. Priya: 92 (A+)
+1. Add  2. Show all  3. Search  4. Average  5. Exit
+Choose: 4
+Average: 88.5
+1. Add  2. Show all  3. Search  4. Average  5. Exit
+Choose: 5
+```
+
+Priya received ID 2 because the list already had one student when `add_student()` ran. The average includes a mark you entered in a different run.
+
+This works well for a small class and one person running the program. Each addition rewrites the whole list. If two copies of the program run at once, each can overwrite changes made by the other.
+
+## 7.13 Common errors and debugging
+
+### The file is missing
+
+```python
+with open("results.txt", "r", encoding="utf-8") as file:
+    print(file.read())
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 1, in <module>
+    with open("results.txt", "r", encoding="utf-8") as file:
+FileNotFoundError: [Errno 2] No such file or directory: 'results.txt'
+```
+
+Check the spelling, including capital letters. Then print `Path("results.txt").resolve()` to see where Python is looking. If you were writing a new file, check that the folder exists.
+
+When a missing file is normal, as on the first run of the student manager, you can check for it:
+
+```python
+from pathlib import Path
+
+path = Path("results.txt")
+if path.exists():
+    print(path.read_text(encoding="utf-8"))
+else:
+    print("No results yet.")
+```
+
+```text title="Output"
+No results yet.
+```
+
+`exists()` tells you about the path at the time you check it. A file can disappear before you open it, and an existing file can be impossible to read. Chapter 8 shows you how to handle errors when they happen.
+
+### Writing after the file has closed
+
+```python
+with open("note.txt", "w", encoding="utf-8") as file:
+    file.write("Exam on Monday\n")
+file.write("Bring a pen.")
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 3, in <module>
+    file.write("Bring a pen.")
+ValueError: I/O operation on closed file.
+```
+
+The last line is outside the `with` block. Indent it so that both writes happen while the file is open. I/O stands for input and output.
+
+### Other messages
+
+| Message | What to check |
+| --- | --- |
+| `PermissionError` | May you use this file? Is another program keeping it open? |
+| `FileExistsError` | Did you use `"x"` with a name already taken? |
+| `UnicodeDecodeError` | Which encoding was used to save the file? |
+| `JSONDecodeError` | Is the file empty, incomplete or more than one JSON value? |
+| `KeyError: 'marks'` | Does the CSV header or dictionary use that exact spelling? |
+
+<Callout type="warning" title="Keep the file that failed to load">
+  If the student manager cannot read its file, stop and make a copy before you investigate. Starting with an empty list and saving it over the old file could destroy records you could have recovered.
+</Callout>
+
+## 7.14 Practical exercises
+
+Try each exercise before you open its solution. Use a fresh folder for your practice files.
+
+### Text files
+
+**Exercise 1.** Write a program that asks for a name, adds it to `visitors.txt` and displays all the names so far. Run it twice.
+
+<Question ask="Solution for exercise 1">
+
+```python
+name = input("Name: ")
+with open("visitors.txt", "a", encoding="utf-8") as file:
+    file.write(name + "\n")
+
+with open("visitors.txt", "r", encoding="utf-8") as file:
+    for line in file:
+        print(line, end="")
+```
+
+```text title="Output"
+Name: Amit
+Amit
+```
+
+On the second run, enter Riya. You should see Amit first, then Riya.
+
+</Question>
+
+**Exercise 2.** Create a text file with three lines of your own. Display each line with its number, starting at 1. Keep any spaces at the start of a line.
+
+**Exercise 3.** Write a function that counts the non-empty lines and words in a file. Ignore lines that contain only spaces. Test it on an empty file too.
+
+<Question ask="Solution for exercise 3">
+
+```python
+from pathlib import Path
+
+
+def count_text(path):
+    lines = 0
+    words = 0
+    with open(path, "r", encoding="utf-8") as file:
+        for line in file:
+            if line.strip():
+                lines += 1
+                words += len(line.split())
+    return lines, words
+
+
+path = Path("notes.txt")
+path.write_text("Read a file\n   \nWrite it", encoding="utf-8")
+print(count_text(path))
+path.write_text("", encoding="utf-8")
+print(count_text(path))
+```
+
+```text title="Output"
+(2, 5)
+(0, 0)
+```
+
+</Question>
+
+### Files and folders
+
+**Exercise 4.** Create a folder named `homework` with two text files and a CSV file. Display only the names of the text files, in alphabetical order. Rename one and check the order again.
+
+**Exercise 5.** `read_bytes()` and `write_bytes()` are the binary versions of `read_text()` and `write_text()`. Make a copy of a small binary file. Refuse to overwrite an existing copy. Check that both files contain the same bytes.
+
+<Question ask="Solution for exercise 5">
+
+```python
+from pathlib import Path
+
+source = Path("original.bin")
+copy = Path("copy.bin")
+source.write_bytes(bytes([10, 20, 255]))
+with open(copy, "xb") as file:
+    file.write(source.read_bytes())
+
+print(copy.read_bytes() == source.read_bytes())
+```
+
+```text title="Output"
+True
+```
+
+`"xb"` combines the protection of `"x"` with binary mode. A second run stops with `FileExistsError`.
+
+</Question>
+
+### Tables and records
+
+**Exercise 6.** Write a CSV file with columns for a product, its quantity and its price. Include a product called "Notebook, large". Read the file and display the total value of all the products.
+
+**Exercise 7.** Save two students and their marks in a CSV file. Read it back and create a JSON file in which each mark is a number. Check by loading the JSON and adding the marks.
+
+<Question ask="Solution for exercise 7">
+
+```python
+import csv
+import json
+
+with open("marks.csv", "w", encoding="utf-8", newline="") as file:
+    writer = csv.writer(file)
+    writer.writerow(["name", "marks"])
+    writer.writerow(["Amit", 78])
+    writer.writerow(["Riya", 90])
+
+students = []
+with open("marks.csv", "r", encoding="utf-8", newline="") as file:
+    for row in csv.DictReader(file):
+        row["marks"] = int(row["marks"])
+        students.append(row)
+
+with open("marks.json", "w", encoding="utf-8") as file:
+    json.dump(students, file, indent=2)
+
+with open("marks.json", "r", encoding="utf-8") as file:
+    saved = json.load(file)
+
+print(saved[0]["marks"] + saved[1]["marks"])
+```
+
+```text title="Output"
+168
+```
+
+</Question>
+
+**Exercise 8.** Add an option to the student manager that exports the students to `report.csv`. Include the ID, name, marks and grade. Check that exporting twice does not repeat the rows.
+
+**Exercise 9.** Write a program that remembers how many times you have run it. Save the count in `runs.json` using a temporary file. Run it from two different folders and check that the count goes up each time.
+
+## 7.15 Challenge: a contact book that remembers
+
+Extend the [contact book from Chapter 4](/docs/phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#424-project-contact-book) so that you can:
+
+1. Start with no contacts on the first run and load your contacts on later runs.
+2. Add, find, change and delete contacts.
+3. Save after each change using a temporary file.
+4. Export all the contacts to a CSV file in alphabetical order.
+
+Use fictional details such as Rahul and `555-0101`. Change a number, exit and start again. Then delete the last contact and check what happens on the next run.
+
+<Question ask="Hint: what should happen when I delete the last contact?">
+  Save the empty collection too. If you save only when `contacts` is [truthy](/docs/phase-01/introduction-to-programming/conditions-and-loops#39-truthy-and-falsy-values), the file will still contain the last contact and the name will reappear the next time you run the program.
+</Question>
+
+## 7.16 Further reading
+
+- [Reading and writing files](https://docs.python.org/3.13/tutorial/inputoutput.html#reading-and-writing-files), from the official Python tutorial.
+- [The open function](https://docs.python.org/3.13/library/functions.html#open), for modes, encodings and line endings.
+- [pathlib](https://docs.python.org/3.13/library/pathlib.html), for the full list of operations on paths.
+- [csv](https://docs.python.org/3.13/library/csv.html), including how to read tables that use a different separator.
+- [json](https://docs.python.org/3.13/library/json.html), for the conversions between Python and JSON.
+- [tempfile](https://docs.python.org/3.13/library/tempfile.html), for temporary files and folders.
+
+## 7.17 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="Why does saving main.py leave out the students you added?">
+  The file holds the instructions. The list they build lives in memory. You need to write the records to a file of their own.
+</Question>
+<Question ask="Where does Python look for a relative path?">
+  It starts in the current working directory. Use `Path.cwd()` to see which folder that is.
+</Question>
+<Question ask="Why use with when you open a file?">
+  It closes the file when you leave the block, even if a function returns early or an error occurs.
+</Question>
+<Question ask="When does opening a file in mode w erase its contents?">
+  As soon as the file opens successfully, before you write anything.
+</Question>
+<Question ask="Which modes would you use to add a line and to insist on a new file?">
+  `"a"` adds data at the end. `"x"` creates a file only if the name is free.
+</Question>
+<Question ask="How can you count the lines in a file too large to fit in memory?">
+  Loop over the open file and increase a counter for each line. You only need to keep one line at a time.
+</Question>
+<Question ask="Why can two strings of the same length take different amounts of space?">
+  In UTF-8 different characters can take different numbers of bytes.
+</Question>
+<Question ask="Why use the csv module instead of splitting every line at commas?">
+  A quoted field can contain a comma or even a newline. The module keeps that field together.
+</Question>
+<Question ask="Why does appending a second list to a JSON file cause a problem?">
+  `json.load()` expects one value. Load the first list, add to it in memory and save it again.
+</Question>
+<Question ask="How do you remove a file and then its folder?">
+  Use `unlink()` on the file and `rmdir()` on the folder once it is empty.
+</Question>
+<Question ask="Why write to a temporary file before replacing the old one?">
+  If writing fails, you still have the old file. You replace it only after the new file has been written and closed.
+</Question>
+<Question ask="Can a file that passes the exists check still fail to open?">
+  Yes. It could disappear after the check, or you might lack permission to read it.
+</Question>
+
+The next chapter covers errors and exceptions, so you can handle a missing file or invalid data without stopping the whole program.

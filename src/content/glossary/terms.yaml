@@ -196,6 +196,55 @@ virtual-environment:
   learn: phase-01/intermediate-python/modules-and-packages#612-virtual-environments
   related: [pip, dependency]
 
+csv:
+  term: CSV
+  aka: comma-separated values
+  definition: A text format for tables. Each line is a row, and commas separate the fields. It does not record types, so Python reads every value as a string.
+  learn: phase-01/intermediate-python/files-and-persistence#78-csv-files
+  related: [encoding, json]
+
+debugger:
+  term: Debugger
+  definition: A tool that pauses a running program so that you can look at its variables and move through the code one line at a time. The place where it pauses is called a breakpoint.
+  learn: phase-01/intermediate-python/errors-and-exceptions#using-the-vs-code-debugger
+  related: [traceback]
+
+encoding:
+  term: Encoding
+  definition: A rule for turning characters into bytes and back again. UTF-8 is the usual choice for text files. Reading a file with the wrong encoding can cause an error or give you the wrong characters.
+  learn: phase-01/intermediate-python/files-and-persistence#76-text-and-utf-8
+  related: [string]
+
+exception:
+  term: Exception
+  definition: A report that something went wrong while a program was running, such as dividing by zero. If the program does not handle it, the program stops and displays a traceback.
+  learn: phase-01/intermediate-python/errors-and-exceptions#an-exception
+  related: [traceback]
+
+logging:
+  term: Logging
+  definition: Recording events while a program runs, so that you can find out later what happened. Each message has a level, such as `INFO` or `ERROR`.
+  learn: phase-01/intermediate-python/errors-and-exceptions#814-logging
+  related: [debugger]
+
+path:
+  term: Path
+  definition: The location of a file or folder. A relative path starts from the current folder. An absolute path starts from the top of the drive or file system.
+  learn: phase-01/intermediate-python/files-and-persistence#72-paths-and-the-current-folder
+  related: [persistence]
+
+persistence:
+  term: Persistence
+  definition: Keeping data after the program that created it has ended, for example by writing it to a file.
+  learn: phase-01/intermediate-python/files-and-persistence#71-where-did-the-students-go
+  related: [json, csv]
+
+traceback:
+  term: Traceback
+  definition: The list of function calls that led to an exception. The last line gives the type of the exception and its message, so start reading there.
+  learn: phase-01/intermediate-python/errors-and-exceptions#82-reading-a-traceback
+  related: [exception]
+
 # ---------- Mathematics, data and machine learning ----------
 
 classification:

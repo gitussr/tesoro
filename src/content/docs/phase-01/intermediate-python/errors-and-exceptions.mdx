@@ -1,0 +1,1196 @@
+---
+title: Python Errors and Exceptions
+description: How to read a traceback, handle errors you expect, raise exceptions of your own, and find mistakes that give you the wrong answer.
+chapter: 8
+difficulty: beginner
+studyTime: 6–8 hours
+prerequisites: [Chapter 7]
+tags: [python, errors, exceptions, debugging, logging]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Tell a syntax error, an exception and a wrong result apart.
+- Read a traceback through several function calls.
+- Handle specific exceptions with `try` and `except`.
+- Use `else` for work that depends on success and `finally` for cleanup.
+- Decide when to return `None` and when to raise an exception.
+- Define your own exception types and keep the original cause of an error.
+- Decide when to check first and when to try again.
+- Find mistakes with assertions, logging and the VS Code debugger.
+
+You should already be able to read and write text and JSON files. If not, start with [Chapter 7](/docs/phase-01/intermediate-python/files-and-persistence).
+
+## 8.1 Three ways a program can go wrong
+
+Suppose you have written a program that displays the average mark for a class. Here are three ways it can go wrong. Each needs a different fix.
+
+### A syntax error
+
+```python
+print("Class report")
+marks = [40, 50, 60]
+if marks
+    print(sum(marks) / len(marks))
+```
+
+```text title="Error"
+  File "error.py", line 3
+    if marks
+SyntaxError: expected ':'
+```
+
+Even `Class report` is missing. Python checks the [syntax](/docs/phase-01/introduction-to-programming/introduction-to-python#14-what-is-a-programming-language) of the whole file before it runs the first line. Here the `if` needs a colon at the end.
+
+The line number tells you where Python noticed the problem. Sometimes the mistake is on the line above, such as a bracket you forgot to close.
+
+### An exception
+
+This time the program is correct Python, but nobody has taken the exam yet:
+
+```python
+marks = []
+print(sum(marks) / len(marks))
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 2, in <module>
+    print(sum(marks) / len(marks))
+ZeroDivisionError: division by zero
+```
+
+Python started the program and reached the division. With an empty list, `len(marks)` is zero.
+
+An **exception** is a way for Python to report a problem while a program is running. We say that the division **raised** a `ZeroDivisionError`. Your program can decide what to do about it. If nothing handles the exception, the program stops.
+
+### A wrong result
+
+This program was written when there were only two marks:
+
+```python
+marks = [40, 50, 60]
+print(sum(marks) / 2)
+```
+
+```text title="Output"
+75.0
+```
+
+The average is 50. In fact, 75 is higher than every mark in the list. Python did exactly the division you asked for. It has no way to know which calculation you meant.
+
+This is a **logic error**. Change `2` to `len(marks)`. Trying the program with just two marks would never have revealed the mistake.
+
+<KeyIdea>A program can finish without an error message and still give you the wrong answer.</KeyIdea>
+
+## 8.2 Reading a traceback
+
+The division may be inside a function that several other functions use. How do you find out which call gave it an empty list?
+
+A **traceback** shows the calls that led to an exception. Try this program, which works out the average of the marks that passed:
+
+```python title="report.py"
+def average(marks):
+    return sum(marks) / len(marks)
+
+
+def show_passes(marks):
+    passed = [mark for mark in marks if mark >= 40]
+    print(average(passed))
+
+
+def main():
+    show_passes([32, 38])
+
+
+if __name__ == "__main__":
+    main()
+```
+
+```bash
+python report.py
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "report.py", line 15, in <module>
+    main()
+  File "report.py", line 11, in main
+    show_passes([32, 38])
+  File "report.py", line 7, in show_passes
+    print(average(passed))
+  File "report.py", line 2, in average
+    return sum(marks) / len(marks)
+ZeroDivisionError: division by zero
+```
+
+Start at the bottom and read upwards:
+
+1. `ZeroDivisionError: division by zero` gives you the type of exception and the message.
+2. Line 2 in `average` divides by `len(marks)`. For that to be zero, the list must be empty.
+3. Line 7 in `show_passes` tells you which list went into `average`. It was `passed`.
+4. Line 11 in `main` shows the original marks. Both are below 40, so the [list comprehension](/docs/phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#412-list-comprehensions) kept neither.
+5. Line 15 called `main()`. `<module>` means the line was outside any function.
+
+Notice that the original list had two items. Checking for an empty list in `main` would have missed the problem. The place that knows what an empty `passed` means is `show_passes`.
+
+In `show_passes`, add a check just after you build `passed`. If `not passed` is true, display `Nobody passed.` and `return` before you call `average`. Try the change with `[32, 38]` and then with `[32, 40, 80]`. The second list should give you 60.0.
+
+<Callout type="tip" title="When the traceback is long">
+  Some of the files may belong to a package you use. Read the last line, then work upwards to the first line of your own code. Check what you passed to the package there.
+</Callout>
+
+## 8.3 Handling an exception
+
+You can fix a missing colon before you give someone your program. You cannot know what they will type into it.
+
+You saw in [section 2.7](/docs/phase-01/introduction-to-programming/variables-data-types-and-operators#conversion-can-fail) that `int("eighty")` raises a `ValueError`. Here is how to give the person a useful message and keep going:
+
+```python
+text = input("Mark: ")
+
+try:
+    mark = int(text)
+    print("You entered", mark)
+except ValueError:
+    print("Enter a whole number, such as 80.")
+
+print("End of entry")
+```
+
+```text title="Output"
+Mark: eighty
+Enter a whole number, such as 80.
+End of entry
+```
+
+- `try` starts a block of code that might raise an exception.
+- If the conversion works, Python displays the mark and skips the `except` block.
+- If it raises a `ValueError`, Python skips the rest of the `try` block and runs the `except` block. This is called **catching** the exception. The block that deals with it is the **exception handler**.
+- In both cases, Python reaches the last `print()`.
+
+<Diagram
+  code={`flowchart TD
+  A["Try the conversion"] --> B{"ValueError?"}
+  B -- "Yes" --> C["Explain the input"]
+  B -- "No" --> D["Display the mark"]
+  C --> E["End of entry"]
+  D --> E`}
+  caption="The two paths for a whole number and for text such as eighty"
+  description="If the conversion raises a ValueError, the program explains what to enter. If it succeeds, the program displays the mark. Both paths reach the last print statement."
+/>
+
+Catching the exception does not repeat the line that failed. You need a loop to ask again.
+
+Could you use `try` to catch the missing colon in section 8.1? A `try` in that same file would never get a chance to run. Python has to read the whole file successfully first.
+
+### What happens to earlier lines?
+
+```python
+marks = []
+
+try:
+    marks.append(int("80"))
+    marks.append(int("absent"))
+    marks.append(int("90"))
+except ValueError:
+    print("One mark could not be read.")
+
+print(marks)
+```
+
+```text title="Output"
+One mark could not be read.
+[80]
+```
+
+The first change stayed. The third line never ran. This matters when your program has already written part of a file.
+
+## 8.4 Which exception should you catch?
+
+Suppose you mistype the name of a variable. This program tells the person who typed `80` that they made a mistake:
+
+```python
+text = input("Mark: ")
+
+try:
+    mark = int(txet)
+except:
+    print("Enter a whole number.")
+```
+
+```text title="Output"
+Mark: 80
+Enter a whole number.
+```
+
+An `except` with no type is called a **bare except**. It catches every exception raised in the `try` block, including the `NameError` caused by the spelling mistake. It can even catch `KeyboardInterrupt` when you press Ctrl+C to stop a program.
+
+Change `except:` to `except ValueError:` and try again. Now you see the `NameError` and can fix `txet` to read `text`.
+
+`except Exception:` lets Ctrl+C through, but still catches most errors in your code, including this one.
+
+| Exception | One way to raise it |
+| --- | --- |
+| `ValueError` | `int("eight")` |
+| `TypeError` | `"8" + 2` |
+| `NameError` | Use an undefined name |
+| `IndexError` | Read item 5 of a list of two |
+| `KeyError` | Look up a missing dictionary key with `[]` |
+| `ZeroDivisionError` | `10 / 0` |
+| `FileNotFoundError` | Open a missing file for reading |
+| `PermissionError` | Open a file you may not read |
+
+<KeyIdea>Catch an exception when you know what to do about it. Let the others reach the code that called you.</KeyIdea>
+
+## 8.5 Several except clauses
+
+Suppose three people share a bill of 120. Someone enters `three` where the program expects `3`. Someone else enters `0`. The first entry fails at the conversion and the second at the division.
+
+Give each problem its own `except` clause. An optional `else` after the handlers runs when the `try` block finishes normally.
+
+```python
+for text in ["three", "0", "3"]:
+    try:
+        people = int(text)
+        share = 120 / people
+    except ValueError:
+        print("Enter the number of people in digits.")
+    except ZeroDivisionError:
+        print("There must be at least one person.")
+    else:
+        print("Each person pays", share)
+```
+
+```text title="Output"
+Enter the number of people in digits.
+There must be at least one person.
+Each person pays 40.0
+```
+
+A negative number would also reach the `else` block. Section 8.7 shows how to reject values that Python accepts.
+
+Python tries the `except` clauses in order and runs only the first one that matches. If none matches, Python looks for a surrounding `try` block. If it finds none in the current function, it goes back to the caller and keeps looking. This is how an exception can travel back through all the calls in a traceback.
+
+### The exception object
+
+Sometimes the type alone tells you too little. A report may need five different keys. Which one was missing?
+
+```python
+student = {"name": "Priya"}
+
+try:
+    print(student["marks"])
+except KeyError as error:
+    print("Missing field:", error)
+```
+
+```text title="Output"
+Missing field: 'marks'
+```
+
+`as error` gives you a name for the **exception object**, the value that holds the details of this particular failure. Printing it displays its message. You can choose the name. Use it inside the `except` block, as Python clears the name at the end of the block.
+
+### When the order matters
+
+Some exceptions are more specific kinds of others. Both `FileNotFoundError` and `PermissionError` are kinds of `OSError`, the general type for errors reported by the operating system.
+
+```python
+from pathlib import Path
+
+path = Path("missing.txt")
+
+try:
+    print(path.read_text(encoding="utf-8"))
+except FileNotFoundError:
+    print("Cannot find", path)
+except OSError as error:
+    print("Could not read the file:", error)
+```
+
+```text title="Output"
+Cannot find missing.txt
+```
+
+Put `OSError` first and it will catch the missing file too. The more helpful message will never appear.
+
+When two types need exactly the same response, put them in a tuple after `except`:
+
+```python
+for value in ["75", "absent", None]:
+    try:
+        print(int(value))
+    except (ValueError, TypeError):
+        print("No whole number here.")
+```
+
+```text title="Output"
+75
+No whole number here.
+No whole number here.
+```
+
+`int()` accepts strings, but `"absent"` has the wrong value. `None` is the wrong type to begin with.
+
+## 8.6 The else and finally blocks
+
+### Keeping the try block small
+
+Imagine that you ask for a mark, convert it, then save it. If the function that saves it also raises a `ValueError`, you could end up telling someone to type the mark again when the problem is in the saving code.
+
+Put only the conversion in `try`. Put the work that needs the converted mark in `else`:
+
+```python
+for text in ["85", "absent"]:
+    try:
+        mark = int(text)
+    except ValueError:
+        print("Cannot convert", text)
+    else:
+        print("Mark:", mark)
+        print("Passed:", mark >= 40)
+```
+
+```text title="Output"
+Mark: 85
+Passed: True
+Cannot convert absent
+```
+
+An exception raised in `else` is outside the reach of the `except` clauses above it. The same is true of an exception raised inside one of the handlers.
+
+Why not put the two `print()` lines after the whole statement? On the second trip through the loop, `int("absent")` fails before it can assign to `mark`. The old value of 85 is still there. You would print it twice.
+
+### Work that must happen either way
+
+Suppose you want to record when each attempt to read a mark ends. You could put a `print()` before every `return`, but it is easy to miss one.
+
+A `finally` block runs as Python leaves the statement. Try it with a function that returns early:
+
+```python
+def read_mark(text):
+    try:
+        return int(text)
+    except ValueError:
+        return None
+    finally:
+        print("Finished reading", text)
+
+
+print(read_mark("85"))
+print(read_mark("absent"))
+```
+
+```text title="Output"
+Finished reading 85
+85
+Finished reading absent
+None
+```
+
+Both times, Python ran `finally` before it gave the result back to the caller. If an exception has no matching handler, Python still runs `finally` before the exception continues to the caller.
+
+| Block | When it runs |
+| --- | --- |
+| `try` | First |
+| `except` | When an exception matches |
+| `else` | When `try` reaches its end normally |
+| `finally` | On the way out, even on a return |
+
+You can use `try` and `finally` together without any `except`. For files, keep using `with` as in [Chapter 7](/docs/phase-01/intermediate-python/files-and-persistence). It already closes the file for you if something goes wrong.
+
+<Callout type="warning" title="Keep return out of finally">
+  A `return` in `finally` can replace the result the function was about to return. It can even make an exception disappear.
+</Callout>
+
+## 8.7 Raising an exception
+
+`int("140")` works. Python knows what a whole number is, but only you know that the exam is out of 100.
+
+Use `raise` to report that a function cannot do its job with the value it received:
+
+```python
+def check_mark(mark):
+    if type(mark) is not int:
+        raise TypeError("The mark must be a whole number.")
+    if not 0 <= mark <= 100:
+        raise ValueError("The mark must be from 0 to 100.")
+    return mark
+
+
+print(check_mark(140))
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 9, in <module>
+    print(check_mark(140))
+  File "error.py", line 5, in check_mark
+    raise ValueError("The mark must be from 0 to 100.")
+ValueError: The mark must be from 0 to 100.
+```
+
+`ValueError("...")` creates an exception with your message. `raise` stops the normal work of the function at that line. The caller can catch the exception just as it would one from `int()`.
+
+- `type(mark) is not int` checks the [exact type](/docs/phase-01/introduction-to-programming/variables-data-types-and-operators#26-checking-a-type-with-type). It rejects `"80"`, `80.5` and even `True`.
+- `0 <= mark <= 100` includes both ends. Zero is a valid mark.
+- Checking the type first means that you never try to compare a string with a number.
+
+Why raise instead of displaying the message inside `check_mark`? One caller may want to ask again. Another may be reading a thousand marks from a file and need to give the line number. The rule for a mark is the same for both.
+
+## 8.8 Returning None or raising an exception
+
+Suppose a teacher looks up a student who has yet to take the exam. Finding no mark is an ordinary result of the search. A recorded mark of 140 is a different matter.
+
+```python
+def find_mark(marks, name):
+    """Return the mark, or None if the name is missing."""
+    if name not in marks:
+        return None
+
+    mark = marks[name]
+    if type(mark) is not int or not 0 <= mark <= 100:
+        raise ValueError(f"Invalid mark for {name}.")
+    return mark
+
+
+marks = {"Rahul": 0, "Priya": 140}
+
+for name in ["Rahul", "Amit", "Priya"]:
+    try:
+        result = find_mark(marks, name)
+    except ValueError as error:
+        print(error)
+    else:
+        if result is None:
+            print(name, "has no mark yet.")
+        else:
+            print(name, "scored", result)
+```
+
+```text title="Output"
+Rahul scored 0
+Amit has no mark yet.
+Invalid mark for Priya.
+```
+
+`if not result` would have put Rahul and Amit in the same group, because both `0` and `None` are [falsy](/docs/phase-01/introduction-to-programming/conditions-and-loops#39-truthy-and-falsy-values).
+
+The choice depends on what the function promises. A search can return `None` when it finds nothing. A function that prints a final certificate may require a mark for every subject. The same missing mark is then a reason to raise an exception.
+
+<KeyIdea>Return `None` when absence is an expected answer. Raise an exception when you cannot give the answer you promised.</KeyIdea>
+
+## 8.9 Defining your own exception
+
+Checking a date such as 31 April and checking a mark of 140 could both raise a `ValueError`. If the caller needs to handle a bad mark separately, give that problem a type of its own.
+
+```python
+class InvalidMarkError(Exception):
+    pass
+
+
+def check_mark(mark):
+    if type(mark) is not int or not 0 <= mark <= 100:
+        raise InvalidMarkError("Use a whole number from 0 to 100.")
+    return mark
+
+
+try:
+    check_mark(-1)
+except InvalidMarkError as error:
+    print("Invalid mark:", error)
+```
+
+```text title="Output"
+Invalid mark: Use a whole number from 0 to 100.
+```
+
+A **class** defines a type. Chapter 9 covers classes in detail. For now, you need just these two lines:
+
+- `class InvalidMarkError(Exception):` defines a new kind of `Exception`. By convention, the name ends in `Error`.
+- `pass` leaves the body empty. The new type already knows how to take a message and be raised and caught.
+
+`except Exception:` would catch it too. `except ValueError:` would miss it, because we made it a kind of `Exception` directly.
+
+Use a built-in type when it describes the problem well enough. Create a new one when having a separate name changes what a caller can do.
+
+## 8.10 Keeping the original error
+
+### Raising the same exception again
+
+A function reading a list of marks knows which item it has reached. It can add that information to the display, but it cannot decide whether to abandon the whole report.
+
+```python
+def convert_marks(values):
+    marks = []
+    for number, text in enumerate(values, start=1):
+        try:
+            marks.append(int(text))
+        except ValueError:
+            print("Check item", number)
+            raise
+    return marks
+
+
+try:
+    print(convert_marks(["70", "absent", "90"]))
+except ValueError as error:
+    print("Report cancelled:", error)
+```
+
+```text title="Output"
+Check item 2
+Report cancelled: invalid literal for int() with base 10: 'absent'
+```
+
+`raise` on its own inside the handler **re-raises** the exception. The caller receives the same exception with its original traceback. Without that line, the loop would carry on and return `[70, 90]`. Someone could easily mistake that for the complete list.
+
+### Raising a different exception
+
+The caller may care only that a mark is invalid, whether the text was a word or a number outside the range. You can raise a new exception and keep the first one as its cause with `raise ... from`:
+
+```python
+class InvalidMarkError(Exception):
+    pass
+
+
+def read_mark(text):
+    try:
+        mark = int(text)
+    except ValueError as error:
+        raise InvalidMarkError("Expected a whole number.") from error
+    if not 0 <= mark <= 100:
+        raise InvalidMarkError("Expected a mark from 0 to 100.")
+    return mark
+
+
+read_mark("absent")
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 7, in read_mark
+    mark = int(text)
+ValueError: invalid literal for int() with base 10: 'absent'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "error.py", line 15, in <module>
+    read_mark("absent")
+  File "error.py", line 9, in read_mark
+    raise InvalidMarkError("Expected a whole number.") from error
+InvalidMarkError: Expected a whole number.
+```
+
+Read the last line first as usual. It tells you which exception the caller can catch. The earlier traceback tells you why the conversion failed. Keeping the two together is called **exception chaining**.
+
+## 8.11 Checking first or trying first
+
+You have seen two ways to avoid stopping a program. Which should you use?
+
+When the rule is simple and the answer is already in your program, check first:
+
+```python
+marks = []
+
+if marks:
+    print("Average:", sum(marks) / len(marks))
+else:
+    print("No marks yet.")
+```
+
+```text title="Output"
+No marks yet.
+```
+
+For a file, checking `path.exists()` first leaves a gap. Someone can move the file between the check and the read. And a file can exist without you having permission to read it.
+
+Here the program has a sensible choice if a settings file is missing. It can use the usual passing mark:
+
+```python
+from pathlib import Path
+
+path = Path("pass_mark.txt")
+
+try:
+    text = path.read_text(encoding="utf-8")
+except FileNotFoundError:
+    pass_mark = 40
+else:
+    pass_mark = int(text)
+
+print("Passing mark:", pass_mark)
+```
+
+```text title="Output"
+Passing mark: 40
+```
+
+Create `pass_mark.txt` with `50` in it and run the program. Change the contents to `fifty` and run it again. The second time, the conversion raises a `ValueError`. A missing optional setting and a mistake in an existing setting need different decisions.
+
+## 8.12 Trying again with a limit
+
+A person who typed `eight` can type `8` on a second attempt. Reading the same damaged file three times in a row is unlikely to help.
+
+Use a loop when something can change between attempts. Decide how many attempts you will allow and what to do if they all fail:
+
+```python title="entry.py"
+def ask_for_mark():
+    for attempt in range(1, 4):
+        text = input(f"Mark (attempt {attempt} of 3): ")
+        try:
+            mark = int(text)
+        except ValueError:
+            print("Enter a whole number.")
+            continue
+
+        if 0 <= mark <= 100:
+            return mark
+        print("Enter a mark from 0 to 100.")
+
+    return None
+
+
+def main():
+    mark = ask_for_mark()
+    if mark is None:
+        print("Entry cancelled.")
+    else:
+        print("Accepted:", mark)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+```bash
+python entry.py
+```
+
+```text title="Output"
+Mark (attempt 1 of 3): eight
+Enter a whole number.
+Mark (attempt 2 of 3): 108
+Enter a mark from 0 to 100.
+Mark (attempt 3 of 3): 0
+Accepted: 0
+```
+
+Three attempts allow two retries. `continue` skips the range check when the conversion fails. `return mark` leaves the whole function as soon as a mark is valid. Try using all three attempts:
+
+```bash
+python entry.py
+```
+
+```text title="Output"
+Mark (attempt 1 of 3): -1
+Enter a mark from 0 to 100.
+Mark (attempt 2 of 3): 101
+Enter a mark from 0 to 100.
+Mark (attempt 3 of 3): absent
+Enter a whole number.
+Entry cancelled.
+```
+
+### When a service fails
+
+A [model API](/docs/phase-01/intermediate-python/modules-and-packages#614-using-a-third-party-package) may be busy for a few seconds. Give each request a time limit, wait before trying again and limit the number of attempts. A wrong API key needs fixing first. If you gave up waiting for a reply, the service may still have done the work. Sending the request again can cost you twice.
+
+## 8.13 Checking your own work with assert
+
+In section 8.1 you spotted a wrong answer because the average was higher than the highest mark. You can ask Python to check that observation each time you run the calculation.
+
+An **assertion** is a statement about your own code that you expect to be true. Try it with the original mistake:
+
+```python
+marks = [40, 50, 60]
+average = sum(marks) / 2
+assert min(marks) <= average <= max(marks), "Average outside the marks"
+print(average)
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 3, in <module>
+    assert min(marks) <= average <= max(marks), "Average outside the marks"
+AssertionError: Average outside the marks
+```
+
+If the condition is true, `assert` does nothing. If it is false, Python raises an `AssertionError`. The message after the comma is optional.
+
+Fix the division and check the exact answer too:
+
+```python
+marks = [40, 50, 60]
+average = sum(marks) / len(marks)
+assert min(marks) <= average <= max(marks)
+assert average == 50
+print(average)
+```
+
+```text title="Output"
+50.0
+```
+
+An answer of 55 would pass the first check. An assertion only checks what you ask it to check.
+
+<Callout type="warning" title="Assertions can be switched off">
+  Running a program with `python -O main.py` leaves out assertions. Never depend on `assert` to validate input, check a file or do work the program needs. Use `if` and `raise` for checks that must always run.
+</Callout>
+
+## 8.14 Logging
+
+If a report runs every night, you may need to find out in the morning how far it got. A **log** is a record of events while a program runs.
+
+Use `print()` for the answer the person running the program asked for. The standard library's `logging` module lets you decide how much detail to record about the work along the way.
+
+```python
+import logging
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+
+marks = [80, 90]
+logging.info("Starting report")
+logging.debug("About to calculate the average")
+logging.info(f"Read {len(marks)} marks")
+```
+
+```text title="Output"
+INFO: Starting report
+INFO: Read 2 marks
+```
+
+`basicConfig()` sets up logging. Call it once near the start of your program. In the format string, `%(levelname)s` stands for the level and `%(message)s` for the text you supplied.
+
+| Level | Use it for |
+| --- | --- |
+| `DEBUG` | Details you need while finding a mistake |
+| `INFO` | Normal progress |
+| `WARNING` | A problem you can work around |
+| `ERROR` | A job that failed |
+| `CRITICAL` | A problem that may stop the whole program |
+
+`level=logging.INFO` shows messages at `INFO` and above. Change it to `logging.DEBUG` and run the program again to see the missing line. The usual starting level without configuration is `WARNING`.
+
+By default these messages go to the terminal. To keep them in a file, add `filename="report.log", encoding="utf-8"` to the call to `basicConfig()`. Each run adds to the file, so it grows over time.
+
+Inside an `except` block, `logging.exception("Report failed")` records an error with its traceback. Logging an exception does not raise it again. Take care with what you record. Even an exception message can contain private input.
+
+## 8.15 Project: a marks report
+
+A teacher receives a file of marks and wants the number of marks and their average. If the file has a mistake, the teacher needs to know what to correct. Leaving out just one low mark could change the average for the whole class.
+
+Use these rules:
+
+- The file must contain a JSON list.
+- Each mark must be a whole number from 0 to 100.
+- An empty list means nobody has a mark yet.
+- If any mark is invalid, report its position and leave out the entire average.
+
+### Preparing the files
+
+Create a new folder for the project. Run this short program once in it. It writes four practice files, replacing any files with the same names:
+
+```python title="examples.py"
+from pathlib import Path
+
+
+def main():
+    examples = {
+        "marks.json": "[70, 0, 80]",
+        "empty.json": "[]",
+        "broken.json": "[70, 80,]",
+        "wrong.json": "[70, true, 80]",
+    }
+    for name, text in examples.items():
+        Path(name).write_text(text, encoding="utf-8")
+        print("Created", name)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+```bash
+python examples.py
+```
+
+```text title="Output"
+Created marks.json
+Created empty.json
+Created broken.json
+Created wrong.json
+```
+
+We wrote the text directly because `json.dump()` would leave out the extra comma after `80`. The last file is valid JSON. The question is whether it contains valid marks.
+
+### Reading and checking the marks
+
+Save this program in the same folder. `load_marks` either returns a complete list or raises an exception. Only `main` decides what to display.
+
+```python title="report.py"
+import json
+from pathlib import Path
+
+
+class MarksError(Exception):
+    pass
+
+
+def load_marks(path):
+    with path.open(encoding="utf-8") as file:
+        marks = json.load(file)
+
+    if type(marks) is not list:
+        raise MarksError("Expected a list of marks, such as [70, 80].")
+
+    for number, mark in enumerate(marks, start=1):
+        if type(mark) is not int or not 0 <= mark <= 100:
+            raise MarksError(
+                f"Mark {number} must be a whole number from 0 to 100."
+            )
+    return marks
+
+
+def main():
+    path = Path(input("File name: "))
+    try:
+        marks = load_marks(path)
+    except FileNotFoundError:
+        print(f"Cannot find {path}. Check the file name and folder.")
+    except OSError as error:
+        print(f"Cannot read {path}:", error)
+    except UnicodeDecodeError:
+        print(f"Cannot read {path} as UTF-8. Check the file encoding.")
+    except json.JSONDecodeError as error:
+        print(f"Invalid JSON in {path} at line {error.lineno}, column {error.colno}.")
+    except MarksError as error:
+        print(f"Check {path}:", error)
+    else:
+        if not marks:
+            print("No marks yet.")
+            return
+        print("Number of marks:", len(marks))
+        print("Average:", round(sum(marks) / len(marks), 2))
+
+
+if __name__ == "__main__":
+    main()
+```
+
+`UnicodeDecodeError` means that Python could not turn the contents of the file into text using the encoding you chose. `json.JSONDecodeError` means the JSON reader could not make sense of the text. Its `lineno` and `colno` give the line and column where it noticed the problem.
+
+`enumerate(marks, start=1)` counts marks the way a person would. Mark 2 is the second item in the list, even if the entire list is on one line.
+
+### Trying the report
+
+Start with the good file:
+
+```bash
+python report.py
+```
+
+```text title="Output"
+File name: marks.json
+Number of marks: 3
+Average: 50.0
+```
+
+The zero counts. An empty list gives a different answer:
+
+```bash
+python report.py
+```
+
+```text title="Output"
+File name: empty.json
+No marks yet.
+```
+
+Now try a name that does not exist:
+
+```bash
+python report.py
+```
+
+```text title="Output"
+File name: missing.json
+Cannot find missing.json. Check the file name and folder.
+```
+
+Try the extra comma:
+
+```bash
+python report.py
+```
+
+```text title="Output"
+File name: broken.json
+Invalid JSON in broken.json at line 1, column 8.
+```
+
+Count from 1, including the space. Column 8 is the comma after `80`. A comma separates two values, so remove it when there is no value after it.
+
+Finally, try the file containing `true`:
+
+```bash
+python report.py
+```
+
+```text title="Output"
+File name: wrong.json
+Check wrong.json: Mark 2 must be a whole number from 0 to 100.
+```
+
+JSON `true` becomes Python `True`. A range check alone would let it through, because Python treats `True` like 1 in a comparison with numbers. The type check rejects it.
+
+Change the second item to `"80"`, then to `101` and finally to `80`. Predict which will work before you run the program each time.
+
+## 8.16 Common errors and debugging
+
+| Symptom | What to check |
+| --- | --- |
+| `SyntaxError` at `except` | Check the colon and line up `except` with `try`. |
+| `NameError` after a handler | Did an assignment fail before the name was set? |
+| A specific handler never runs | Is a more general one above it? |
+| The wrong message appears | Is there too much code inside `try`? |
+| An error disappears | Look for `except: pass` or a `return` in `finally`. |
+
+### Finding the first wrong value
+
+**Debugging** means finding and fixing the cause of a mistake. Suppose a report counts only one of these two marks:
+
+```python title="count.py"
+def count_marks(marks):
+    count = 0
+    for mark in marks:
+        if mark:
+            count += 1
+    return count
+
+
+print(count_marks([80, 0]))
+```
+
+```bash
+python count.py
+```
+
+```text title="Output"
+1
+```
+
+1. **Repeat the problem.** Write down the input, the expected result and the actual result. Here you expected 2 and got 1.
+2. **Make it smaller.** Try `[80]` and `[0]` separately. Only the second gives the wrong count.
+3. **Make a prediction.** If zero is being skipped, `count` will still be 0 after the loop for `[0]`.
+4. **Check the prediction.** Add `print(mark, count)` inside the loop, just after the `if` block, or use the debugger below.
+5. **Fix one thing and try again.** If the list contains only valid marks, replace the whole body with `return len(marks)`. Try both small cases, the original list and an empty list.
+
+### Using the VS Code debugger
+
+A **debugger** lets you pause a running program and look at its variables. Try it on the original `count.py`:
+
+1. With the Python Debugger extension installed, click to the left of the line number for `if mark:`. A red dot marks a **breakpoint**, a place to pause.
+2. Open the arrow beside the run button and choose **Python Debugger: Debug Python File**.
+3. In **Variables**, find `mark` and `count`. They should be 80 and 0. The highlighted line is about to run.
+4. Choose **Continue** to reach the same line with `mark` equal to 0 and `count` equal to 1.
+5. Choose **Step Over**. Watch which line runs next. Python skips the addition.
+
+The **Call Stack** shows how you reached the current line. It gives you much the same information as a traceback while the program is still running.
+
+## 8.17 Practical exercises
+
+Write your own version of each program before you open the solution.
+
+### Reading and handling errors
+
+**Exercise 1.** Write a function that returns the first item of a list. Call it from a second function with an empty list. Read the traceback and identify the line that supplied the empty list and the line that failed.
+
+**Exercise 2.** A dictionary holds student names under the numbers 1 and 2. Look up a number supplied as text. Give different messages for `"two"` and `"3"`. Display the name only if the search succeeds.
+
+<Question ask="Solution for exercise 2">
+
+```python
+students = {1: "Rahul", 2: "Riya"}
+
+for text in ["two", "3", "2"]:
+    try:
+        name = students[int(text)]
+    except ValueError:
+        print("Enter a student number.")
+    except KeyError:
+        print("No student with number", text)
+    else:
+        print(name)
+```
+
+```text title="Output"
+Enter a student number.
+No student with number 3
+Riya
+```
+
+</Question>
+
+**Exercise 3.** Add a `finally` block to exercise 2 that displays the text you tried. Predict the order of the messages before you run it.
+
+### Designing functions
+
+**Exercise 4.** Write `read_age(text)`. Return `None` for blank input, raise `ValueError` for a negative age or a word, and accept zero.
+
+<Question ask="Solution for exercise 4">
+
+```python
+def read_age(text):
+    if not text.strip():
+        return None
+    age = int(text)
+    if age < 0:
+        raise ValueError("Age cannot be negative.")
+    return age
+
+
+for text in [" ", "0", "-2", "ten"]:
+    try:
+        print(read_age(text))
+    except ValueError as error:
+        print(error)
+```
+
+```text title="Output"
+None
+0
+Age cannot be negative.
+invalid literal for int() with base 10: 'ten'
+```
+
+</Question>
+
+**Exercise 5.** Give the person using `read_age` two attempts. Stop asking after a valid age or a blank entry. Explain why you stopped in each case.
+
+**Exercise 6.** Write `get_name(student)`. If the dictionary has no `"name"` key, raise a `StudentError` with the original `KeyError` as its cause.
+
+<Question ask="Solution for exercise 6">
+
+```python
+class StudentError(Exception):
+    pass
+
+
+def get_name(student):
+    try:
+        return student["name"]
+    except KeyError as error:
+        raise StudentError("A student needs a name.") from error
+
+
+try:
+    print(get_name({"marks": 75}))
+except StudentError as error:
+    print(error)
+```
+
+```text title="Output"
+A student needs a name.
+```
+
+Call `get_name` outside the `try` block to see both tracebacks.
+
+</Question>
+
+### Checking your work
+
+**Exercise 7.** Write assertions for the corrected `count_marks` from section 8.16. Include a list containing only zero.
+
+<Question ask="Solution for exercise 7">
+
+```python
+def count_marks(marks):
+    return len(marks)
+
+
+assert count_marks([]) == 0
+assert count_marks([0]) == 1
+assert count_marks([80, 0]) == 2
+print("All three checks passed.")
+```
+
+```text title="Output"
+All three checks passed.
+```
+
+</Question>
+
+**Exercise 8.** Add logging to the marks project. Record when reading starts and how many marks were accepted. On a missing file, record a warning. Keep the messages for the teacher.
+
+**Exercise 9.** Try the report with a JSON dictionary, a list containing `null` and a list containing `100`. Check that the first two give different messages and the third gives an average of 100.
+
+## 8.18 Challenge: several classes
+
+A teacher has one JSON file per class. Write a program that takes a list of file names and produces one report.
+
+1. Display each file name with its average, a message for an empty class or the reason the file could not be used.
+2. Continue to the next file after a failed read.
+3. Display how many files failed and how many marks you used.
+4. Calculate the average of all the valid classes together. Handle the case where there are no marks.
+
+Try one file containing `[100]` and another containing `[40, 40, 40]`. The overall average should be 55.
+
+<Question ask="Hint: why do I get 70?">
+  Each class has one average, but the classes have different sizes. Add up all the marks and divide by the total number of marks. Add a file's marks only after `load_marks` has checked the whole file.
+</Question>
+
+## 8.19 Further reading
+
+- [Errors and exceptions](https://docs.python.org/3.13/tutorial/errors.html), the official Python tutorial.
+- [Built-in exceptions](https://docs.python.org/3.13/library/exceptions.html), including the relationships between the types.
+- [The assert statement](https://docs.python.org/3.13/reference/simple_stmts.html#the-assert-statement), for the exact rules.
+- [Logging HOWTO](https://docs.python.org/3.13/howto/logging.html), starting with the basic tutorial.
+- [Python debugging in VS Code](https://code.visualstudio.com/docs/python/debugging), from Microsoft.
+
+## 8.20 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="How can a program give a wrong answer without raising an exception?">
+  Every operation may be valid even if you chose the wrong calculation, such as dividing the total by 2 for three marks.
+</Question>
+<Question ask="Where should you start reading a traceback?">
+  Read the exception type and message at the bottom. Work upwards from the failing line to the calls that led to it.
+</Question>
+<Question ask="What happens to the rest of a try block when a line raises an exception?">
+  Python skips the remaining lines. Changes already made stay in place.
+</Question>
+<Question ask="Why is a bare except harmful?">
+  It can hide mistakes in your code and even catch a request to stop the program with Ctrl+C.
+</Question>
+<Question ask="Why put FileNotFoundError before OSError?">
+  A missing file matches both types. Only the first matching handler runs.
+</Question>
+<Question ask="What does as error give you in an except clause?">
+  A name for the exception object. You can display its message or read details such as the line number of a JSON error.
+</Question>
+<Question ask="If a try block returns a value, which runs, else or finally?">
+  `finally` runs before the caller receives the value. The early return skips `else`.
+</Question>
+<Question ask="When would a search return None and when might it raise an exception?">
+  No match can be a normal answer. If the file to search could not be read, the search could not give an answer.
+</Question>
+<Question ask="How does raise on its own differ from raise MarksError(...) from error?">
+  The first re-raises the current exception. The second raises a new one and keeps the first as its cause.
+</Question>
+<Question ask="Why might checking that a file exists be insufficient?">
+  The file could disappear before you open it, or you might have no permission to read it.
+</Question>
+<Question ask="When is it worth trying again?">
+  When the cause may change between attempts. Set a limit and decide what to do when you reach it.
+</Question>
+<Question ask="Why should you never rely on assert to check a mark from a file?">
+  Python can run with assertions switched off. Use an explicit check and raise an exception for a bad mark.
+</Question>
+
+The next chapter shows how to use classes and objects to keep data together with the functions that work on it.
