@@ -1,0 +1,1199 @@
+---
+title: Python Type Hints
+description: How to use type hints and mypy to find mistakes before you run a program, check data from JSON and print a report of student results.
+chapter: 10
+difficulty: intermediate
+studyTime: 6–8 hours
+prerequisites: [Chapter 9]
+tags: [python, type hints, mypy, typing, validation]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Find a mistake with mypy before you run a program.
+- Decide when a variable needs a hint and when the value tells you enough.
+- Describe the contents of a collection and the fields in a record.
+- Handle a result that may be missing without losing a mark of zero.
+- Write a function that accepts several kinds of collections.
+- Describe a function or an object by what you need it to do.
+- Add hints to an existing program a few functions at a time.
+- Explain how a library can read the hints on a function.
+- Check the contents of a JSON file before using them in a report.
+
+To start the Advanced Python for Engineering module, you should already be able to write classes and use dataclasses. If not, start with [Chapter 9](/docs/phase-01/intermediate-python/classes-and-objects).
+
+## 10.1 What is the total?
+
+Rahul scored 38 on a written test and 2 on a practical test. He needs a total of 40 to pass. What will this program print?
+
+Save the program as `total.py`. Check it before you run it.
+
+```python title="total.py"
+def total(written: int, practical: int) -> int:
+    return written + practical
+
+
+written = input("Written: ")
+practical = input("Practical: ")
+print(total(written, practical))
+```
+
+In [section 5.15](/docs/phase-01/introduction-to-programming/functions#515-type-hints) you wrote hints for a function. Now you can ask a program called **mypy** to compare those hints with the way you call the function. It reads your code without running it. This is called **static type checking**.
+
+### Installing and running mypy
+
+Create and activate a [virtual environment](/docs/phase-01/intermediate-python/modules-and-packages#612-virtual-environments) called `.venv` in the folder with `total.py`. Use Python 3.13. In the same terminal, install mypy once.
+
+```bash title="Terminal"
+python -m pip install mypy
+```
+
+Keep the environment active for the examples that follow. The messages here are from mypy 2.5.0. You can check your version with `python -m mypy --version`.
+
+```bash
+python -m mypy total.py
+```
+
+```text title="mypy"
+total.py:7: error: Argument 1 to "total" has incompatible type "str"; expected "int"  [arg-type]
+total.py:7: error: Argument 2 to "total" has incompatible type "str"; expected "int"  [arg-type]
+Found 2 errors in 1 file (checked 1 source file)
+```
+
+Both messages point to line 7. Read the first one from left to right.
+
+1. The first argument to `total` is `written`.
+2. It came from `input`, so mypy knows it is a string. You have yet to type a single digit.
+3. The first parameter of `total` expects an integer. The short name for this kind of mistake is `arg-type`.
+
+### Running the same file with Python
+
+Leave the mistake in place and run the file.
+
+```bash
+python total.py
+```
+
+```text title="Output"
+Written: 38
+Practical: 2
+382
+```
+
+Python joined the two strings. It did no conversion at the call and no check on the way back. Even the result is a string, although you wrote `-> int`.
+
+### Seeing the messages in VS Code
+
+1. Open the project folder in VS Code. With the Python extension installed, run **Python: Select Interpreter** from the Command Palette. Choose the Python in `.venv`.
+2. In Extensions, install Microsoft's [Mypy Type Checker](https://marketplace.visualstudio.com/items?itemName=ms-python.mypy-type-checker).
+3. In Settings, search for `mypy-type-checker.importStrategy`. Choose `fromEnvironment` to ask the extension to use the copy you installed. By default it uses its own copy.
+4. Open `total.py` and look in the **Problems** panel for the two arguments on line 7.
+
+### Where should the conversion go?
+
+The problem starts where you read the two marks. Keep `total` useful for callers that already have numbers. Replace the contents of `total.py` with the following code.
+
+```python title="total.py"
+def total(written: int, practical: int) -> int:
+    return written + practical
+
+
+written = int(input("Written: "))
+practical = int(input("Practical: "))
+print(total(written, practical))
+```
+
+```bash
+python -m mypy total.py
+```
+
+```text title="mypy"
+Success: no issues found in 1 source file
+```
+
+```bash
+python total.py
+```
+
+```text title="Output"
+Written: 38
+Practical: 2
+40
+```
+
+Try entering `two` for the second mark. The call to `int` can still raise a [ValueError](/docs/phase-01/intermediate-python/errors-and-exceptions#83-handling-an-exception).
+
+<KeyIdea>mypy can tell you that `input` returns a string. Only when you run the program can you find out whether that string contains a whole number.</KeyIdea>
+
+## 10.2 When does a variable need a hint?
+
+Suppose you want to print the names of the students who passed. You start with an empty list. What will go into it? The marks, the names or the students themselves?
+
+```python title="passed.py"
+def show_passes(results: dict[str, int]) -> None:
+    names: list[str] = []
+    for name, marks in results.items():
+        if marks >= 40:
+            names.append(marks)
+    print(names)
+
+
+show_passes({"Rahul": 40, "Priya": 85})
+```
+
+```bash
+python -m mypy passed.py
+```
+
+```text title="mypy"
+passed.py:5: error: Argument 1 to "append" of "list" has incompatible type "int"; expected "str"  [arg-type]
+Found 1 error in 1 file (checked 1 source file)
+```
+
+Read the hints in the order you need them to find the mistake.
+
+- `results: dict[str, int]` gives mypy the types of the keys and values. In the loop, `name` is a string and `marks` is an integer.
+- `names: list[str]` tells mypy what you plan to put in the empty list. It can now point to the line where the wrong value goes in. Without that hint, the first `append` suggests you meant to collect integers.
+- `-> None` tells a caller that there is no list to use afterwards. Here you [print the names](/docs/phase-01/introduction-to-programming/functions#54-returning-a-result) and let the function return `None`.
+
+Change `names.append(marks)` to `names.append(name)`. If you want to use the names again, replace the last line of the function with `return names` and change the return hint to `-> list[str]`.
+
+Working out a type from the code is called **type inference**. For example, mypy knew the types of `name` and `marks` from the dictionary. You did not need a hint for either variable in the loop.
+
+<Callout type="note" title="A hint alone gives you no value">
+  You can write `names: list[str]` on a line by itself. Try replacing the assignment in `show_passes` with that line. Where will Python find the empty list for the first call to `append`? Keep `= []` to create it.
+</Callout>
+
+## 10.3 Collections inside collections
+
+A student can take several tests. How would you change `dict[str, int]` to keep all of Rahul's marks?
+
+Start with one value. Rahul now has `[38, 40, 75]`, a `list[int]`. Put that in the place of the `int` after the comma.
+
+Read a nested hint one pair of brackets at a time. If `scores` has type `dict[str, list[int]]`, then `scores["Rahul"]` gives you a list. A second lookup, `scores["Rahul"][0]`, gives you an integer.
+
+| Hint | One possible value |
+| --- | --- |
+| `set[str]` | `{"Rahul", "Riya"}` |
+| `tuple[str, int]` | `("Rahul", 75)` |
+| `tuple[int, ...]` | `(38, 40, 75)` |
+| `list[tuple[str, int]]` | `[("Rahul", 75)]` |
+
+For a tuple you can give a type for each position. The three dots in `tuple[int, ...]` allow any number of integers, including none. Even `tuple[int]` has a precise meaning. It describes a tuple of exactly one integer.
+
+### Giving a type a name
+
+Suppose one function adds a mark and another finds the best mark. Both need the same dictionary. Give it a name that says what those lists are for.
+
+```python
+type TestScores = dict[str, list[int]]
+
+
+def add_score(scores: TestScores, name: str, marks: int) -> None:
+    if name not in scores:
+        scores[name] = []
+    scores[name].append(marks)
+
+
+def best(scores: TestScores, name: str) -> int:
+    return max(scores[name])
+
+
+results: TestScores = {}
+add_score(results, "Rahul", 38)
+add_score(results, "Rahul", 75)
+print(best(results, "Rahul"))
+```
+
+```text title="Output"
+75
+```
+
+The `type` statement, available since Python 3.12, defines a **type alias**. For the checker, `TestScores` and `dict[str, list[int]]` mean the same thing. You still create an ordinary dictionary with `{}`.
+
+What happens if you ask for Riya's best mark? A missing name raises `KeyError`. Even if you add `"Riya": []`, `max` raises `ValueError`. Nothing in `list[int]` promises a first item.
+
+## 10.4 A mark that may be missing
+
+Riya has yet to take a test. Amit took one and got zero. How can you print a different message for each student?
+
+Use [None for a missing result](/docs/phase-01/intermediate-python/errors-and-exceptions#88-returning-none-or-raising-an-exception). Now `best` has two possible return types. A **union** lists the choices with `|` between them. Read `int | None` as "an integer or None".
+
+```python title="best.py"
+def best(marks: list[int]) -> int | None:
+    if not marks:
+        return None
+    return max(marks)
+
+
+score = best([38, 40])
+print(score + 2)
+```
+
+```bash
+python -m mypy best.py
+```
+
+```text title="mypy"
+best.py:8: error: Unsupported operand types for + ("None" and "int")  [operator]
+best.py:8: note: Left operand is of type "int | None"
+Found 1 error in 1 file (checked 1 source file)
+```
+
+You can see the two marks in this call. Why does mypy mention `None`? It uses the return hint at the call. You could replace the list tomorrow with one you read from a file.
+
+### Ruling out one possibility
+
+Give the job of printing to a function that can handle both results of `best`. Try it with `None` for Riya and zero for Amit.
+
+```python
+def show(name: str, score: int | None) -> None:
+    if score is None:
+        print(name, "has no result.")
+        return
+    print(name, "scored", score)
+    print("With bonus:", score + 2)
+
+
+show("Riya", None)
+show("Amit", 0)
+```
+
+```text title="Output"
+Riya has no result.
+Amit scored 0
+With bonus: 2
+```
+
+The `return` ends the call for Riya. Any value that reaches the addition must be an integer according to the hint. Using a test to reduce the possible types at a particular point is called **type narrowing**.
+
+<Diagram
+  code={`flowchart TD
+  A["An integer or None"] --> B{"Is it None?"}
+  B -->|"Yes"| C["Print no result"]
+  C --> D["Return"]
+  B -->|"No"| E["An integer remains"]
+  E --> F["Add the bonus"]`}
+  caption="Only the integer reaches the addition"
+  description="A missing result takes the branch that returns early. Every integer, including zero, takes the branch that adds two."
+/>
+
+Try `if not score:` in place of `if score is None:`. Amit now gets the same message as Riya. The checker can accept a program that gives the wrong answer.
+
+### Can you leave out the argument?
+
+A value that can also be `None` is often called an **optional value**. You still have to supply it in `show("Riya", None)`. To allow `show("Riya")` as well, give the parameter a [default value](/docs/phase-01/introduction-to-programming/functions#56-default-values) with `score: int | None = None`.
+
+### Choosing between two useful types
+
+A school lets you find a student by number or by name. You can remove spaces from a name. You cannot call `strip` on an integer.
+
+```python
+def search_label(query: int | str) -> str:
+    if isinstance(query, int):
+        return f"ID {query}"
+    return f"Name {query.strip()}"
+
+
+print(search_label(3))
+print(search_label(" Riya "))
+```
+
+```text title="Output"
+ID 3
+Name Riya
+```
+
+The [isinstance test](/docs/phase-01/intermediate-python/classes-and-objects#911-inheritance) runs each time you call the function. It also helps mypy. After the first `return` the only choice left from `int | str` is `str`.
+
+In older code, you may see `Optional[int]` for `int | None`, `Union[int, str]` for `int | str`, and `List` and `Dict` in place of `list` and `dict`.
+
+## 10.5 What came from the file?
+
+A teacher sends a [JSON file](/docs/phase-01/intermediate-python/files-and-persistence#79-json-files) with one mark in it. You see `"40"` when you open the file. Can a hint save you the trouble of checking the quotation marks?
+
+Use `json.loads` to try the contents of the file as a string. The extra `s` lets you supply the text directly.
+
+```python title="mark.py"
+import json
+
+marks: int = json.loads('"40"')
+print(type(marks))
+print(marks * 2)
+```
+
+```bash
+python -m mypy --strict mark.py
+```
+
+```text title="mypy"
+Success: no issues found in 1 source file
+```
+
+```bash
+python mark.py
+```
+
+```text title="Output"
+<class 'str'>
+4040
+```
+
+Even with the extra checks you get from `--strict`, mypy accepted the assignment. Why did it object to the strings from `input` and let this one through?
+
+### When the checker takes your word for it
+
+The return type mypy sees for `json.loads` is `Any`. A JSON document can hold a number, a string, a list or several other kinds of value. With **Any**, mypy lets you use the result as though it had whatever type you need.
+
+You can import `Any` from `typing`, a module in the standard library. Before you use it for a parameter, compare these two calls to `strip`.
+
+```python title="names.py"
+from typing import Any
+
+
+def show(first: Any, second: object) -> None:
+    print(first.strip())
+    print(second.strip())
+
+
+show(40, 40)
+```
+
+```bash
+python -m mypy names.py
+```
+
+```text title="mypy"
+names.py:6: error: "object" has no attribute "strip"  [attr-defined]
+Found 1 error in 1 file (checked 1 source file)
+```
+
+Both parameters accept an integer. Only the second call to `strip` gets an error from mypy. Which call would fail first if you ran the program?
+
+`Any` switches off checking of operations on that value. The result of `first.strip()` also has type `Any` here. One unchecked value can travel through several functions.
+
+Every Python value is an `object`. With that hint you can accept any value and still have mypy ask whether the operation makes sense. For example, you can check `isinstance(second, str)` before calling `strip`.
+
+### Checking a mark at the edge of the program
+
+The **edge** is where data enters your program. Check it there, while you still know which file or question it came from.
+
+```python
+import json
+
+
+def read_mark(value: object) -> int:
+    if type(value) is not int:
+        raise ValueError("Expected a whole number.")
+    if not 0 <= value <= 100:
+        raise ValueError("Expected a mark from 0 to 100.")
+    return value
+
+
+for text in ['"40"', "true", "140", "0"]:
+    try:
+        marks = read_mark(json.loads(text))
+        print("Accepted:", marks)
+    except ValueError as error:
+        print(error)
+```
+
+```text title="Output"
+Expected a whole number.
+Expected a whole number.
+Expected a mark from 0 to 100.
+Accepted: 0
+```
+
+Why the exact type test? JSON `true` becomes Python's `True`. Since `bool` is a subclass of `int`, `isinstance(True, int)` gives you `True`. The school wants a number. It also wants a value in a range that the hint `int` alone cannot express.
+
+<KeyIdea>Give the checking function an `object` and return an `int` only after the value passes both tests. The rest of the program can work with the integer.</KeyIdea>
+
+## 10.6 A different type for each key
+
+One student record has a name and a mark. With `dict[str, str | int]`, what type would you get for `row["name"]`? Either a string or an integer. You know more than that.
+
+A **TypedDict** lets you give each key its own type. Use the same names as in the JSON file.
+
+```python title="row.py"
+from typing import TypedDict
+
+
+class Result(TypedDict):
+    name: str
+    marks: int
+
+
+row: Result = {"name": "Priya", "marks": 85}
+print(row["name"].upper())
+print(row["mark"])
+```
+
+```bash
+python -m mypy row.py
+```
+
+```text title="mypy"
+row.py:11: error: TypedDict "Result" has no key "mark"  [typeddict-item]
+row.py:11: note: Did you mean "marks"?
+Found 1 error in 1 file (checked 1 source file)
+```
+
+The first lookup gives you a string, so `upper` is fine. The second has the [spelling mistake from section 9.1](/docs/phase-01/intermediate-python/classes-and-objects#91-what-goes-into-a-student-record). This time you found it before the lookup.
+
+Both keys are required here. Even if you change the second hint to `marks: int | None`, you must supply the key. You can then use `None` as its value.
+
+### A small set of choices
+
+Suppose you want a short report and a full report. With `style: str`, the spelling `"ful"` would be as good as `"full"`. Use **Literal** to list the actual values you accept.
+
+```python title="style.py"
+from typing import Literal
+
+type Style = Literal["short", "full"]
+
+
+def heading(style: Style) -> str:
+    if style == "short":
+        return "Name"
+    return "Name and marks"
+
+
+print(heading("ful"))
+```
+
+```bash
+python -m mypy style.py
+```
+
+```text title="mypy"
+style.py:12: error: Argument 1 to "heading" has incompatible type "Literal['ful']"; expected "Literal['short', 'full']"  [arg-type]
+Found 1 error in 1 file (checked 1 source file)
+```
+
+If you ran this file, you would get the full heading. The misspelling would be easy to miss. For a choice from `input`, check the two spellings yourself before calling `heading`.
+
+### A dictionary or a dataclass?
+
+A `TypedDict` suits a record you want to keep as a dictionary. At run time, `type(row)` gives you `dict`. You can read `row["marks"]` and save the record with `json.dump`.
+
+Suppose you want to ask `result.passed()` instead. Give a [dataclass](/docs/phase-01/intermediate-python/classes-and-objects#912-dataclasses) called `StudentResult` the same two fields and a method that compares `self.marks` with 40. You now have an instance of your own class. To save it as JSON, you need to turn it back into data that `json.dump` understands.
+
+Suppose you write `row: Result = json.loads(text)`. What happens if the file uses `"mark"` in place of `"marks"`? As in section 10.5, the result of `json.loads` has type `Any`. Neither the dictionary hints nor the dataclass fields check the contents of a file for you.
+
+## 10.7 Hints on a class
+
+A teacher records marks one at a time. Where can you tell mypy what belongs in each student's list?
+
+```python
+class Student:
+    pass_mark: int = 40
+
+    def __init__(self, name: str) -> None:
+        self.name = name.strip()
+        self.scores: list[int] = []
+
+    def add(self, marks: int) -> None:
+        self.scores.append(marks)
+
+    def passed(self) -> bool:
+        for score in self.scores:
+            if score >= self.pass_mark:
+                return True
+        return False
+
+
+def show(student: Student) -> None:
+    print(student.name, student.passed())
+
+
+amit = Student("Amit")
+amit.add(38)
+show(amit)
+amit.add(40)
+show(amit)
+```
+
+```text title="Output"
+Amit False
+Amit True
+```
+
+- Use the class name as the hint for `student` in `show`. Inside the methods, mypy already knows the type of [self](/docs/phase-01/intermediate-python/classes-and-objects#94-writing-methods).
+- The call `Student("Amit")` gives you a student. The method `__init__` sets up that student and returns `None`.
+- You can infer the type of `self.name` from `strip`. The hint on `self.scores` applies to [each student's own list](/docs/phase-01/intermediate-python/classes-and-objects#96-instance-attributes-and-class-attributes).
+- `pass_mark` starts on the class. Its hint says what type of value belongs there. You can still give Amit a pass mark of his own.
+
+## 10.8 What does the function need?
+
+A teacher wants all the passing marks. One caller has a list and another has the tuple `(38, 40)`. Why make a copy with `list` when all you do is go through the scores once?
+
+```python
+from collections.abc import Iterable, Sequence
+
+
+def passes(scores: Iterable[int]) -> list[int]:
+    return [score for score in scores if score >= 40]
+
+
+def latest(scores: Sequence[int]) -> int | None:
+    if len(scores) == 0:
+        return None
+    return scores[-1]
+
+
+print(passes((38, 40, 75)))
+print(passes(range(38, 42)))
+print(latest([75, 40]))
+print(latest(()))
+```
+
+```text title="Output"
+[40, 75]
+[40, 41]
+40
+None
+```
+
+Choose a parameter type from the standard library module `collections.abc` according to what you need to do.
+
+| What you need | Parameter hint | One possible argument |
+| --- | --- | --- |
+| A `for` loop | `Iterable[int]` | `{38, 40}` |
+| Length and positions | `Sequence[int]` | `(38, 40)` |
+| A list you can append to | `list[int]` | `[38, 40]` |
+
+A set works for `passes`. What would "latest" mean for a set? It has no last position you can look up with `[-1]`.
+
+The result of `passes` is always a new list. Saying so lets the caller use `append` on the result even when the input was a tuple.
+
+### Passing a rule to a function
+
+One teacher wants the passing marks. Another wants the marks that need a second look. Pass the rule as a [function](/docs/phase-01/introduction-to-programming/functions#510-functions-are-values).
+
+```python
+from collections.abc import Callable, Iterable
+
+
+def select(scores: Iterable[int], keep: Callable[[int], bool]) -> list[int]:
+    return [score for score in scores if keep(score)]
+
+
+def close_to_pass(score: int) -> bool:
+    return 35 <= score < 40
+
+
+print(select([34, 35, 39, 40], close_to_pass))
+```
+
+```text title="Output"
+[35, 39]
+```
+
+Read `Callable[[int], bool]` from the call `keep(score)`. Inside the inner brackets go the argument types. After the comma comes the return type. For a rule that takes a name and a mark, you would write `Callable[[str, int], bool]`.
+
+<KeyIdea>Ask for the operations you use in the function. Tell the caller what you actually give back.</KeyIdea>
+
+## 10.9 Keeping the type of an item
+
+You need the first name in one list and the first mark in another. With `-> str | int`, a caller would have to allow for an integer even after giving you a list of names.
+
+How can you say "the result has the same type as the items in this list"?
+
+```python title="first.py"
+def first[T](items: list[T]) -> T:
+    if not items:
+        raise ValueError("The list is empty.")
+    return items[0]
+
+
+name = first(["Priya", "Amit"])
+marks = first([85, 38])
+print(name.upper())
+print(marks + 2)
+print(marks.upper())
+```
+
+```bash
+python -m mypy first.py
+```
+
+```text title="mypy"
+first.py:11: error: "int" has no attribute "upper"  [attr-defined]
+Found 1 error in 1 file (checked 1 source file)
+```
+
+This is a **generic function**. The `[T]` after `first` introduces a **type parameter**. You can write it this way from Python 3.12 onwards. The letter `T` is a name you choose.
+
+1. In the first call mypy matches `list[T]` with `list[str]`. For that call `T` stands for `str`, so `name.upper()` works.
+2. In the second call `T` stands for `int`. You can add 2 to `marks`. The last line tries to call a string method on that integer.
+
+With `Any` for the item and the result, you would lose the connection between them. The last line would pass the check.
+
+Why raise an exception for an empty list? There is no item of type `T` to return. If you decide to return `None` instead, change the return hint to `T | None`.
+
+## 10.10 Objects with a method in common
+
+Suppose you want to print the [labels from section 9.11](/docs/phase-01/intermediate-python/classes-and-objects#911-inheritance). A classroom also needs a label. Does that make a classroom a kind of person?
+
+A **protocol** lets you describe the method you need without asking the classes to inherit from a common base class.
+
+```python title="labels.py"
+from typing import Protocol
+
+
+class HasLabel(Protocol):
+    def label(self) -> str: ...
+
+
+class Room:
+    def label(self) -> str:
+        return "Room 3"
+
+
+def show(item: HasLabel) -> None:
+    print(item.label())
+
+
+show(Room())
+```
+
+```bash
+python -m mypy labels.py
+```
+
+```text title="mypy"
+Success: no issues found in 1 source file
+```
+
+The three dots stand in for the body of the method. All `show` needs to know is that it can call `item.label()` with no arguments and get a string. The checker can see that `Room` supplies that method even though `Room` never mentions `HasLabel`.
+
+Try changing `Room.label` to take a required `number: int` as well. Which call inside `show` would you no longer be able to make?
+
+## 10.11 Adding hints to an existing program
+
+A program you wrote last month may have twenty functions without hints. Start with one whose inputs and result you know. What will mypy find before you make the first change?
+
+```python title="bonus.py"
+def bonus(marks):
+    return marks + "2"
+
+
+print(bonus(38))
+```
+
+```bash
+python -m mypy bonus.py
+```
+
+```text title="mypy"
+Success: no issues found in 1 source file
+```
+
+By default mypy skips type checking inside a function like `bonus` with no hints. Ask it to point out missing hints with **strict mode**.
+
+```bash
+python -m mypy --strict bonus.py
+```
+
+```text title="mypy"
+bonus.py:1: error: Function is missing a type annotation  [no-untyped-def]
+bonus.py:5: error: Call to untyped function "bonus" in typed context  [no-untyped-call]
+Found 2 errors in 1 file (checked 1 source file)
+```
+
+A type hint written on a definition is also called an **annotation**. Add the two hints. Keep the calculation as it is for one more check.
+
+```python title="bonus.py"
+def bonus(marks: int) -> int:
+    return marks + "2"
+
+
+print(bonus(38))
+```
+
+```bash
+python -m mypy --strict bonus.py
+```
+
+```text title="mypy"
+bonus.py:2: error: Unsupported operand types for + ("int" and "str")  [operator]
+Found 1 error in 1 file (checked 1 source file)
+```
+
+Now you have a reason to change line 2. Remove the quotes around `2`. Check the file again, then run it and check the answer against 40.
+
+Move on to the functions that call `bonus`. Give them hints and check their callers in turn. With a large program you can work on one file at a time. Strict mode adds several checks at once, so you may have quite a few messages to read on the first run.
+
+### Two ways to hide a mistake
+
+Suppose you have a value of type `object`. You are sure it holds an integer. See what happens if you are wrong.
+
+```python title="double.py"
+from typing import cast
+
+
+def double(value: object) -> int:
+    return cast(int, value) * 2
+
+
+def twice(value: object) -> int:
+    return value * 2  # type: ignore[operator]
+
+
+print(double("4"))
+print(twice("4"))
+```
+
+```bash
+python -m mypy --strict double.py
+```
+
+```text title="mypy"
+Success: no issues found in 1 source file
+```
+
+```bash
+python double.py
+```
+
+```text title="Output"
+44
+44
+```
+
+- `cast(int, value)` tells the checker to treat the result as an integer. At run time `cast` returns the original object. Compare that with `int("4")`.
+- `# type: ignore` tells mypy to ignore errors on that line. Adding `[operator]` limits it to that kind of error. A later mistake of the same kind on that line can pass unnoticed too.
+
+<Callout type="warning" title="What evidence do you have?">
+  If another part of the program has already checked the value and mypy cannot follow the check, explain that check beside the cast or comment. Here there is no such evidence. Use the test from section 10.5 or require an integer in the first place.
+</Callout>
+
+## 10.12 How a library describes a tool
+
+A language model can ask your program to call a function. How would you tell it the name of the function, what it does and which arguments to send?
+
+Python keeps the annotations on a function. A library can read them with `typing.get_type_hints` and use the [docstring](/docs/phase-01/introduction-to-programming/functions#514-docstrings) for the description.
+
+```python
+import typing
+
+
+def passed(marks: int) -> bool:
+    """Check whether a mark reaches 40."""
+    return marks >= 40
+
+
+hints = typing.get_type_hints(passed)
+print(passed.__name__)
+print(passed.__doc__)
+for name, hint in hints.items():
+    if name != "return":
+        print("Argument:", name, hint.__name__)
+print("Result:", hints["return"].__name__)
+```
+
+```text title="Output"
+passed
+Check whether a mark reaches 40.
+Argument: marks int
+Result: bool
+```
+
+Here `__name__` gives you the name of a function or a type and `__doc__` gives you the docstring. The key `"return"` describes what comes back. You would leave it out of the arguments you ask the model to supply.
+
+You have printed a description without calling `passed` or sending anything to a model. If a model later supplied `140`, your program would still need to check the mark before calling the tool. A library such as [Pydantic](https://docs.pydantic.dev/latest/concepts/models/) can use hints and rules you supply to check data at run time.
+
+## 10.13 Project: a report of student results
+
+A teacher wants one line per student showing a name, a mark and either `Pass` or `Fail`. A mark of 40 is enough to pass. If a record is wrong, the teacher wants its number before you print any part of the report.
+
+### Two students to start with
+
+Work in a new folder. Run this program once to create `results.json`.
+
+```python
+import json
+
+rows = [{"name": "Priya", "marks": 85}, {"name": "Amit", "marks": 39}]
+with open("results.json", "w", encoding="utf-8") as file:
+    json.dump(rows, file, indent=2)
+print("Saved", len(rows), "results.")
+```
+
+```text title="Output"
+Saved 2 results.
+```
+
+Here is the teacher's first version. Can you find a mark for which the report will be wrong?
+
+```python title="report.py"
+import json
+
+
+def outcome(marks):
+    if marks > 40:
+        return "Pass"
+    if marks < 40:
+        return "Fail"
+
+
+with open("results.json", encoding="utf-8") as file:
+    for row in json.load(file):
+        print(row["name"], row["marks"], outcome(row["marks"]))
+```
+
+```bash
+python report.py
+```
+
+```text title="Output"
+Priya 85 Pass
+Amit 39 Fail
+```
+
+### Checking one function
+
+Copy just the function into `decision.py`. Give it a hint for the mark and one for the result you want on every line.
+
+```python title="decision.py"
+from typing import Literal
+
+
+def outcome(marks: int) -> Literal["Pass", "Fail"]:
+    if marks > 40:
+        return "Pass"
+    if marks < 40:
+        return "Fail"
+```
+
+```bash
+python -m mypy --strict decision.py
+```
+
+```text title="mypy"
+decision.py:4: error: Missing return statement  [return]
+Found 1 error in 1 file (checked 1 source file)
+```
+
+There are two `return` statements. How can one be missing? Follow a mark of 40 through both tests. Neither succeeds. Python reaches the end of the function and returns `None`.
+
+You could replace the second test with `else` and the complaint would go away. But Rahul would fail with 40. You need the teacher's rule to decide which comparison to change.
+
+### Checking the records before printing
+
+Replace `report.py` with the complete version below. It includes the corrected function. You can leave `decision.py` aside.
+
+```python title="report.py"
+import json
+from typing import Literal, TypedDict
+
+
+class Result(TypedDict):
+    name: str
+    marks: int
+
+
+def outcome(marks: int) -> Literal["Pass", "Fail"]:
+    if marks >= 40:
+        return "Pass"
+    return "Fail"
+
+
+def read_result(row: object, number: int) -> Result:
+    if not isinstance(row, dict):
+        raise ValueError(f"Record {number}: expected a dictionary.")
+    name: object = row.get("name")
+    marks: object = row.get("marks")
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError(f"Record {number}: expected a name.")
+    if type(marks) is not int or not 0 <= marks <= 100:
+        raise ValueError(f"Record {number}: expected a whole mark from 0 to 100.")
+    return {"name": name.strip(), "marks": marks}
+
+
+def load_results(path: str) -> list[Result]:
+    with open(path, encoding="utf-8") as file:
+        data: object = json.load(file)
+    if not isinstance(data, list):
+        raise ValueError("Expected a list of results.")
+    results: list[Result] = []
+    for number, row in enumerate(data, start=1):
+        results.append(read_result(row, number))
+    return results
+
+
+def report(path: str) -> None:
+    try:
+        results = load_results(path)
+    except (OSError, ValueError) as error:
+        print("Cannot read results:", error)
+        return
+    for row in results:
+        print(row["name"], row["marks"], outcome(row["marks"]))
+    print("Students:", len(results))
+
+
+if __name__ == "__main__":
+    report("results.json")
+```
+
+```bash
+python -m mypy --strict report.py
+```
+
+```text title="mypy"
+Success: no issues found in 1 source file
+```
+
+```bash
+python report.py
+```
+
+```text title="Output"
+Priya 85 Pass
+Amit 39 Fail
+Students: 2
+```
+
+Follow one record through `read_result`. A missing key gives you `None` from `get`. The tests reject it, just as they reject a blank name or a mark of `true`. The fresh dictionary keeps only the two fields you checked.
+
+The [exception handler](/docs/phase-01/intermediate-python/errors-and-exceptions#85-several-except-clauses) covers file errors and bad values. A `JSONDecodeError` is also a `ValueError`. The loop that prints the report starts only after the last record passes. Keeping the whole list in memory suits a small class.
+
+### Trying the missing case and a bad record
+
+Keep the teacher's file. Use [a second program](/docs/phase-01/intermediate-python/modules-and-packages#66-running-and-importing-the-same-file) to try two versions of `practice.json`.
+
+```python
+import json
+from report import report
+
+for mark in [40, "40"]:
+    rows = [{"name": " Amit ", "marks": 0}, {"name": "Rahul", "marks": mark}]
+    with open("practice.json", "w", encoding="utf-8") as file:
+        json.dump(rows, file)
+    report("practice.json")
+```
+
+```text title="Output"
+Amit 0 Fail
+Rahul 40 Pass
+Students: 2
+Cannot read results: Record 2: expected a whole mark from 0 to 100.
+```
+
+Why did Amit appear only once? On the second call his record passed, but `load_results` raised an exception before it could return the list.
+
+## 10.14 Common errors and debugging
+
+| Symptom | What to check |
+| --- | --- |
+| `No module named mypy` | Which environment did you activate? |
+| `arg-type` | Where did the argument get its value? |
+| `Missing return statement` | Follow the path where every test fails. |
+| `None` in an addition | Did you rule out a missing result? |
+| A wrong value passes the check | Did it come from `Any` or a cast? |
+
+### What type did mypy find?
+
+You can ask mypy directly. Import `reveal_type` from `typing` and put it on either side of a test.
+
+```python title="lookup.py"
+from typing import reveal_type
+
+marks = {"Priya": 85}
+score = marks.get("Amit")
+reveal_type(score)
+if score is not None:
+    reveal_type(score)
+```
+
+```bash
+python -m mypy lookup.py
+```
+
+```text title="mypy"
+lookup.py:5: note: Revealed type is "int | None"
+lookup.py:7: note: Revealed type is "int"
+Success: no issues found in 1 source file
+```
+
+Amit is missing. Python would skip line 7. The second note tells you what type `score` would have if the program reached that line. Remove the two calls and the import when you finish debugging.
+
+## 10.15 Practical exercises
+
+Write your own version before you open a solution. Check each file with mypy in strict mode, then run it.
+
+### Choosing a hint
+
+**Exercise 1.** Write `initials` to take a sequence of names and return a list of first letters. Skip empty strings. Try a tuple.
+
+<Question ask="Solution for exercise 1">
+
+```python
+from collections.abc import Sequence
+
+
+def initials(names: Sequence[str]) -> list[str]:
+    return [name[0] for name in names if name]
+
+
+print(initials(("Priya", "", "Amit")))
+```
+
+```text title="Output"
+['P', 'A']
+```
+
+Would `Iterable[str]` also work? The lookup by position is on each name. You only loop over the collection.
+
+</Question>
+
+**Exercise 2.** Give a dictionary of subjects and lists of marks the alias `Subjects`. Write a function that returns the number of marks across all subjects. Try a subject with an empty list.
+
+**Exercise 3.** Write `display` to return a mark as text or `"Absent"` for a missing mark. Allow the caller to leave out the argument.
+
+<Question ask="Solution for exercise 3">
+
+```python
+def display(marks: int | None = None) -> str:
+    if marks is None:
+        return "Absent"
+    return str(marks)
+
+
+print(display(), display(0), display(40))
+```
+
+```text title="Output"
+Absent 0 40
+```
+
+</Question>
+
+### Keeping the result useful
+
+**Exercise 4.** Change `select` in section 10.8 to work with names. Pass it a function that keeps names starting with `"R"`. What happens when you pass `close_to_pass` instead?
+
+**Exercise 5.** Write a generic function that returns the last item of a list or `None` for an empty list. Try a list of names and an empty list of integers.
+
+<Question ask="Solution for exercise 5">
+
+```python
+def last[T](items: list[T]) -> T | None:
+    if not items:
+        return None
+    return items[-1]
+
+
+marks: list[int] = []
+print(last(["Amit", "Riya"]))
+print(last(marks))
+```
+
+```text title="Output"
+Riya
+None
+```
+
+</Question>
+
+**Exercise 6.** Give a `Student` class a `label` method. Pass a student to `show` in section 10.10. Change the method to return an integer and check the file again.
+
+### Checking outside data
+
+**Exercise 7.** A model suggests either `"short"` or `"full"` for a report. Write a function that accepts an `object` and returns only one of those strings. Reject `"ful"`.
+
+<Question ask="Solution for exercise 7">
+
+```python
+from typing import Literal
+
+
+def style(value: object) -> Literal["short", "full"]:
+    if value == "short":
+        return "short"
+    if value == "full":
+        return "full"
+    raise ValueError("Unknown style.")
+
+
+try:
+    print(style("ful"))
+except ValueError as error:
+    print(error)
+```
+
+```text title="Output"
+Unknown style.
+```
+
+</Question>
+
+**Exercise 8.** Try the project with a missing name, `true` for a mark, an empty list and a dictionary in place of the list. Predict how many lines each run will print.
+
+**Exercise 9.** Add a subject to `Result`. Reject a blank subject. First run mypy after changing just the `TypedDict`. Which function still builds the old record?
+
+## 10.16 Challenge: students who were absent
+
+The teacher wants to use JSON `null` for a student who missed the test. Leaving out the key `"marks"` is still a mistake.
+
+1. Accept `null` and keep rejecting strings and booleans. Make the hint on `marks` match the new rule.
+2. Print `Absent` for a missed test. Give a student who scored zero a `Fail`.
+3. Print the average of the marks for students who took the test. Print `No marks yet` if nobody took it.
+4. Check the program in strict mode. Try `null`, 0 and 40 in one file. The average should be 20.
+
+<Question ask="Hint: can get tell the two cases apart?">
+  With no default, `row.get("marks")` gives you `None` both for a missing key and for JSON `null`. Check `"marks" in row` before you read the value.
+</Question>
+
+## 10.17 Further reading
+
+- [Getting started with mypy](https://mypy.readthedocs.io/en/stable/getting_started.html), including strict mode.
+- [Type narrowing](https://mypy.readthedocs.io/en/stable/type_narrowing.html), for more tests the checker understands.
+- [Support for type hints](https://docs.python.org/3.13/library/typing.html), the Python reference for `typing`.
+- [Using mypy with an existing codebase](https://mypy.readthedocs.io/en/stable/existing_code.html), for adding hints to larger programs.
+
+## 10.18 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="How did mypy find two mistakes before you entered the marks?">
+  It knew that both calls to `input` returned strings. Both parameters of `total` required integers.
+</Question>
+<Question ask="Why did Python print 382 despite the return hint?">
+  The two strings joined with `+`. Python did no conversion or type check on the returned value.
+</Question>
+<Question ask="Why give an empty list a hint?">
+  It tells the checker which items you intend to put in it. Even the first addition to the list can then be checked.
+</Question>
+<Question ask="How does a default value differ from allowing None?">
+  A default lets you leave out an argument. A hint that includes `None` lets you supply `None` as the argument.
+</Question>
+<Question ask="Why test a mark with is None?">
+  Zero is a valid mark. A truth test would group it with a missing result.
+</Question>
+<Question ask="Why accept an object when checking a mark from JSON?">
+  You can pass in any value. Inside the function you have to establish that it is a number before using it as one. With `Any` you lose that check.
+</Question>
+<Question ask="What does a TypedDict tell you that a dictionary of strings or integers cannot?">
+  It gives the type for each key and tells you which keys must be present. You still need to check records from a file.
+</Question>
+<Question ask="When would you ask for a sequence instead of an iterable?">
+  When you need positions or length, as in the function that looks up the latest mark.
+</Question>
+<Question ask="What does T tell you about the result of first?">
+  The result has the item type of the list supplied in that call. A list of names gives you a string.
+</Question>
+<Question ask="Why can a room satisfy a protocol for labels?">
+  It has a method with the required name, arguments and return type. It need not inherit from the protocol.
+</Question>
+<Question ask="Why try 40 even after the report passes a strict check?">
+  Both `Pass` and `Fail` fit the return hint. You need a test at the boundary to check which one the function chooses.
+</Question>
+
+The next chapter looks at iterators and generators and how they supply values one at a time.
+

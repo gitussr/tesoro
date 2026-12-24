@@ -287,6 +287,60 @@ object:
   learn: phase-01/intermediate-python/classes-and-objects#92-classes-objects-and-attributes
   related: [class, attribute]
 
+any-type:
+  term: Any
+  definition: "A type hint that switches off checking for a value. The checker lets you use the value as though it had whatever type you need."
+  learn: phase-01/advanced-python/type-hints#105-what-came-from-the-file
+  related: [type-hint, static-type-checking]
+
+generic-function:
+  term: Generic function
+  definition: "A function that works with several types and keeps the connection between them. For example, a hint can say that the result has the same type as the items in the list."
+  learn: phase-01/advanced-python/type-hints#109-keeping-the-type-of-an-item
+  related: [function, type-hint]
+
+protocol:
+  term: Protocol
+  definition: A description of the methods or attributes an object must have. A class can match it without inheriting from it.
+  learn: phase-01/advanced-python/type-hints#1010-objects-with-a-method-in-common
+  related: [class, method, inheritance]
+
+static-type-checking:
+  term: Static type checking
+  definition: Comparing the type hints in a program with the way its values are used, without running it. For Python, mypy is one tool that does this.
+  learn: phase-01/advanced-python/type-hints#101-what-is-the-total
+  related: [type-hint, type-inference]
+
+type-alias:
+  term: Type alias
+  definition: A name you give to a type hint, so that a long hint can be written once and reused.
+  learn: phase-01/advanced-python/type-hints#103-collections-inside-collections
+  related: [type-hint]
+
+type-inference:
+  term: Type inference
+  definition: Working out the type of a value from the code, without a hint for it. It is different from inference in machine learning, which means running a trained model.
+  learn: phase-01/advanced-python/type-hints#102-when-does-a-variable-need-a-hint
+  related: [type-hint, static-type-checking]
+
+type-narrowing:
+  term: Type narrowing
+  definition: Using a test, such as `is None`, to reduce the types a value can have at that point in the code.
+  learn: phase-01/advanced-python/type-hints#104-a-mark-that-may-be-missing
+  related: [union-type, static-type-checking]
+
+typed-dict:
+  term: TypedDict
+  definition: A type hint for a dictionary with known keys, where each key has its own type. It does not check data from a file when the program runs.
+  learn: phase-01/advanced-python/type-hints#106-a-different-type-for-each-key
+  related: [dictionary, type-hint, dataclass]
+
+union-type:
+  term: Union type
+  definition: "A type hint that allows more than one type. For example, `int | None` means an integer or `None`."
+  learn: phase-01/advanced-python/type-hints#104-a-mark-that-may-be-missing
+  related: [type-hint, type-narrowing]
+
 # ---------- Mathematics, data and machine learning ----------
 
 classification:
