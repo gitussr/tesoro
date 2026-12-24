@@ -101,6 +101,8 @@
     line-height: 1.7;
   }
   h1, h2, h3 { line-height: 1.25; letter-spacing: -0.02em; text-wrap: balance; }
+  /* Beginners must see the characters they have to type: <= and not a joined symbol. */
+  code, pre { font-variant-ligatures: none; }
   button, summary { cursor: pointer; }
   summary { list-style: none; }
   summary::-webkit-details-marker { display: none; }

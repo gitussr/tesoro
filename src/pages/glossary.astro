@@ -1,0 +1,152 @@
+---
+import { Search } from '@lucide/astro';
+import { pad } from '@/config/curriculum';
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import { getTerms } from '@/lib/glossary';
+
+const terms = await getTerms();
+const letters = [...new Set(terms.map(({ term }) => term[0]!.toUpperCase()))];
+
+/** Splits `code` out of a definition: odd positions are code. */
+const parts = (definition: string) => definition.split('`');
+---
+
+<BaseLayout
+  title="Glossary"
+  description={`Plain definitions of ${terms.length} programming, machine learning and LLM terms, each linked to where the curriculum teaches it.`}
+>
+  <main data-pagefind-body id="main" tabindex="-1" class="mx-auto max-w-3xl px-4 pb-20 pt-12 outline-none sm:px-6">
+    <h1 class="text-3xl font-extrabold">Glossary</h1>
+    <p class="mt-3 text-lg text-muted">
+      Short definitions of the terms used in this curriculum. Each one links to the chapter that
+      teaches it, or to its place on the roadmap if that chapter is not written yet.
+    </p>
+
+    {/* Visible from the start, so the list does not jump when the script loads. */}
+    <noscript><style is:inline>[data-glossary-tools] { display: none; }</style></noscript>
+    <div data-pagefind-ignore class="mt-6" data-glossary-tools>
+      <label for="glossary-filter" class="font-bold">Find a term</label>
+      <div class="mt-1.5 flex items-center gap-3 rounded-lg border border-muted px-3 focus-within:border-accent focus-within:outline-2 focus-within:outline-accent">
+        <Search size={18} class="flex-none text-muted" aria-hidden="true" />
+        <input
+          id="glossary-filter"
+          type="search"
+          autocomplete="off"
+          spellcheck="false"
+          class="min-h-11 min-w-0 flex-1 bg-transparent text-lg outline-none"
+        />
+      </div>
+      <p role="status" class="mt-2 text-sm text-muted" data-glossary-status>{terms.length} terms</p>
+    </div>
+
+    {
+      letters.map((letter) => (
+        <section class="mt-8 grid gap-y-3 border-t border-border pt-6 sm:grid-cols-[4rem_1fr]" data-glossary-letter>
+          <h2 class="text-2xl font-extrabold text-muted" data-pagefind-ignore>
+            {letter}
+          </h2>
+          <div class="grid gap-7">
+            {terms
+              .filter(({ term }) => term[0]!.toUpperCase() === letter)
+              .map(({ id, term, aka, definition, learn, related }) => (
+                <article
+                  data-phase={learn.phase}
+                  data-term={`${term} ${aka ?? ''}`.trim().toLowerCase()}
+                >
+                  <h3 id={id} class="text-lg font-bold">
+                    {term}
+                    {aka && <span class="font-medium text-muted"> ({aka})</span>}
+                  </h3>
+                  <p class="mt-1" data-definition>
+                    {parts(definition).map((part, index) =>
+                      index % 2 ? <code class="font-mono text-[0.9em]">{part}</code> : part,
+                    )}
+                  </p>
+                  <div class="mt-1.5 text-sm" data-pagefind-ignore>
+                    <a
+                      href={learn.href}
+                      class="flex items-center gap-2 py-1 font-semibold text-accent hover:underline pointer-coarse:min-h-11"
+                    >
+                      <span class="phase-badge" aria-hidden="true">{pad(learn.phase)}</span>
+                      <span>
+                        {learn.label}
+                        {learn.planned && <span class="planned ml-1">Planned</span>}
+                      </span>
+                    </a>
+                    {related.length > 0 && (
+                      <p class="flex flex-wrap items-center gap-x-4 text-muted">
+                        See also
+                        {related.map((item) => (
+                          <a
+                            href={`#${item.id}`}
+                            class="inline-flex items-center py-1 underline underline-offset-3 hover:text-text pointer-coarse:min-h-11"
+                          >
+                            {item.term}
+                          </a>
+                        ))}
+                      </p>
+                    )}
+                  </div>
+                </article>
+              ))}
+          </div>
+        </section>
+      ))
+    }
+  </main>
+</BaseLayout>
+
+<style>
+  /* Shows which term a link led to. */
+  h3:target {
+    text-decoration: underline;
+    text-decoration-color: var(--ink);
+    text-decoration-thickness: 3px;
+    text-underline-offset: 5px;
+  }
+</style>
+
+<script>
+  const tools = document.querySelector<HTMLElement>('[data-glossary-tools]')!;
+  const input = tools.querySelector('input')!;
+  const status = tools.querySelector('[data-glossary-status]')!;
+  const sections = [...document.querySelectorAll<HTMLElement>('[data-glossary-letter]')];
+  const terms = [...document.querySelectorAll<HTMLElement>('[data-term]')].map((element) => ({
+    element,
+    name: element.dataset.term!,
+    definition: element.querySelector('[data-definition]')!.textContent!.toLowerCase(),
+  }));
+
+  const count = (total: number) => `${total} ${total === 1 ? 'term' : 'terms'}`;
+
+  /** Matches names first. Definitions count only when no name matches, so "token" finds Token. */
+  function filter() {
+    const query = input.value.trim();
+    const words = query.toLowerCase().split(/\s+/);
+    const search = (field: 'name' | 'definition') =>
+      terms.filter((term) => words.every((word) => term[field].includes(word)));
+
+    const named = search('name');
+    const matches = new Set(named.length ? named : search('definition'));
+    for (const term of terms) term.element.hidden = !matches.has(term);
+    for (const section of sections) section.hidden = !section.querySelector('[data-term]:not([hidden])');
+
+    if (!query) status.textContent = count(terms.length);
+    else if (named.length) status.textContent = `${count(named.length)} found for "${query}"`;
+    else if (matches.size) status.textContent = `No term is called "${query}", but ${matches.size === 1 ? '1 definition mentions' : `${matches.size} definitions mention`} it.`;
+    else status.textContent = `Nothing matches "${query}". Try a shorter word, or search the whole site.`;
+  }
+
+  // A link to another term must work even when the filter hides that term.
+  document.addEventListener('click', (event) => {
+    const link = (event.target as Element).closest('a');
+    if (link?.hash && link.pathname === location.pathname && input.value) {
+      input.value = '';
+      filter();
+    }
+  });
+
+  input.addEventListener('input', filter);
+  // The browser may restore earlier text after going back.
+  window.addEventListener('pageshow', () => input.value && filter());
+</script>

@@ -77,7 +77,7 @@ const chapters = await getChapters();
                 {phase.modules.map((module) => {
                   const items = available.filter((chapter) => chapter.module === module);
                   return (
-                    <li class="flex gap-4 border-b border-border py-3">
+                    <li id={module.slug} class="flex gap-4 border-b border-border py-3">
                       <span class="w-5 flex-none font-bold tabular-nums" style="color: var(--ink)">
                         {pad(module.number)}
                       </span>

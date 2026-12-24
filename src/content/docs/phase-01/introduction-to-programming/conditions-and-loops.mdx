@@ -1,0 +1,1247 @@
+---
+title: Python Conditions and Loops
+description: How programs make decisions and repeat work, using if, for and while, and how to find the mistakes that make them go wrong.
+chapter: 3
+difficulty: beginner
+studyTime: 5–6 hours
+prerequisites: [Chapter 2]
+tags: [python, conditions, loops, control flow]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Explain what control flow is.
+- Read input from the user and convert it to a number.
+- Make decisions with `if`, `elif` and `else`.
+- Combine conditions, nest them and use truthy and falsy values.
+- Repeat work with `for` and `while` loops.
+- Use `range()` and `enumerate()`.
+- Control loops with `break` and `continue`, and know what `pass` is for.
+- Find and fix common mistakes, including infinite loops.
+
+You should already be comfortable with variables, data types, and comparison and logical operators. If not, start with [Chapter 2](/docs/phase-01/introduction-to-programming/variables-data-types-and-operators).
+
+## 3.1 What is control flow?
+
+**Control flow** is the order in which a program's instructions run. By default, Python runs them from top to bottom, once each:
+
+```python
+print("First")
+print("Second")
+print("Third")
+```
+
+```text title="Output"
+First
+Second
+Third
+```
+
+Most useful programs need more than that. Imagine a system that reports student results. It should congratulate students who passed, show a different message to those who did not, and do this for every student without a separate copy of the code for each one.
+
+Python gives you two tools for this:
+
+- **Conditions** choose which instructions run.
+- **Loops** repeat instructions.
+
+## 3.2 Reading input from the user
+
+So far, every value has been written into the program. `input()` lets the person running it supply one. It displays a message, waits for the user to type something and press Enter, and returns what they typed.
+
+```python
+name = input("Enter your name: ")
+print("Hello,", name)
+```
+
+If the user types `Asha`, the terminal shows:
+
+```text title="Output"
+Enter your name: Asha
+Hello, Asha
+```
+
+<KeyIdea>input() always returns a string, even when the user types a number.</KeyIdea>
+
+Convert the result before you calculate or compare:
+
+```python
+age = int(input("Enter your age: "))
+print("Next year you will be", age + 1)
+```
+
+```text title="Output"
+Enter your age: 20
+Next year you will be 21
+```
+
+If the user types something that is not a whole number, such as `twenty`, `int()` raises the `ValueError` you met in [section 2.7](/docs/phase-01/introduction-to-programming/variables-data-types-and-operators#conversion-can-fail). A later chapter shows how to handle that without stopping the program.
+
+## 3.3 What is a condition?
+
+A **condition** is an expression that Python treats as true or false in order to decide what to do next. Most conditions are comparisons:
+
+```python
+age = 15
+
+print(age >= 18)
+print(age < 18)
+```
+
+```text title="Output"
+False
+True
+```
+
+All the comparison operators from [section 2.11](/docs/phase-01/introduction-to-programming/variables-data-types-and-operators#211-comparison-operators) work here.
+
+## 3.4 The if statement
+
+`if` runs a block of code only when its condition is true:
+
+```python
+age = 20
+
+if age >= 18:
+    print("You are an adult.")
+
+print("Done.")
+```
+
+```text title="Output"
+You are an adult.
+Done.
+```
+
+Change the age to `15` and the condition becomes false, so Python skips the block:
+
+```python
+age = 15
+
+if age >= 18:
+    print("You are an adult.")
+
+print("Done.")
+```
+
+```text title="Output"
+Done.
+```
+
+The last line runs both times, because it is not part of the `if` block.
+
+### Indentation defines the block
+
+Two things mark a block: the colon at the end of the `if` line, and the spaces in front of the lines below it. Every line with the same indentation belongs to the block, and the first line without it is outside.
+
+```python
+age = 15
+
+if age >= 18:
+    print("You are an adult.")
+    print("You can apply for an adult ID.")
+print("This line always runs.")
+```
+
+```text title="Output"
+This line always runs.
+```
+
+<KeyIdea>In Python, indentation is not decoration. It changes what the program does.</KeyIdea>
+
+Use four spaces for each level. VS Code adds them for you when you press Enter after a colon.
+
+## 3.5 The else statement
+
+`else` provides the block to run when the condition is false. Exactly one of the two blocks runs.
+
+```python
+marks = 35
+
+if marks >= 40:
+    print("You passed.")
+else:
+    print("You did not pass.")
+```
+
+```text title="Output"
+You did not pass.
+```
+
+`else` has no condition of its own. It covers everything the `if` did not.
+
+## 3.6 The elif statement
+
+Many decisions have more than two outcomes. This table turns marks into grades:
+
+| Marks | Grade |
+| --- | --- |
+| 90–100 | A+ |
+| 80–89 | A |
+| 70–79 | B |
+| 60–69 | C |
+| 40–59 | D |
+| Below 40 | F |
+
+`elif`, short for "else if", adds more conditions to the same decision:
+
+```python title="grade.py"
+marks = 85
+
+if marks >= 90:
+    print("Grade A+")
+elif marks >= 80:
+    print("Grade A")
+elif marks >= 70:
+    print("Grade B")
+elif marks >= 60:
+    print("Grade C")
+elif marks >= 40:
+    print("Grade D")
+else:
+    print("Grade F")
+```
+
+```text title="Output"
+Grade A
+```
+
+Python checks the conditions from top to bottom, runs the first block whose condition is true, and skips the rest. That is why `marks >= 80` does not also need to say "and below 90": Python only reaches it when `marks >= 90` was false.
+
+<Diagram
+  code={`flowchart TD
+  A(["marks = 85"]) --> B{"marks >= 90?"}
+  B -- "True" --> C["Grade A+"]
+  B -- "False" --> D{"marks >= 80?"}
+  D -- "True" --> E["Grade A"]
+  D -- "False" --> F["Check the remaining conditions"]
+  C --> G(["Continue after the if statement"])
+  E --> G
+  F --> G`}
+  caption="Python takes the first branch that is true, then leaves the whole statement"
+  description="A flowchart starting with marks equal to 85. If marks are at least 90, the grade is A+. If not, Python checks whether marks are at least 80. If so, the grade is A. If not, it checks the remaining conditions. Every path then continues after the if statement."
+/>
+
+### The order of conditions matters
+
+Predict what this prints:
+
+```python
+marks = 85
+
+if marks >= 40:
+    print("Grade D")
+elif marks >= 80:
+    print("Grade A")
+```
+
+```text title="Output"
+Grade D
+```
+
+The first condition is already true, so Python never looks at the second. No mark can ever reach `Grade A` here. When ranges overlap, put the strictest condition first.
+
+### Separate if statements are separate decisions
+
+Replacing `elif` with `if` changes the meaning. Each `if` is then checked on its own, and several blocks can run:
+
+```python
+marks = 85
+
+if marks >= 80:
+    print("Grade A")
+if marks >= 70:
+    print("Grade B")
+```
+
+```text title="Output"
+Grade A
+Grade B
+```
+
+Use `elif` when only one outcome should happen.
+
+## 3.7 Combining conditions
+
+The logical operators from [section 2.12](/docs/phase-01/introduction-to-programming/variables-data-types-and-operators#212-logical-operators) build larger conditions.
+
+`and` needs both sides to be true:
+
+```python
+age = 20
+has_id = True
+
+if age >= 18 and has_id:
+    print("You may enter.")
+else:
+    print("You may not enter.")
+```
+
+```text title="Output"
+You may enter.
+```
+
+`has_id` is already a Boolean, so there is no need to write `has_id == True`.
+
+`or` needs at least one side to be true:
+
+```python
+day = "Sunday"
+
+if day == "Saturday" or day == "Sunday":
+    print("It is the weekend.")
+```
+
+```text title="Output"
+It is the weekend.
+```
+
+`not` reverses a condition:
+
+```python
+is_raining = False
+
+if not is_raining:
+    print("You can leave the umbrella at home.")
+```
+
+```text title="Output"
+You can leave the umbrella at home.
+```
+
+<Callout type="warning" title="Write both comparisons in full">
+  `if day == "Saturday" or "Sunday":` looks right in English, but it is always true. Python reads it as `(day == "Saturday") or "Sunday"`, and section 3.9 explains why a non-empty string counts as true. Write `day == "Saturday" or day == "Sunday"`, or `day in ["Saturday", "Sunday"]`.
+</Callout>
+
+### Checking a range
+
+To check that a value lies between two limits, Python lets you chain comparisons:
+
+```python
+marks = 85
+
+if 0 <= marks <= 100:
+    print("Valid marks")
+```
+
+```text title="Output"
+Valid marks
+```
+
+`0 <= marks <= 100` means the same as `0 <= marks and marks <= 100`.
+
+## 3.8 Nested if statements
+
+An `if` statement can contain another one. This is useful when the second question only makes sense after the first is answered:
+
+```python
+age = 20
+has_id = False
+
+if age >= 18:
+    if has_id:
+        print("You may enter.")
+    else:
+        print("Please show an ID.")
+else:
+    print("You must be 18 or older.")
+```
+
+```text title="Output"
+Please show an ID.
+```
+
+The inner `if` is reached only when the age is high enough. Compared with `age >= 18 and has_id`, nesting lets you tell the user which requirement they missed.
+
+Each level of nesting makes code harder to follow. If you do not need separate messages, combine the conditions with `and` instead.
+
+## 3.9 Truthy and falsy values
+
+A condition does not have to be a comparison. Python can treat any value as true or false, using the same rules as [`bool()`](/docs/phase-01/introduction-to-programming/variables-data-types-and-operators#converting-to-a-boolean). Values that count as true are called **truthy**, and values that count as false are called **falsy**.
+
+These are the falsy values you will meet most often:
+
+| Value | Meaning |
+| --- | --- |
+| `False` | Boolean false |
+| `None` | No value |
+| `0` and `0.0` | Zero |
+| `""` | Empty string |
+| `[]`, `()`, `{}` and `set()` | Empty list, tuple, dictionary and set |
+
+Almost everything else is truthy. This gives you a short way to check that the user typed something:
+
+```python
+username = input("Enter your username: ")
+
+if username:
+    print("Welcome,", username)
+else:
+    print("The username cannot be empty.")
+```
+
+If the user presses Enter without typing, `username` is an empty string:
+
+```text title="Output"
+Enter your username: 
+The username cannot be empty.
+```
+
+<Callout type="warning" title="Zero is falsy too">
+  If `0` is a valid value, `if marks:` is the wrong check, because it treats a score of zero as missing. Write `if marks is not None:` when you mean "is there a value?".
+</Callout>
+
+## 3.10 Conditional expressions
+
+When a decision only chooses between two values, you can write it on one line:
+
+```python
+age = 20
+
+message = "Adult" if age >= 18 else "Minor"
+
+print(message)
+```
+
+```text title="Output"
+Adult
+```
+
+This does the same as a four-line `if` and `else` that assigns `message` in each block. It is called a **conditional expression**, and you may also hear "ternary operator".
+
+Use it for short, simple choices. If you have to read the line twice, write a normal `if` statement.
+
+## 3.11 What is a loop?
+
+A **loop** repeats a block of code. Without one, printing a message three times takes three lines, and a thousand times takes a thousand. With a loop, both take two:
+
+```python
+for number in range(3):
+    print("Hello")
+```
+
+```text title="Output"
+Hello
+Hello
+Hello
+```
+
+Each pass through the block is called an **iteration**. Python has two kinds of loop:
+
+- `for` goes through a collection of items, one at a time.
+- `while` repeats as long as a condition is true.
+
+## 3.12 The for loop
+
+A `for` loop takes each item in turn, gives it a name, and runs the block:
+
+```python
+fruits = ["Apple", "Banana", "Mango"]
+
+for fruit in fruits:
+    print(fruit)
+
+print("Done.")
+```
+
+```text title="Output"
+Apple
+Banana
+Mango
+Done.
+```
+
+In the first iteration `fruit` refers to `"Apple"`, in the second to `"Banana"`, and in the third to `"Mango"`. When no items are left, the program continues after the loop. As with `if`, indentation decides what is inside.
+
+You choose the name `fruit`. A singular name for one item and a plural for the collection reads well.
+
+### Looping through a string
+
+Anything that can supply its items one at a time is called **iterable**. Lists are iterable, and so are strings, which supply one character at a time:
+
+```python
+for letter in "AI!":
+    print(letter)
+```
+
+```text title="Output"
+A
+I
+!
+```
+
+### Building up a result
+
+Loops often update a variable that was created before the loop:
+
+```python
+prices = [50, 120, 30]
+total = 0
+
+for price in prices:
+    total += price
+
+print("Total:", total)
+```
+
+```text title="Output"
+Total: 200
+```
+
+`total` must start outside the loop. If `total = 0` were inside, it would go back to zero in every iteration, and the result would be `30`.
+
+## 3.13 The range() function
+
+`range()` produces a series of integers, which makes it the usual way to repeat something a set number of times or to count.
+
+```python
+for number in range(5):
+    print(number)
+```
+
+```text title="Output"
+0
+1
+2
+3
+4
+```
+
+<KeyIdea>range() starts at 0 unless you say otherwise, and it always stops before the stop value.</KeyIdea>
+
+It accepts one, two or three arguments:
+
+| Call | Meaning | Numbers |
+| --- | --- | --- |
+| `range(5)` | Stop before 5 | 0, 1, 2, 3, 4 |
+| `range(1, 6)` | Start at 1, stop before 6 | 1, 2, 3, 4, 5 |
+| `range(2, 11, 2)` | Start at 2, go up in steps of 2 | 2, 4, 6, 8, 10 |
+| `range(5, 0, -1)` | Start at 5, count down | 5, 4, 3, 2, 1 |
+
+To see the numbers without writing a loop, convert the range to a list:
+
+```python
+print(list(range(2, 11, 2)))
+print(list(range(5, 0, -1)))
+print(list(range(5, 0)))
+```
+
+```text title="Output"
+[2, 4, 6, 8, 10]
+[5, 4, 3, 2, 1]
+[]
+```
+
+The last range is empty. Counting down needs a negative step, and without one Python has nowhere to go. A loop over an empty range runs zero times and reports no error.
+
+## 3.14 The enumerate() function
+
+Sometimes you need each item and its position. `enumerate()` supplies both:
+
+```python
+fruits = ["Apple", "Banana", "Mango"]
+
+for index, fruit in enumerate(fruits):
+    print(index, fruit)
+```
+
+```text title="Output"
+0 Apple
+1 Banana
+2 Mango
+```
+
+The loop now names two values in each iteration. Python counts positions from zero. For a list that people will read, start at one:
+
+```python
+fruits = ["Apple", "Banana", "Mango"]
+
+for number, fruit in enumerate(fruits, start=1):
+    print(number, fruit)
+```
+
+```text title="Output"
+1 Apple
+2 Banana
+3 Mango
+```
+
+## 3.15 The while loop
+
+A `while` loop repeats its block as long as its condition is true:
+
+```python
+number = 1
+
+while number <= 3:
+    print(number)
+    number += 1
+
+print("Done.")
+```
+
+```text title="Output"
+1
+2
+3
+Done.
+```
+
+Python checks the condition before every iteration, including the first. If it is false at the start, the block never runs.
+
+<Diagram
+  code={`flowchart TD
+  A["number = 1"] --> B{"number <= 3?"}
+  B -- "True" --> C["print(number)"]
+  C --> D["number += 1"]
+  D --> B
+  B -- "False" --> E["print('Done.')"]`}
+  caption="After each iteration, Python goes back and checks the condition again"
+  description="A flowchart. The variable number starts at 1. Python checks whether number is at most 3. If true, it prints number, adds 1 to it, and returns to the check. If false, it leaves the loop and prints Done."
+/>
+
+### Infinite loops
+
+Leave out the line that changes `number`, and the condition never becomes false:
+
+```python title="This program never stops"
+number = 1
+
+while number <= 3:
+    print(number)
+```
+
+It prints `1` until you stop it. This is an **infinite loop**.
+
+<Callout type="tip" title="Stopping a program that will not stop">
+  Click in the terminal and press Ctrl+C, on macOS too. Python stops and reports a `KeyboardInterrupt`, which is expected.
+</Callout>
+
+Before you run a `while` loop, find the line that will eventually make its condition false.
+
+### Repeating until the input is valid
+
+`while` suits situations where you cannot know the number of repetitions in advance, such as asking again until the user gives a usable answer:
+
+```python
+marks = int(input("Enter marks (0-100): "))
+
+while marks < 0 or marks > 100:
+    print("Marks must be from 0 to 100.")
+    marks = int(input("Enter marks (0-100): "))
+
+print("Saved:", marks)
+```
+
+```text title="Output"
+Enter marks (0-100): 120
+Marks must be from 0 to 100.
+Enter marks (0-100): 85
+Saved: 85
+```
+
+## 3.16 Choosing between for and while
+
+| Use `for` when | Use `while` when |
+| --- | --- |
+| You have a collection to go through | You are waiting for something to become true or false |
+| You know how many repetitions you need | You cannot know the number in advance |
+
+Both can count from 1 to 5, but with `for` there is no counter to create or update, so there is less to get wrong. Prefer `for` when either would work.
+
+The same choice returns later in the curriculum. An AI agent is built around a loop that repeats until the task is done, with a limit so that it cannot run forever.
+
+## 3.17 Controlling a loop
+
+### break stops the loop
+
+`break` leaves the loop immediately:
+
+```python
+for number in range(1, 10):
+    if number == 4:
+        break
+    print(number)
+
+print("Done.")
+```
+
+```text title="Output"
+1
+2
+3
+Done.
+```
+
+The numbers from 5 to 9 are never reached.
+
+### continue skips to the next iteration
+
+`continue` abandons only the current iteration:
+
+```python
+for number in range(1, 6):
+    if number == 3:
+        continue
+    print(number)
+```
+
+```text title="Output"
+1
+2
+4
+5
+```
+
+### pass does nothing
+
+Python does not allow an empty block. `pass` fills the space until you write the real code:
+
+```python
+for number in range(1, 4):
+    if number == 2:
+        pass  # Handle this case later
+    print(number)
+```
+
+```text title="Output"
+1
+2
+3
+```
+
+`pass` is often listed with `break` and `continue`, but it does not control the loop at all. The number 2 is still printed.
+
+| Statement | Effect |
+| --- | --- |
+| `break` | Ends the loop |
+| `continue` | Skips the rest of this iteration |
+| `pass` | Nothing |
+
+## 3.18 Nested loops
+
+A loop can contain another loop. The inner one runs from start to finish for every iteration of the outer one:
+
+```python
+for row in range(1, 4):
+    for column in range(1, 3):
+        print(row, column)
+```
+
+```text title="Output"
+1 1
+1 2
+2 1
+2 2
+3 1
+3 2
+```
+
+### Drawing a pattern
+
+```python
+for row in range(1, 5):
+    for column in range(row):
+        print("*", end="")
+    print()
+```
+
+```text title="Output"
+*
+**
+***
+****
+```
+
+`print()` normally moves to a new line when it finishes. `end=""` tells it not to, so the stars stay together. The empty `print()` after the inner loop then ends the row.
+
+### The cost of nesting
+
+The repetitions multiply. Three rows of two columns run the inner block 6 times. Two nested loops over 1,000 items each run it 1,000,000 times. This is a common reason for a program that is fast on a small test and slow on real data.
+
+`break` and `continue` affect only the innermost loop that contains them.
+
+## 3.19 else on a loop
+
+A loop can have an `else` block. It runs when the loop finishes without reaching `break`, which is handy for searches:
+
+```python
+numbers = [10, 20, 30, 40]
+target = 25
+
+for number in numbers:
+    if number == target:
+        print("Found.")
+        break
+else:
+    print("Not found.")
+```
+
+```text title="Output"
+Not found.
+```
+
+Read this `else` as "if there was no `break`". Note that it lines up with `for`, not with `if`.
+
+This feature is uncommon, and many Python developers have to look it up. Learn to recognize it. To check whether a value is in a list, `target in numbers` is simpler.
+
+## 3.20 Project: student result checker
+
+This program asks for marks in three subjects and reports the result. A student passes by scoring at least 40 in every subject.
+
+```python title="result.py"
+name = input("Student name: ")
+
+english = int(input("Marks for English: "))
+mathematics = int(input("Marks for Mathematics: "))
+computing = int(input("Marks for Computing: "))
+
+if (
+    0 <= english <= 100
+    and 0 <= mathematics <= 100
+    and 0 <= computing <= 100
+):
+    total = english + mathematics + computing
+    average = total / 3
+
+    print("Student:", name)
+    print("Total:", total)
+    print("Average:", round(average, 2))
+
+    if english >= 40 and mathematics >= 40 and computing >= 40:
+        print("Result: Pass")
+
+        if average >= 90:
+            print("Grade: A+")
+        elif average >= 80:
+            print("Grade: A")
+        elif average >= 70:
+            print("Grade: B")
+        elif average >= 60:
+            print("Grade: C")
+        else:
+            print("Grade: D")
+    else:
+        print("Result: Fail")
+        print("Grade: F")
+else:
+    print("Marks must be from 0 to 100.")
+```
+
+```text title="Output"
+Student name: Rahul
+Marks for English: 85
+Marks for Mathematics: 91
+Marks for Computing: 80
+Student: Rahul
+Total: 256
+Average: 85.33
+Result: Pass
+Grade: A
+```
+
+Three details are worth noticing:
+
+- The marks are checked before anything is calculated, so the program never reports a total based on impossible values.
+- The parentheses around the first condition let it continue over several lines.
+- `round(average, 2)` rounds the average to two decimal places.
+
+Test it with more than one student. Try marks of 95, 95 and 39. The average is over 76, but the result is a fail. Then try 101.
+
+## 3.21 Project: number analysis
+
+This program goes through the numbers from 1 to 20 and collects several results in one loop:
+
+```python title="analysis.py"
+total = 0
+even_count = 0
+odd_count = 0
+multiples_of_5 = 0
+
+for number in range(1, 21):
+    total += number
+
+    if number % 2 == 0:
+        even_count += 1
+    else:
+        odd_count += 1
+
+    if number % 5 == 0:
+        multiples_of_5 += 1
+
+print("Sum:", total)
+print("Even numbers:", even_count)
+print("Odd numbers:", odd_count)
+print("Multiples of 5:", multiples_of_5)
+```
+
+```text title="Output"
+Sum: 210
+Even numbers: 10
+Odd numbers: 10
+Multiples of 5: 4
+```
+
+The second `if` is separate because it asks a different question. A number such as 10 is both even and a multiple of 5, so it must be counted twice. With `elif`, it would not be.
+
+## 3.22 Common errors and debugging
+
+### Forgetting the colon
+
+```python
+age = 20
+
+if age >= 18
+    print("Adult")
+```
+
+```text title="Error"
+  File "error.py", line 3
+    if age >= 18
+                ^
+SyntaxError: expected ':'
+```
+
+Add a colon at the end of the line. `elif`, `else`, `for` and `while` need one too.
+
+### Forgetting to indent
+
+```python
+age = 20
+
+if age >= 18:
+print("Adult")
+```
+
+```text title="Error"
+  File "error.py", line 4
+    print("Adult")
+    ^^^^^
+IndentationError: expected an indented block after 'if' statement on line 3
+```
+
+### Using = instead of ==
+
+```python
+age = 18
+
+if age = 18:
+    print("Exactly 18")
+```
+
+```text title="Error"
+  File "error.py", line 3
+    if age = 18:
+       ^^^^^^^^
+SyntaxError: invalid syntax. Maybe you meant '==' or ':=' instead of '='?
+```
+
+You want `==` here. The other suggestion, `:=`, is a more advanced feature that you can ignore for now.
+
+### Comparing input without converting it
+
+```python
+age = input("Enter your age: ")
+
+if age >= 18:
+    print("Adult")
+```
+
+```text title="Error"
+Enter your age: 20
+Traceback (most recent call last):
+  File "error.py", line 3, in <module>
+    if age >= 18:
+TypeError: '>=' not supported between instances of 'str' and 'int'
+```
+
+Use `int(input("Enter your age: "))`. Be careful with `==`, which reports no error: `"18" == 18` is simply `False`, so the block is skipped without explanation.
+
+### Being off by one
+
+Python reports nothing when a loop runs one time too many or too few. If you wanted 1 to 5 and wrote `range(1, 5)`, the 5 is missing. Check the first and last values whenever you write a range.
+
+<Callout type="tip" title="Watch a loop work">
+  When a loop gives the wrong result, print its variables at the start of each iteration, for example `print("number:", number, "total:", total)`. The first line that surprises you is close to the bug.
+</Callout>
+
+## 3.23 Practical exercises
+
+Write your own version of each program before you open the solution. Yours can look different and still be correct.
+
+### Conditions
+
+**Exercise 1.** Ask for a number and display whether it is positive, negative or zero.
+
+<Question ask="Solution for exercise 1">
+
+```python
+number = float(input("Enter a number: "))
+
+if number > 0:
+    print("Positive")
+elif number < 0:
+    print("Negative")
+else:
+    print("Zero")
+```
+
+```text title="Output"
+Enter a number: -4
+Negative
+```
+
+`float()` accepts whole numbers and decimals.
+
+</Question>
+
+**Exercise 2.** Ask for two numbers and display the larger one. Decide what to display when they are equal.
+
+**Exercise 3.** Ask for a whole number and display whether it is even or odd.
+
+**Exercise 4.** Ask for a student's marks and display "Pass" for 40 or more, and "Fail" otherwise.
+
+**Exercise 5.** Extend exercise 4 to display the grade from the table in section 3.6. Reject marks below 0 or above 100.
+
+<Question ask="Solution for exercise 5">
+
+```python
+marks = int(input("Enter marks: "))
+
+if marks < 0 or marks > 100:
+    print("Marks must be from 0 to 100.")
+elif marks >= 90:
+    print("Grade A+")
+elif marks >= 80:
+    print("Grade A")
+elif marks >= 70:
+    print("Grade B")
+elif marks >= 60:
+    print("Grade C")
+elif marks >= 40:
+    print("Grade D")
+else:
+    print("Grade F")
+```
+
+```text title="Output"
+Enter marks: 104
+Marks must be from 0 to 100.
+```
+
+Rejecting invalid marks first keeps the remaining conditions simple. Without that check, 104 would receive an A+.
+
+</Question>
+
+### Loops
+
+**Exercise 6.** Ask for a number and display its multiplication table from 1 to 10, in the form `5 x 1 = 5`.
+
+<Question ask="Solution for exercise 6">
+
+```python
+number = int(input("Enter a number: "))
+
+for multiplier in range(1, 11):
+    print(f"{number} x {multiplier} = {number * multiplier}")
+```
+
+```text title="Output"
+Enter a number: 5
+5 x 1 = 5
+5 x 2 = 10
+5 x 3 = 15
+5 x 4 = 20
+5 x 5 = 25
+5 x 6 = 30
+5 x 7 = 35
+5 x 8 = 40
+5 x 9 = 45
+5 x 10 = 50
+```
+
+</Question>
+
+**Exercise 7.** Use a loop to calculate the sum of the numbers from 1 to 100. The answer is 5050.
+
+**Exercise 8.** Display every even number from 1 to 50, then display how many there were.
+
+**Exercise 9.** Count down from 20 to 1.
+
+**Exercise 10.** Create a list of five fruits. Ask for the name of a fruit and display whether it is in the list. You do not need a loop.
+
+### Combining both
+
+**Exercise 11.** Display the numbers from 1 to 30, using `continue` to skip multiples of 3.
+
+**Exercise 12.** Create a list of numbers and search it for a value with a loop. Display "Found" or "Not found" once, not once for every item.
+
+**Exercise 13.** Use nested loops to display this pattern:
+
+```text title="Pattern"
+1
+12
+123
+1234
+12345
+```
+
+<Question ask="Solution for exercise 13">
+
+```python
+for row in range(1, 6):
+    for number in range(1, row + 1):
+        print(number, end="")
+    print()
+```
+
+```text title="Output"
+1
+12
+123
+1234
+12345
+```
+
+</Question>
+
+**Exercise 14.** Ask for a whole number and display whether it is prime. A prime number is greater than 1 and can be divided evenly only by 1 and itself.
+
+<Question ask="Solution for exercise 14">
+
+```python
+number = int(input("Enter a whole number: "))
+is_prime = number > 1
+
+for divisor in range(2, number):
+    if number % divisor == 0:
+        is_prime = False
+        break
+
+if is_prime:
+    print(number, "is prime")
+else:
+    print(number, "is not prime")
+```
+
+```text title="Output"
+Enter a whole number: 91
+91 is not prime
+```
+
+91 is 7 × 13. The program starts by assuming that any number above 1 is prime, then looks for a divisor that proves otherwise. One is enough, so it stops there.
+
+</Question>
+
+## 3.24 Challenge: number guessing game
+
+Write a game in which the user guesses a secret number:
+
+1. Store a secret number in a variable.
+2. Ask the user for a guess.
+3. Display "Too high!" or "Too low!" when the guess is wrong, and ask again.
+4. When the guess is right, display "Correct!" and the number of attempts.
+
+A finished game looks like this:
+
+```text title="Example run"
+Guess the number: 10
+Too high!
+Guess the number: 3
+Too low!
+Guess the number: 7
+Correct!
+Attempts: 3
+```
+
+<Question ask="Hint: which loop should I use?">
+  A `while` loop, because you cannot know how many guesses the user will need. The condition is that the guess differs from the secret number.
+</Question>
+<Question ask="Solution for the guessing game">
+
+```python title="guess.py"
+secret_number = 7
+guess = None
+attempts = 0
+
+while guess != secret_number:
+    guess = int(input("Guess the number: "))
+    attempts += 1
+
+    if guess > secret_number:
+        print("Too high!")
+    elif guess < secret_number:
+        print("Too low!")
+    else:
+        print("Correct!")
+
+print("Attempts:", attempts)
+```
+
+```text title="Output"
+Guess the number: 10
+Too high!
+Guess the number: 3
+Too low!
+Guess the number: 7
+Correct!
+Attempts: 3
+```
+
+`guess` starts as `None`, which is different from every number, so the loop always runs at least once.
+
+</Question>
+
+To take it further, allow only five attempts and reveal the number if the user runs out.
+
+## 3.25 Further reading
+
+- [More control flow tools](https://docs.python.org/3/tutorial/controlflow.html), the official tutorial on `if`, `for`, `range()`, `break`, `continue` and `pass`.
+- [Compound statements](https://docs.python.org/3/reference/compound_stmts.html), the precise rules for `if`, `while` and `for`.
+- [Truth value testing](https://docs.python.org/3/library/stdtypes.html#truth-value-testing), for which values are falsy.
+- [enumerate()](https://docs.python.org/3/library/functions.html#enumerate) and [input()](https://docs.python.org/3/library/functions.html#input) in the list of built-in functions.
+
+## 3.26 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="What is control flow?">
+  The order in which a program's instructions run. Conditions and loops change it from the default of top to bottom.
+</Question>
+<Question ask="What type of value does input() return?">
+  Always a string. Convert it with `int()` or `float()` before you use it as a number.
+</Question>
+<Question ask="What is the difference between if and elif?">
+  `if` starts a new decision. `elif` adds another condition to the same decision, and is checked only when every condition before it was false.
+</Question>
+<Question ask="Why does indentation matter in Python?">
+  It shows which lines belong to a block. Changing it changes what the program does, or causes an `IndentationError`.
+</Question>
+<Question ask="When does the else block of an if statement run?">
+  When the `if` condition and all the `elif` conditions are false.
+</Question>
+<Question ask="When would you nest one if statement inside another?">
+  When the second question matters only after the first is answered, or when each failure needs its own message.
+</Question>
+<Question ask="What are truthy and falsy values?">
+  Values that Python treats as true or false in a condition. Zero, `None` and empty strings and collections are falsy. Almost everything else is truthy.
+</Question>
+<Question ask="When would you choose for, and when while?">
+  `for` to go through a collection or repeat a known number of times. `while` when the end depends on a condition, such as valid input.
+</Question>
+<Question ask="Which numbers does range(1, 10) produce?">
+  1 to 9. The stop value is not included.
+</Question>
+<Question ask="What causes an infinite loop, and how do you stop one?">
+  A condition that never becomes false, often because the loop does not update a variable. Press Ctrl+C in the terminal.
+</Question>
+<Question ask="What is the difference between break, continue and pass?">
+  `break` ends the loop. `continue` skips to the next iteration. `pass` does nothing and only fills an empty block.
+</Question>
+<Question ask="An outer loop runs 4 times and its inner loop runs 5 times. How often does the inner block run?">
+  20 times, because the inner loop runs completely for each iteration of the outer one.
+</Question>
+
+The next chapter covers lists, tuples, sets and dictionaries: how programs store and organize collections of data.

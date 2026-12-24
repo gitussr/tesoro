@@ -1,5 +1,5 @@
-import { defineCollection } from 'astro:content';
-import { glob } from 'astro/loaders';
+import { defineCollection, reference } from 'astro:content';
+import { file, glob } from 'astro/loaders';
 import { z } from 'astro/zod';
 
 /** Files live at docs/<phase>/<module>/<chapter>.mdx, so phase and module come from the path. */
@@ -23,4 +23,16 @@ const guides = defineCollection({
   schema: z.object({ title: z.string(), description: z.string().max(180) }),
 });
 
-export const collections = { docs, guides };
+/** The field meanings are documented at the top of the file itself. */
+const glossary = defineCollection({
+  loader: file('./src/content/glossary/terms.yaml'),
+  schema: z.object({
+    term: z.string(),
+    aka: z.string().optional(),
+    definition: z.string().max(320),
+    learn: z.string(),
+    related: z.array(reference('glossary')).default([]),
+  }),
+});
+
+export const collections = { docs, guides, glossary };

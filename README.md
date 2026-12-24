@@ -41,6 +41,12 @@ Chapters can use these components without importing them:
 - `<Diagram code={...} caption="..." description="..." />`, where `code` is Mermaid source and
   `description` is the text alternative.
 
+## Adding a glossary term
+
+Add an entry to `src/content/glossary/terms.yaml`. The fields are explained at the top of the file.
+When you publish a chapter, point `learn` for the terms it teaches at the section that explains them.
+The build fails if a link target does not exist.
+
 ## Reader progress
 
 "Mark as complete" stores chapter IDs in the reader's browser (`localStorage`). See `src/lib/progress.ts`.
