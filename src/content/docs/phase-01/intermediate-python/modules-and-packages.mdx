@@ -1,0 +1,1300 @@
+---
+title: Python Modules and Packages
+description: How to split a program into files, use Python's standard library, and install other people's packages safely.
+chapter: 6
+difficulty: beginner
+studyTime: 6–8 hours
+prerequisites: [Chapter 5]
+tags: [python, modules, packages, pip, virtual environments]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Split a program into modules and import what you need.
+- Explain what Python does when it imports a file.
+- Write files that work both as programs and as modules.
+- Find and use tools from the standard library.
+- Group modules into packages.
+- Install third-party packages in a virtual environment, and record them for others.
+- Decide whether a package is worth trusting.
+- Fix common import errors, including circular imports.
+
+You should already be able to write functions that take arguments and return results. If not, start with [Chapter 5](/docs/phase-01/introduction-to-programming/functions).
+
+## 6.1 Why split a program into files?
+
+Every program so far has fitted in one file. That stops working as a program grows. A student management system with registration, attendance, results and reports would take thousands of lines, and finding anything in it would be slow.
+
+Python's answer has two levels:
+
+- A **module** is a Python file whose code other files can use.
+- A **package** is a folder of related modules.
+
+You already know the idea. A function groups lines that do one job, a module groups functions that belong together, and a package groups modules.
+
+Splitting also lets you reuse code between projects, test parts separately, and use code that other people have written. That last point matters most for AI engineering, which depends heavily on shared libraries.
+
+## 6.2 Creating a module
+
+Create a folder with two files:
+
+```text title="Project structure"
+my_project/
+├── main.py
+└── calculator.py
+```
+
+```python title="calculator.py"
+def add(a, b):
+    return a + b
+
+
+def multiply(a, b):
+    return a * b
+```
+
+```python title="main.py"
+import calculator
+
+print(calculator.add(10, 5))
+print(calculator.multiply(10, 5))
+```
+
+Run `main.py` from inside the folder:
+
+```bash
+python main.py
+```
+
+```text title="Output"
+15
+50
+```
+
+`import calculator` finds `calculator.py` and makes its contents available under the name `calculator`. Notice that you write the name without `.py`. The dot in `calculator.add` means "the `add` that belongs to `calculator`".
+
+Any Python file is a module. There is nothing to declare. Choose short, lowercase names such as `calculator.py` or `student_report.py`. A name with a hyphen or a space, such as `student-report.py`, cannot be imported with a normal `import` statement.
+
+## 6.3 Ways to import
+
+These programs use `math`, a module that comes with Python.
+
+Import the whole module, and use its name each time:
+
+```python
+import math
+
+print(math.sqrt(25))
+print(math.pi)
+```
+
+```text title="Output"
+5.0
+3.141592653589793
+```
+
+Import only the names you need, and use them directly:
+
+```python
+from math import pi, sqrt
+
+print(sqrt(25))
+print(pi)
+```
+
+```text title="Output"
+5.0
+3.141592653589793
+```
+
+Give something a different name with `as`:
+
+```python
+import statistics as stats
+
+print(stats.mean([70, 80, 90]))
+```
+
+```text title="Output"
+80
+```
+
+Some short names are so common that everyone expects them, such as `import numpy as np` and `import pandas as pd`. Otherwise, use `as` only when it solves a problem, such as two things with the same name.
+
+| Syntax | What you then write |
+| --- | --- |
+| `import math` | `math.sqrt(25)` |
+| `from math import sqrt` | `sqrt(25)` |
+| `import statistics as stats` | `stats.mean(marks)` |
+
+If you are unsure, use the first form. Anyone reading `math.sqrt(25)` can see where `sqrt` comes from.
+
+<Callout type="warning" title="Avoid importing everything">
+  `from math import *` imports every public name from the module. You will see it in older examples. It hides where names come from, and it can silently replace a function of yours that has the same name.
+</Callout>
+
+## 6.4 Modules keep names apart
+
+Two modules can use the same name without a conflict, because each module has its own **namespace**: its own set of names.
+
+```python title="english.py"
+def greet():
+    return "Hello!"
+```
+
+```python title="spanish.py"
+def greet():
+    return "¡Hola!"
+```
+
+```python title="main.py"
+import english
+import spanish
+
+print(english.greet())
+print(spanish.greet())
+```
+
+```bash
+python main.py
+```
+
+```text title="Output"
+Hello!
+¡Hola!
+```
+
+With `from`, you give up that protection. Predict what this version prints:
+
+```python title="main.py"
+from english import greet
+from spanish import greet
+
+print(greet())
+```
+
+```bash
+python main.py
+```
+
+```text title="Output"
+¡Hola!
+```
+
+The second import replaced the first, just as assigning to a variable twice would. Python gives no warning.
+
+### Sharing settings
+
+Modules can hold values as well as functions. A common use is one file for the settings that several others need:
+
+```python title="config.py"
+APP_NAME = "Student Manager"
+MAX_STUDENTS = 100
+```
+
+```python title="main.py"
+import config
+
+print(config.APP_NAME)
+print(config.MAX_STUDENTS)
+```
+
+```bash
+python main.py
+```
+
+```text title="Output"
+Student Manager
+100
+```
+
+<Callout type="warning" title="Never put passwords or API keys in a module">
+  Code gets shared, copied and uploaded. A key in a file that reaches a public repository should be treated as stolen. Later chapters show how to keep secrets outside your code.
+</Callout>
+
+## 6.5 What happens during an import
+
+Importing a module runs it. Python executes the file from top to bottom, which is how its functions come to exist. Anything else at the top level runs too:
+
+```python title="message.py"
+print("Loading message.py")
+
+
+def greet():
+    print("Hello!")
+```
+
+```python title="main.py"
+import message
+import message
+
+message.greet()
+```
+
+```bash
+python main.py
+```
+
+```text title="Output"
+Loading message.py
+Hello!
+```
+
+The file was imported twice but ran once. Python remembers the modules it has loaded and reuses them, so importing the same module in ten files costs almost nothing extra.
+
+<Diagram
+  code={`flowchart TD
+  A["import message"] --> B{"Already loaded?"}
+  B -- "Yes" --> E["Use the loaded module"]
+  B -- "No" --> C{"Can Python find it?"}
+  C -- "No" --> F["ModuleNotFoundError"]
+  C -- "Yes" --> D["Run the file once and remember it"]
+  D --> E`}
+  caption="Python runs a module only the first time a program imports it"
+  description="A flowchart for import message. If the module is already loaded, Python uses it. If not, Python looks for it. If it cannot be found, the result is a ModuleNotFoundError. If it is found, Python runs the file once, remembers it, and uses it."
+/>
+
+<KeyIdea>Importing a file runs it. A module should define things, not do things.</KeyIdea>
+
+### The \_\_pycache\_\_ folder
+
+After an import, a folder named `__pycache__` appears next to your files. It holds the [bytecode](/docs/phase-01/introduction-to-programming/introduction-to-python#13-how-does-a-computer-execute-a-program) of your modules, so that Python can load them faster next time. You can ignore it or delete it. Python recreates it when needed.
+
+## 6.6 Running and importing the same file
+
+Suppose `calculator.py` ends with a line that tries out its functions. That line would also run each time another file imports it. Python gives you a way to tell the two situations apart.
+
+Every module has a variable called `__name__`. When you run a file directly, it is `"__main__"`. When the file is imported, it is the name of the module.
+
+```python title="calculator.py"
+def add(a, b):
+    return a + b
+
+
+def main():
+    print("Trying out the calculator")
+    print(add(10, 20))
+
+
+if __name__ == "__main__":
+    main()
+```
+
+```python title="main.py"
+import calculator
+
+print(calculator.add(50, 20))
+```
+
+Run the module directly, and `main()` runs:
+
+```bash
+python calculator.py
+```
+
+```text title="Output"
+Trying out the calculator
+30
+```
+
+Run the other file, and it does not:
+
+```bash
+python main.py
+```
+
+```text title="Output"
+70
+```
+
+You will see `if __name__ == "__main__":` at the end of a great many Python files. Read it as "if this file is the program being run". From now on, end your own programs with it.
+
+## 6.7 Where Python looks for modules
+
+When you import a name, Python searches a list of places in order. Simplified, they are:
+
+1. The folder of the file you ran.
+2. The standard library.
+3. The folder where installed packages are kept.
+
+The full list is in `sys.path`, which you can print after `import sys`. If the name is in none of these places, the import fails:
+
+```python
+import calculatr
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 1, in <module>
+    import calculatr
+ModuleNotFoundError: No module named 'calculatr'
+```
+
+Check the spelling first. Then check that the file is in the same folder as the program you run. If it is a package you installed, section 6.19 covers the most likely cause.
+
+### Hiding a module by accident
+
+Your own folder comes first in the search, so a file with the same name as a library module hides it. Save a program as `random.py`, and this happens:
+
+```python title="random.py"
+import random
+
+print(random.randint(1, 6))
+```
+
+```bash
+python random.py
+```
+
+The error says that the module `random` has no attribute `randint`. The program imported itself. Recent versions of Python also suggest renaming the file. Do not name your files `random.py`, `math.py`, `json.py`, `statistics.py` or after any other module you want to use.
+
+## 6.8 The standard library
+
+Python comes with around two hundred modules, called the **standard library**. You do not need to install them. These are the ones you are likely to meet first:
+
+| Module | Used for |
+| --- | --- |
+| `math` | Square roots, rounding, constants |
+| `random` | Random choices and numbers |
+| `statistics` | Mean, median and similar |
+| `datetime` | Dates and times |
+| `pathlib` | Files and folders |
+| `json` | Reading and writing JSON data |
+| `csv` | Reading and writing CSV tables |
+| `collections` | Extra data structures, such as counters |
+| `os` and `sys` | The operating system and Python itself |
+
+Before you write something general, check whether it is already there. The library version has been tested by far more people.
+
+### math
+
+```python
+import math
+
+print(math.ceil(4.2))
+print(math.floor(4.9))
+print(math.factorial(5))
+```
+
+```text title="Output"
+5
+4
+120
+```
+
+`ceil()` rounds up and `floor()` rounds down.
+
+### random
+
+```python
+import random
+
+print(random.randint(1, 6))
+print(random.choice(["Red", "Green", "Blue"]))
+```
+
+```text title="Example output"
+4
+Blue
+```
+
+Your results will differ from run to run. Unlike `range()`, `randint(1, 6)` includes both ends.
+
+`random` is for games and simulations. For passwords and security codes, use the `secrets` module, because the output of `random` can be predicted.
+
+### datetime
+
+```python
+from datetime import date
+
+exam = date(2026, 12, 24)
+
+print(exam.year)
+print(exam.strftime("%A, %d %B %Y"))
+print((date(2027, 1, 1) - exam).days)
+```
+
+```text title="Output"
+2026
+Thursday, 24 December 2026
+8
+```
+
+`strftime()` turns a date into text. Each code stands for one part: `%A` is the weekday, `%d` the day, `%B` the month and `%Y` the year. Subtracting two dates gives the time between them. For the current date, use `date.today()`.
+
+### pathlib
+
+```python
+from pathlib import Path
+
+file = Path("data") / "students.txt"
+
+print(file.name)
+print(file.suffix)
+print(file.exists())
+```
+
+```text title="Output"
+students.txt
+.txt
+False
+```
+
+`/` joins the parts of a path in the right way for every operating system. The next chapter uses `Path` to read and write files.
+
+### json
+
+**JSON** is a text format for structured data. Web services, configuration files and model APIs all use it.
+
+```python
+import json
+
+student = {"name": "Rahul", "marks": [85, 91], "passed": True}
+
+text = json.dumps(student)
+print(text)
+
+data = json.loads(text)
+print(data["marks"][0])
+```
+
+```text title="Output"
+{"name": "Rahul", "marks": [85, 91], "passed": true}
+85
+```
+
+`dumps()` turns Python data into JSON text, and `loads()` turns it back. The "s" stands for "string". JSON looks like Python but is a separate format. For example, it writes `true` where Python writes `True`.
+
+### Finding out what a module contains
+
+`help(math.floor)` displays the documentation of a function, and `dir(math)` returns a list of all the names in a module. In VS Code, typing `math.` shows the same list. For explanations and examples, the [official documentation](https://docs.python.org/3/library/index.html) is the best place to look.
+
+## 6.9 Packages
+
+When a project has many modules, group the related ones in a folder. A folder of modules is a **package**:
+
+```text title="Project structure"
+my_project/
+├── main.py
+└── utilities/
+    ├── __init__.py
+    ├── calculator.py
+    └── formatter.py
+```
+
+```python title="utilities/calculator.py"
+def add(a, b):
+    return a + b
+```
+
+```python title="utilities/formatter.py"
+def shout(text):
+    return text.upper() + "!"
+```
+
+Leave `__init__.py` empty for now. Use a dot to go from the package to the module:
+
+```python title="main.py"
+from utilities import calculator
+from utilities.formatter import shout
+
+print(calculator.add(10, 20))
+print(shout("done"))
+```
+
+```bash
+python main.py
+```
+
+```text title="Output"
+30
+DONE!
+```
+
+The first import gives you a module, and the second gives you a function from inside a module.
+
+A package can contain further packages, called subpackages, with one more dot for each level: `from school.students.registration import register`. Do not start there. Many real projects need only one level.
+
+### What is \_\_init\_\_.py for?
+
+It marks the folder as a package, and Python runs it the first time the package is imported. Python can import a folder without one, but adding it avoids surprises, and some tools rely on it.
+
+It can also give the package a simpler front door. Put this in `__init__.py`:
+
+```python title="utilities/__init__.py"
+from .calculator import add
+from .formatter import shout
+```
+
+Now other files do not need to know which module each function lives in:
+
+```python title="main.py"
+from utilities import add, shout
+
+print(add(10, 20))
+print(shout("done"))
+```
+
+```bash
+python main.py
+```
+
+```text title="Output"
+30
+DONE!
+```
+
+Keep this file short. Everything in it runs whenever anyone imports any part of the package.
+
+## 6.10 Imports inside a package
+
+Modules in a package often need each other. There are two ways to write that. Suppose `utilities/report.py` needs `shout`:
+
+| Kind | Example | Meaning |
+| --- | --- | --- |
+| Absolute | `from utilities.formatter import shout` | The full path from the top |
+| Relative | `from .formatter import shout` | From this same package |
+
+One dot means "this package", and two dots mean "the package above it". Both forms work. Absolute imports are clearer when you read a file by itself. Relative imports keep working if the package is renamed. Choose one and use it throughout a project.
+
+### Running a module that is inside a package
+
+Relative imports cause a common surprise:
+
+```python title="utilities/formatter.py"
+def shout(text):
+    return text.upper() + "!"
+```
+
+```python title="utilities/report.py"
+from .formatter import shout
+
+print(shout("report ready"))
+```
+
+```bash
+python utilities/report.py
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "utilities/report.py", line 1, in <module>
+    from .formatter import shout
+ImportError: attempted relative import with no known parent package
+```
+
+When you run a file by its path, Python does not know that it belongs to a package, so the dot has nothing to refer to. Run it as a module instead, from the folder that contains the package, with dots and without `.py`:
+
+```bash
+python -m utilities.report
+```
+
+```text title="Output"
+REPORT READY!
+```
+
+### Running a whole package
+
+If a package contains a file named `__main__.py`, then `python -m` with the package name runs that file:
+
+```python title="utilities/__main__.py"
+from .formatter import shout
+
+print(shout("utilities is running"))
+```
+
+```bash
+python -m utilities
+```
+
+```text title="Output"
+UTILITIES IS RUNNING!
+```
+
+Many tools work like this, including the two you will use next: `python -m pip` and `python -m venv`.
+
+## 6.11 Third-party packages
+
+Code that is neither yours nor part of Python is called **third-party**. Most of it is published on the [Python Package Index](https://pypi.org/), or **PyPI**, which holds hundreds of thousands of projects, including PyTorch, pandas and FastAPI.
+
+`pip` is the tool that installs them. It comes with Python.
+
+<Callout type="warning" title="Create a virtual environment first">
+  Read section 6.12 before you install anything. It takes one extra command and avoids many problems later.
+</Callout>
+
+| Command | What it does |
+| --- | --- |
+| `python -m pip install requests` | Install the latest version |
+| `python -m pip install --upgrade requests` | Update it |
+| `python -m pip uninstall requests` | Remove it |
+| `python -m pip list` | Show everything installed |
+| `python -m pip show requests` | Show details of one package |
+
+Many instructions say `pip install requests`. That often works, but a computer can have several copies of Python, and `pip` may belong to a different one from `python`. With `python -m pip`, the package always goes to the Python you are using. On macOS and Linux, write `python3` if that is the command that works for you.
+
+The name you install is not always the name you import. For example, you install `scikit-learn` but write `import sklearn`. The package's documentation shows both.
+
+## 6.12 Virtual environments
+
+Imagine two projects on one computer. The first needs version 1 of a library, and the second needs version 2. Python can keep only one version of a package in the same place, so installing one breaks the other.
+
+A **virtual environment** solves this by giving each project its own folder of packages.
+
+<Diagram
+  code={`flowchart TD
+  P["Python on your computer"] --> A["Project A: .venv"]
+  P --> B["Project B: .venv"]
+  A --> A1["library, version 1"]
+  B --> B1["library, version 2"]`}
+  caption="Each project has its own packages, so they cannot conflict"
+  description="Python on your computer is the basis for two virtual environments. Project A has a .venv folder with version 1 of a library. Project B has its own .venv folder with version 2 of the same library."
+/>
+
+### Step 1: Create it
+
+In your project folder, run:
+
+```bash
+python -m venv .venv
+```
+
+This creates a folder named `.venv`.
+
+### Step 2: Activate it
+
+```bash title="Windows (PowerShell)"
+.venv\Scripts\Activate.ps1
+```
+
+```bash title="macOS and Linux"
+source .venv/bin/activate
+```
+
+Your prompt now starts with `(.venv)`. In this terminal, `python` means the Python of this project. Activate it again whenever you open a new terminal.
+
+<Callout title="If PowerShell says that running scripts is disabled">
+  Windows blocks scripts by default on some computers. Run `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser` once, then activate again. It allows scripts that you create yourself, for your user account only. On a computer that belongs to a school or company, ask first.
+</Callout>
+
+### Step 3: Install and check
+
+```bash
+python -m pip install requests
+python -c "import sys; print(sys.executable)"
+```
+
+The second command displays which Python is running. The path should contain `.venv`.
+
+Type `deactivate` when you want to leave the environment. In VS Code, use the command **Python: Select Interpreter** and choose the one in `.venv`, so that the editor uses the same packages.
+
+<KeyIdea>One project, one virtual environment.</KeyIdea>
+
+You can delete `.venv` at any time and create it again, so never put your own files in it. It separates packages, but it is not a security barrier: code inside it can still do anything that you can do on your computer.
+
+## 6.13 Recording what a project needs
+
+Packages that your project uses are its **dependencies**. Someone who gets your code needs the same ones, so list them in a file named `requirements.txt`:
+
+```text title="requirements.txt"
+requests>=2.32,<3
+```
+
+Anyone can then install everything with one command:
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+| Written as | Meaning |
+| --- | --- |
+| `requests==2.32.5` | Exactly this version |
+| `requests>=2.32` | This version or newer |
+| `requests>=2.32,<3` | At least 2.32, but not 3 |
+| `requests~=2.32.0` | Any 2.32 version |
+
+Without a version, pip installs the newest one, and a future release might not work with your code. A range such as `>=2.32,<3` accepts fixes and avoids large changes.
+
+Most packages have dependencies of their own, which pip installs too. `python -m pip freeze` lists everything in the environment with exact versions. Saving that list makes it much more likely that another computer gets the same setup:
+
+```bash
+python -m pip freeze > requirements.txt
+```
+
+Share `requirements.txt`, not `.venv`. The folder is large and does not work when copied to another computer.
+
+### pyproject.toml
+
+You will see a second file in many projects. `pyproject.toml` describes a whole project: its name, version, dependencies and tool settings.
+
+```toml title="pyproject.toml"
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "student-manager"
+version = "0.1.0"
+description = "Keep records of students and their marks"
+requires-python = ">=3.10"
+dependencies = ["requests>=2.32,<3"]
+```
+
+You need it when your project should be installable like any other package. `python -m pip install -e .` then installs the project from the current folder, and your later changes take effect without installing again. For a program that you only run yourself, `requirements.txt` is enough.
+
+## 6.14 Using a third-party package
+
+`requests` fetches data over the internet. This program asks a free practice service for a user record. Activate your virtual environment, install `requests`, and run it:
+
+```python title="user.py"
+import requests
+
+url = "https://jsonplaceholder.typicode.com/users/1"
+
+response = requests.get(url, timeout=10)
+response.raise_for_status()
+
+user = response.json()
+print(user["name"])
+print(user["address"]["city"])
+```
+
+```text title="Example output"
+Leanne Graham
+Gwenborough
+```
+
+- `timeout=10` gives up if the server sends nothing for 10 seconds. Without it, the program could wait forever.
+- `raise_for_status()` stops with an error if the server reports a problem, such as "404 Not Found".
+- `json()` turns the reply into Python data. Here it is a dictionary that contains another one.
+
+This is the pattern behind most web services. Calling a language model in Phase 05 will look much the same: send a request, check for errors, read the reply.
+
+## 6.15 Choosing packages safely
+
+Installing a package runs other people's code on your computer. Anyone can publish on PyPI, and nobody checks every upload. Attackers use names that look like popular packages and wait for typing mistakes, which is called **typosquatting**.
+
+Before you install something new:
+
+1. **Do you need it?** The standard library or ten lines of your own may be enough.
+2. **Is the name exactly right?** Copy it from the project's official documentation.
+3. **Is it maintained?** Look at the date of the last release and at the project's source code.
+4. **May you use it?** Check the license, especially at work.
+
+The tool `pip-audit` compares your installed packages with a list of known security problems:
+
+```bash
+python -m pip install pip-audit
+python -m pip_audit
+```
+
+A clean result means that no known problem was found, not that the packages are safe.
+
+AI assistants sometimes suggest packages that do not exist, and attackers have an interest in registering such names. Check a suggested name before you install it.
+
+## 6.16 Circular imports
+
+A **circular import** happens when two modules import each other:
+
+```python title="students.py"
+from results import get_grade
+
+
+def get_name():
+    return "Rahul"
+```
+
+```python title="results.py"
+from students import get_name
+
+
+def get_grade():
+    return "A"
+```
+
+```python title="main.py"
+import students
+```
+
+```bash
+python main.py
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "main.py", line 1, in <module>
+    import students
+  File "students.py", line 1, in <module>
+    from results import get_grade
+  File "results.py", line 1, in <module>
+    from students import get_name
+ImportError: cannot import name 'get_name' from 'students' (consider renaming 'students.py' if it has the same name as a library you intended to import)
+```
+
+Follow the steps: `students` starts to load and asks for `results`. `results` starts to load and asks `students` for `get_name`. But `students` is still on its first line, so `get_name` does not exist yet.
+
+The suggestion to rename the file does not help here. The real clue is that the same file appears at the start and at the end of the chain. In other cases, and in other versions of Python, the message says it directly: "partially initialized module" and "most likely due to a circular import".
+
+The usual fix is to move what both modules need into a third one that imports neither of them. If that seems hard, the two modules may really be one, and joining them is also a good answer.
+
+## 6.17 Organizing a project
+
+A small project can look like this:
+
+```text title="Project structure"
+student-manager/
+├── .venv/
+├── .gitignore
+├── README.md
+├── requirements.txt
+├── main.py
+├── student_manager/
+│   ├── __init__.py
+│   ├── records.py
+│   └── results.py
+└── tests/
+    └── test_results.py
+```
+
+- `student_manager/` is the package with the real work.
+- `main.py` is short and starts the program.
+- `tests/` checks the package automatically. A later chapter covers testing.
+- `README.md` explains what the project is and how to run it.
+- `.gitignore` lists files that Git, a tool for tracking versions of your code, should leave out:
+
+```text title=".gitignore"
+.venv/
+__pycache__/
+.env
+```
+
+Larger projects often put the package inside a folder named `src`. You will meet that layout, but you do not need it yet.
+
+### Order your imports
+
+Write imports at the top of the file in three groups, with a blank line between them:
+
+```python title="Import order"
+# 1. Standard library
+import json
+from pathlib import Path
+
+# 2. Third-party packages
+import requests
+
+# 3. Your own modules
+from student_manager import records
+```
+
+Do not split too early. One file of 200 clear lines is easier to work with than ten files of 20. Create a module when you can say in a few words what belongs in it.
+
+## 6.18 Project: student manager package
+
+This project turns the student manager from Chapter 5 into a package. Create these files:
+
+```text title="Project structure"
+student-manager/
+├── main.py
+└── student_manager/
+    ├── __init__.py
+    ├── records.py
+    ├── results.py
+    └── validation.py
+```
+
+`validation.py` decides what counts as correct input:
+
+```python title="student_manager/validation.py"
+def is_valid_name(name):
+    return name.strip() != ""
+
+
+def is_valid_marks(text):
+    """Return True if text is a whole number from 0 to 100."""
+    return text.isdigit() and int(text) <= 100
+```
+
+`strip()` removes spaces from both ends of a string, and `isdigit()` is true when a string contains only digits. This check comes before `int()`, so that `int()` never receives text it cannot convert.
+
+`records.py` adds and finds students:
+
+```python title="student_manager/records.py"
+def add_student(students, name, marks):
+    """Add a student to the list and return the new record."""
+    student = {"id": len(students) + 1, "name": name.strip(), "marks": marks}
+    students.append(student)
+    return student
+
+
+def find_student(students, name):
+    """Return the first student with this name, or None."""
+    for student in students:
+        if student["name"].lower() == name.strip().lower():
+            return student
+    return None
+```
+
+`results.py` works with marks:
+
+```python title="student_manager/results.py"
+import statistics
+
+
+def average_marks(students):
+    """Return the average mark, or None if there are no students."""
+    if not students:
+        return None
+    return statistics.mean(student["marks"] for student in students)
+
+
+def get_grade(marks):
+    if marks >= 90:
+        return "A+"
+    if marks >= 80:
+        return "A"
+    if marks >= 70:
+        return "B"
+    if marks >= 60:
+        return "C"
+    if marks >= 40:
+        return "D"
+    return "F"
+```
+
+`__init__.py` offers the functions that other files should use:
+
+```python title="student_manager/__init__.py"
+from .records import add_student, find_student
+from .results import average_marks, get_grade
+from .validation import is_valid_marks, is_valid_name
+```
+
+`main.py` talks to the user and leaves the work to the package:
+
+```python title="main.py"
+import student_manager as sm
+
+
+def read_student(students):
+    name = input("Name: ")
+    marks = input("Marks: ")
+
+    if not sm.is_valid_name(name):
+        print("The name cannot be empty.")
+    elif not sm.is_valid_marks(marks):
+        print("Marks must be a whole number from 0 to 100.")
+    else:
+        student = sm.add_student(students, name, int(marks))
+        print("Added with ID", student["id"])
+
+
+def show_student(student):
+    if student is None:
+        print("Student not found.")
+    else:
+        grade = sm.get_grade(student["marks"])
+        print(f"{student['id']}. {student['name']}: {student['marks']} ({grade})")
+
+
+def main():
+    students = []
+
+    while True:
+        print("1. Add  2. Show all  3. Search  4. Average  5. Exit")
+        choice = input("Choose: ")
+
+        if choice == "1":
+            read_student(students)
+        elif choice == "2":
+            for student in students:
+                show_student(student)
+        elif choice == "3":
+            show_student(sm.find_student(students, input("Name: ")))
+        elif choice == "4":
+            print("Average:", sm.average_marks(students))
+        elif choice == "5":
+            break
+        else:
+            print("Please choose a number from 1 to 5.")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+Run it from the `student-manager` folder:
+
+```bash
+python main.py
+```
+
+```text title="Output"
+1. Add  2. Show all  3. Search  4. Average  5. Exit
+Choose: 1
+Name: Rahul
+Marks: 85
+Added with ID 1
+1. Add  2. Show all  3. Search  4. Average  5. Exit
+Choose: 1
+Name: Priya
+Marks: ninety
+Marks must be a whole number from 0 to 100.
+1. Add  2. Show all  3. Search  4. Average  5. Exit
+Choose: 1
+Name: Priya
+Marks: 92
+Added with ID 2
+1. Add  2. Show all  3. Search  4. Average  5. Exit
+Choose: 2
+1. Rahul: 85 (A)
+2. Priya: 92 (A+)
+1. Add  2. Show all  3. Search  4. Average  5. Exit
+Choose: 4
+Average: 88.5
+1. Add  2. Show all  3. Search  4. Average  5. Exit
+Choose: 5
+```
+
+Only `main.py` uses `input()` and `print()`. If you later build a website for the same records, the package can stay as it is.
+
+The students disappear when the program ends. The next chapter fixes that by saving them to a file.
+
+## 6.19 Common errors and debugging
+
+| Message | Likely cause |
+| --- | --- |
+| `ModuleNotFoundError` | Wrong spelling, wrong folder, or a package that is not installed in this environment |
+| `ImportError: cannot import name ...` | The module exists, but that name is not in it, or there is a circular import |
+| `ImportError: attempted relative import ...` | A file inside a package was run by its path. Use `python -m`. |
+| `AttributeError: module ... has no attribute ...` | A misspelled name, or your own file is hiding a library module |
+
+### "I installed it, but Python cannot find it"
+
+This nearly always means that the package went to a different Python from the one running your program. Compare the two:
+
+```bash
+python -c "import sys; print(sys.executable)"
+python -m pip --version
+```
+
+Both should show the same `.venv` folder. If they do not, activate the environment and install the package again. In VS Code, also check which interpreter is selected.
+
+### Forgetting the name of the module
+
+```python
+import math
+
+print(sqrt(25))
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 3, in <module>
+    print(sqrt(25))
+NameError: name 'sqrt' is not defined
+```
+
+Write `math.sqrt(25)`, or import the function with `from math import sqrt`.
+
+<Callout type="tip" title="Ask the module where it came from">
+  When an import behaves strangely, print the module itself: `print(random)`. The output includes the path of the file that Python loaded. If that is your own file, you have found the problem.
+</Callout>
+
+## 6.20 Practical exercises
+
+Write your own version of each program before you open the solution. Yours can look different and still be correct.
+
+### Modules
+
+**Exercise 1.** Create `temperature.py` with functions that convert Celsius to Fahrenheit and back. Use them from `main.py`. When `temperature.py` is run directly, it should display one example conversion.
+
+<Question ask="Solution for exercise 1">
+
+```python title="temperature.py"
+def celsius_to_fahrenheit(celsius):
+    return celsius * 9 / 5 + 32
+
+
+def fahrenheit_to_celsius(fahrenheit):
+    return (fahrenheit - 32) * 5 / 9
+
+
+if __name__ == "__main__":
+    print("100 C is", celsius_to_fahrenheit(100), "F")
+```
+
+```python title="main.py"
+from temperature import fahrenheit_to_celsius
+
+print(fahrenheit_to_celsius(212))
+```
+
+```bash
+python main.py
+```
+
+```text title="Output"
+100.0
+```
+
+</Question>
+
+**Exercise 2.** Add a module named `config.py` that holds the passing mark, and use it in two other modules. Change the mark in one place and check that both follow.
+
+### The standard library
+
+**Exercise 3.** Use `math` to display the square root of 625, the factorial of 6, 7.3 rounded up, and the area of a circle with radius 10, rounded to two decimal places.
+
+<Question ask="Solution for exercise 3">
+
+```python
+import math
+
+print(math.sqrt(625))
+print(math.factorial(6))
+print(math.ceil(7.3))
+print(round(math.pi * 10 ** 2, 2))
+```
+
+```text title="Output"
+25.0
+720
+8
+314.16
+```
+
+</Question>
+
+**Exercise 4.** Improve the guessing game from Chapter 3 so that the secret number is random.
+
+**Exercise 5.** Write `days_until(target)`, which returns the number of days from today to a date.
+
+<Question ask="Solution for exercise 5">
+
+```python title="days.py"
+from datetime import date
+
+
+def days_until(target):
+    return (target - date.today()).days
+
+
+print(days_until(date.today()))
+print(days_until(date(2100, 1, 1)) > 0)
+```
+
+```bash
+python days.py
+```
+
+```text title="Output"
+0
+True
+```
+
+The result is negative for a date in the past.
+
+</Question>
+
+**Exercise 6.** Store three students as a list of dictionaries. Convert the list to JSON text, convert it back, and check that the result equals the original.
+
+<Question ask="Solution for exercise 6">
+
+```python
+import json
+
+students = [
+    {"name": "Rahul", "marks": 85},
+    {"name": "Priya", "marks": 92},
+    {"name": "Amit", "marks": 78},
+]
+
+text = json.dumps(students, indent=2)
+restored = json.loads(text)
+
+print(restored == students)
+print(restored is students)
+```
+
+```text title="Output"
+True
+False
+```
+
+The values are equal, but the list is a new one. `indent=2` spreads the text over several lines, which is easier to read.
+
+</Question>
+
+### Packages and environments
+
+**Exercise 7.** Create a package named `utilities` with the modules `strings.py` and `numbers.py`, each with two functions. Offer all four through `__init__.py`, and add a `__main__.py` so that `python -m utilities` displays an example of each.
+
+**Exercise 8.** Create a virtual environment, install `requests`, and save the result of `pip freeze`. Delete the `.venv` folder, create it again from the file, and check that the program from section 6.14 still works.
+
+**Exercise 9.** Recreate the circular import from section 6.16, read the error, and fix it by moving code into a third module.
+
+## 6.21 Challenge: inventory package
+
+Build a program for a small shop as a package named `inventory`. It should:
+
+1. Add a product with a name, a price and a quantity.
+2. Increase or decrease the quantity, but never below zero.
+3. Search for a product by part of its name.
+4. Display the total value of everything in stock.
+
+Decide which modules you need before you write any code, and describe the job of each in one sentence. Only one file should use `input()` and `print()`.
+
+<Question ask="Hint: how could I divide it?">
+  One way is `stock.py` for adding products and changing quantities, `search.py` for finding them, `reports.py` for totals, and `main.py` outside the package for the menu. If `search.py` has only one short function, putting it in `stock.py` is just as good.
+</Question>
+
+## 6.22 Further reading
+
+- [Modules](https://docs.python.org/3/tutorial/modules.html), the official tutorial on modules and packages.
+- [The Python standard library](https://docs.python.org/3/library/index.html), the full list. Reading the table of contents once is worthwhile.
+- [Installing packages using pip and virtual environments](https://packaging.python.org/en/latest/guides/installing-using-pip-and-virtual-environments/), from the Python Packaging User Guide.
+- [Writing your pyproject.toml](https://packaging.python.org/en/latest/guides/writing-pyproject-toml/), for when you want to make a project installable.
+- [The import system](https://docs.python.org/3/reference/import.html), the precise rules. It is advanced, so treat it as a reference.
+
+## 6.23 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="What is the difference between a module and a package?">
+  A module is a Python file that other code can import. A package is a folder that groups related modules.
+</Question>
+<Question ask="What is the difference between import math and from math import sqrt?">
+  The first gives you the module, so you write `math.sqrt()`. The second gives you only that function, so you write `sqrt()`.
+</Question>
+<Question ask="What does Python do the first time a program imports a module?">
+  It finds the file, runs it from top to bottom, and remembers the result. Later imports in the same program reuse it.
+</Question>
+<Question ask="What is the purpose of the check that __name__ equals '__main__'?">
+  The code below it runs only when the file is run directly, not when another file imports it.
+</Question>
+<Question ask="Why should you not name a file random.py?">
+  Python would find your file before the library module with that name, so `import random` would give you the wrong one.
+</Question>
+<Question ask="What does __init__.py do?">
+  It marks a folder as a package and runs when the package is first imported. It can also offer selected functions directly from the package.
+</Question>
+<Question ask="Why does each project need its own virtual environment?">
+  So that its packages and their versions cannot conflict with those of other projects.
+</Question>
+<Question ask="Why write python -m pip instead of pip?">
+  It guarantees that packages are installed for the same Python that runs your program.
+</Question>
+<Question ask="What should you share with your project: .venv or requirements.txt?">
+  `requirements.txt`. Anyone can recreate the environment from it, while the folder is large and tied to your computer.
+</Question>
+<Question ask="How do you fix a circular import?">
+  Move the code that both modules need into a third module, or join the two if they really belong together.
+</Question>
+<Question ask="What should you check before you install an unfamiliar package?">
+  Whether you need it, that the name is exactly right, that it is maintained, and that its license allows your use.
+</Question>
+
+The next chapter covers files: how to read and write them, so that your programs can remember things after they end.

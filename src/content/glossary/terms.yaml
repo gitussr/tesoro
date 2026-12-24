@@ -44,6 +44,12 @@ data-type:
   learn: phase-01/introduction-to-programming/variables-data-types-and-operators#24-what-are-data-types
   related: [string, boolean, variable]
 
+dependency:
+  term: Dependency
+  definition: A package that your project needs in order to run. Most packages have dependencies of their own.
+  learn: phase-01/intermediate-python/modules-and-packages#613-recording-what-a-project-needs
+  related: [package, virtual-environment]
+
 dictionary:
   term: Dictionary
   aka: dict
@@ -75,6 +81,13 @@ iterable:
   learn: phase-01/introduction-to-programming/conditions-and-loops#312-the-for-loop
   related: [loop]
 
+json:
+  term: JSON
+  aka: JavaScript Object Notation
+  definition: A text format for structured data, used by web services, configuration files and model APIs. It looks similar to Python dictionaries and lists.
+  learn: phase-01/intermediate-python/modules-and-packages#68-the-standard-library
+  related: [dictionary, structured-output]
+
 list:
   term: List
   definition: An ordered collection of values that can be changed after it is created. Items are read by their index.
@@ -93,11 +106,29 @@ loop:
   learn: phase-01/introduction-to-programming/conditions-and-loops#311-what-is-a-loop
   related: [condition, iterable]
 
+module:
+  term: Module
+  definition: A Python file whose functions and values other files can import.
+  learn: phase-01/intermediate-python/modules-and-packages#62-creating-a-module
+  related: [package, function]
+
 mutable:
   term: Mutable
   definition: Able to be changed after it is created, as lists, sets and dictionaries are. The opposite is immutable, as strings, numbers and tuples are.
   learn: phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#41-what-is-a-data-structure
   related: [list, tuple]
+
+package:
+  term: Package
+  definition: A folder of related Python modules. The word is also used for software that you install with pip.
+  learn: phase-01/intermediate-python/modules-and-packages#69-packages
+  related: [module, pip, dependency]
+
+pip:
+  term: pip
+  definition: The tool that installs Python packages, by default from the Python Package Index (PyPI).
+  learn: phase-01/intermediate-python/modules-and-packages#611-third-party-packages
+  related: [package, virtual-environment]
 
 recursion:
   term: Recursion
@@ -158,6 +189,12 @@ variable:
   definition: A name that refers to a value. Assigning the name again makes it refer to a different value.
   learn: phase-01/introduction-to-programming/variables-data-types-and-operators#21-what-is-a-variable
   related: [data-type]
+
+virtual-environment:
+  term: Virtual environment
+  definition: A folder that holds the packages of one project, so that they cannot conflict with those of another project.
+  learn: phase-01/intermediate-python/modules-and-packages#612-virtual-environments
+  related: [pip, dependency]
 
 # ---------- Mathematics, data and machine learning ----------
 
