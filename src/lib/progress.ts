@@ -4,6 +4,7 @@
  * Markup contract:
  * - [data-chapter-id] containing [data-done-mark]: the mark shows when that chapter is complete.
  * - [data-progress-for="id id"]: its text becomes "n of m chapters complete" once n > 0.
+ * - An optional [data-progress-fill] under the same parent gets the completed percentage as its width.
  */
 const KEY = 'tesoro-progress';
 
@@ -41,6 +42,8 @@ export function paintProgress(): void {
   document.querySelectorAll<HTMLElement>('[data-progress-for]').forEach((element) => {
     const ids = element.dataset.progressFor!.split(' ');
     const done = ids.filter((id) => completed.has(id)).length;
+    const fill = element.parentElement?.querySelector<HTMLElement>('[data-progress-fill]');
+    if (fill) fill.style.width = `${(done / ids.length) * 100}%`;
     element.dataset.initial ??= element.textContent!.trim();
     element.textContent =
       done > 0
