@@ -1,0 +1,1181 @@
+---
+title: Asynchronous Python
+description: How to ask for several replies at once, limit how many calls run together and report the result for each student even when one request fails.
+chapter: 13
+difficulty: intermediate
+studyTime: 6–8 hours
+prerequisites: [Chapter 12]
+tags: [python, asyncio, coroutines, tasks, concurrency]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Find the part of a program that spends most of its time waiting.
+- Predict when the body of a coroutine function starts to run.
+- Ask for several replies together and keep the answers in order.
+- Follow two tasks as they take turns.
+- Decide whether the other requests should continue when one fails.
+- Put a time limit on a call and leave time to clean up.
+- Limit how many requests can be in progress at once.
+- Find out how two additions can give you a total of one.
+- Display the first part of a reply while you wait for the rest.
+- Try again after a temporary failure and report a result for each student.
+
+You should already be able to write a decorator that tries a call again after an exception. If not, start with [Chapter 12](/docs/phase-01/advanced-python/decorators).
+
+## 13.1 Why does the third request have to wait?
+
+A teacher needs three marks. You ask for Rahul's mark and wait for a reply. Then you ask for Priya's and wait again. Only when you have both marks do you ask for Amit's.
+
+Here is a service you can try without a connection to the internet. The marks are already in a dictionary. Use `time.sleep` to stand for the time each reply takes to reach you.
+
+```python
+import time
+
+marks = {"Rahul": 38, "Priya": 85, "Amit": 40}
+
+
+def lookup(name, delay):
+    print("Asking for", name)
+    time.sleep(delay)
+    print("Received", name)
+    return marks[name]
+
+
+first = lookup("Rahul", 0.18)
+second = lookup("Priya", 0.03)
+third = lookup("Amit", 0.10)
+print("Total:", first + second + third)
+```
+
+```text title="Output"
+Asking for Rahul
+Received Rahul
+Asking for Priya
+Received Priya
+Asking for Amit
+Received Amit
+Total: 163
+```
+
+Add up the waits. You have asked Python to wait for 0.31 seconds. Of that time, 0.21 seconds have already gone by when you ask for Amit's mark.
+
+Which lines need Rahul's mark? The addition does. The request for Priya's mark needs just her name and the delay. If the service accepts all three requests together, the two shorter waits could fit inside Rahul's 0.18 seconds.
+
+There is a difference between waiting for three numbers and adding them. While the service looks up a number, your program can get on with something else. While Python adds the numbers, it has work to do here on your computer.
+
+## 13.2 When does a request start?
+
+Try just one request. You want a way to pause while you wait and let Python run other code. This is the idea behind **asynchronous programming**.
+
+Use the standard library module `asyncio`. Write `async def` in place of `def` and put `await` before `asyncio.sleep`.
+
+Which message do you expect first?
+
+```python
+import asyncio
+
+
+async def lookup():
+    print("Asking for Rahul")
+    await asyncio.sleep(0.18)
+    return 38
+
+
+request = lookup()
+print("Ready")
+print(asyncio.run(request))
+```
+
+```text title="Output"
+Ready
+Asking for Rahul
+38
+```
+
+The first word is `Ready`. Where else have you seen a call that leaves even the first line of the body for later? Think of the [generator function in section 11.5](/docs/phase-01/advanced-python/iterators-and-generators#115-a-function-that-pauses).
+
+1. Here `lookup` is a **coroutine function**. Calling it gives you a **coroutine**. You keep it in `request`. Nobody has asked for Rahul's mark yet.
+2. `asyncio.run(request)` starts the coroutine. Now you see `Asking for Rahul`.
+3. At `await asyncio.sleep(0.18)` the coroutine pauses. Python can run other work during the wait. So far you have given it none.
+4. After the wait, `lookup` returns 38. The call to `asyncio.run` gives that number to `print`.
+
+A generator can supply several items. Here you want one answer when the work finishes.
+
+### A request that never went out
+
+Suppose you move the call into a second coroutine function. Run this version as `error.py`.
+
+```python
+import asyncio
+
+
+async def lookup():
+    print("Asking for Rahul")
+    await asyncio.sleep(0.18)
+    return 38
+
+
+async def main():
+    lookup()
+
+
+asyncio.run(main())
+```
+
+```text title="Error"
+error.py:11: RuntimeWarning: coroutine 'lookup' was never awaited
+  lookup()
+RuntimeWarning: Enable tracemalloc to get the object allocation traceback
+```
+
+This is a warning. The program reached the end. You lost the coroutine as soon as you made it. The missing line of output matters as much as the warning. You never saw `Asking for Rahul`.
+
+Replace `lookup()` inside `main` with `print(await lookup())`. The `await` runs the coroutine as part of `main` and gives you its result. You should see the request and then 38.
+
+In a script, write `await` inside a function defined with `async def`. An object you can use after `await` is called an **awaitable**. A coroutine is one example. The integer 38 is already an answer. You cannot await it.
+
+<KeyIdea>Calling a coroutine function gives you work to do. To get the answer inside another coroutine function, put `await` before the call.</KeyIdea>
+
+## 13.3 Two waits in a row
+
+Now ask for two marks. Put a message on each side of the wait. Will you see both requests before you see the first reply?
+
+Save this program as `marks.py`.
+
+```python title="marks.py"
+import asyncio
+
+
+async def lookup(name: str, delay: float) -> str:
+    marks = {"Rahul": 38, "Priya": 85}
+    print("Asking for", name)
+    await asyncio.sleep(delay)
+    print("Received", name)
+    return f"{name}: {marks[name]}"
+
+
+async def main() -> None:
+    first = await lookup("Rahul", 0.18)
+    second = await lookup("Priya", 0.03)
+    print(first)
+    print(second)
+
+
+asyncio.run(main())
+```
+
+```bash
+python marks.py
+```
+
+```text title="Output"
+Asking for Rahul
+Received Rahul
+Asking for Priya
+Received Priya
+Rahul: 38
+Priya: 85
+```
+
+The first `await` lets other work run during Rahul's wait. But where is the call for Priya? It is on the next line of the same function. Python cannot get to that line until it has a value for `first`. You still have two waits adding up to 0.21 seconds.
+
+### Which type goes after the arrow?
+
+Look at `-> str` on `lookup`. That is the type of the answer you get from `await lookup(...)`. The call `lookup(...)` on its own still gives you a coroutine. The function `main` prints the two strings and returns `None`.
+
+Check the file in the [environment from Chapter 10](/docs/phase-01/advanced-python/type-hints#101-what-is-the-total).
+
+```bash
+python -m mypy --strict marks.py
+```
+
+```text title="mypy"
+Success: no issues found in 1 source file
+```
+
+Use `asyncio.run(main())` once at the end of a script. Inside `main` you can use `await` as often as you need.
+
+## 13.4 Asking for all three marks together
+
+How can you give Python all three requests before you wait for any of the answers? Pass the three coroutines to `asyncio.gather`. Put one `await` before the whole call.
+
+```python
+import asyncio
+
+
+async def lookup(name, delay):
+    marks = {"Rahul": 38, "Priya": 85, "Amit": 40}
+    print("Asking for", name)
+    await asyncio.sleep(delay)
+    print("Received", name)
+    return marks[name]
+
+
+async def main():
+    scores = await asyncio.gather(
+        lookup("Rahul", 0.18),
+        lookup("Priya", 0.03),
+        lookup("Amit", 0.10),
+    )
+    print(scores)
+    print("Total:", sum(scores))
+
+
+asyncio.run(main())
+```
+
+```text title="Output"
+Asking for Rahul
+Asking for Priya
+Asking for Amit
+Received Priya
+Received Amit
+Received Rahul
+[38, 85, 40]
+Total: 163
+```
+
+Priya's mark came back first. Why is 85 second in the list? `gather` keeps a place for each answer in the order you gave it the arguments. That lets you match the marks to the names even if the order of the replies changes.
+
+### Who picks the next request?
+
+The call to `asyncio.run` sets up an **event loop**. This is the part of `asyncio` that picks which ready piece of work to run next. A **task** keeps track of a coroutine as it runs, pauses and continues. Here `gather` makes a task for each of the three coroutines.
+
+Follow the messages from this run.
+
+1. `main` waits for the list. The task for Rahul prints its message and pauses at `asyncio.sleep`.
+2. The loop can now run the task for Priya. When that task pauses, Amit's can start.
+3. All three tasks are waiting. The loop can wait until there is something to do.
+4. Priya's wait ends first. Her task prints a message and returns 85. After the other two tasks finish, `main` gets the list.
+
+<Diagram
+  code={`flowchart TD
+  A["Ask for Rahul and pause"] --> B["Ask for Priya and pause"]
+  B --> C["Ask for Amit and pause"]
+  C --> D["Receive 85 for Priya"]
+  D --> E["Receive 40 for Amit"]
+  E --> F["Receive 38 for Rahul"]
+  F --> G["Give main 38, 85, 40"]`}
+  caption="The first reply goes in the second place"
+  description="All three requests start before any reply arrives. Priya, Amit and Rahul finish in that order. The list starts with Rahul's mark because his request came first."
+/>
+
+The loop runs one task at a time. Having several requests in progress together is called **concurrency**. With these waits you can expect a total time near 0.18 seconds plus the time to run the code. The request for Rahul's mark still takes just as long.
+
+<Callout type="note" title="Running the examples in a notebook">
+  In a Jupyter notebook with an event loop already running, use `await main()` directly in a cell in place of `asyncio.run(main())`.
+</Callout>
+
+## 13.5 Starting a request before you need the answer
+
+Suppose you want to ask for a mark, prepare a heading and then use the mark. Where can you keep the request while you work on the heading?
+
+Use `asyncio.create_task` inside `main` to give the loop a coroutine to run. Keep the task it gives you. Try to place `Asking for Priya` among the other messages.
+
+```python
+import asyncio
+
+
+async def lookup():
+    print("Asking for Priya")
+    await asyncio.sleep(0.10)
+    return 85
+
+
+async def heading():
+    print("Getting the heading")
+    return "Test results"
+
+
+async def main():
+    score = asyncio.create_task(lookup())
+    title = await heading()
+    print("Heading ready")
+    await asyncio.sleep(0)
+    print(title)
+    print("Priya:", await score)
+
+
+asyncio.run(main())
+```
+
+```text title="Output"
+Getting the heading
+Heading ready
+Asking for Priya
+Test results
+Priya: 85
+```
+
+With the usual settings in Python 3.13, `create_task` puts the work on the loop's list of things to run. The current task keeps going. Even `await heading()` gives the other task no turn. Look inside `heading`. It can return the string straight away.
+
+The call `await asyncio.sleep(0)` pauses the current task without asking for a delay. Now `lookup` gets a turn. When `lookup` pauses, `main` can print the title. At `await score` it waits for the answer to the request it already made.
+
+Try removing the line with `sleep(0)`. Now you see `Test results` before `Asking for Priya`.
+
+<KeyIdea>An `await` is a place where a task can pause. If the answer is ready, the task can carry straight on.</KeyIdea>
+
+Keep a [reference](/docs/phase-01/intermediate-python/classes-and-objects#95-two-names-for-one-student) such as `score` until the task finishes. The loop's own record of tasks uses weak references. Python can remove a task if only weak references to it remain. A task is also an awaitable. Awaiting it gives you a chance to handle an exception from it.
+
+## 13.6 Why did the other task have to wait?
+
+In Chapter 12 you used `time.sleep` between attempts. What happens if you use it in a coroutine function? Look for the first moment when the heading can appear.
+
+```python
+import asyncio
+import time
+
+
+def read_mark():
+    time.sleep(0.10)
+    return 85
+
+
+async def report():
+    print("Asking for Priya")
+    mark = read_mark()
+    print("Received", mark)
+
+
+async def heading():
+    print("Test results")
+
+
+async def main():
+    await asyncio.gather(report(), heading())
+
+
+asyncio.run(main())
+```
+
+```text title="Output"
+Asking for Priya
+Received 85
+Test results
+```
+
+The call to `time.sleep` **blocks** the event loop. Python cannot get back to the loop to start `heading` until `report` finishes. A long calculation in `read_mark` would hold up the heading too. Writing `async def` above `report` changes neither call.
+
+For a delay of your own, use `await asyncio.sleep(0.10)`. What if `read_mark` comes from a library and you cannot change it?
+
+### Giving the loop a chance to continue
+
+Use `asyncio.to_thread` to run the blocking function in a separate thread, where it can wait while the loop continues.
+
+```python
+import asyncio
+import time
+
+
+def read_mark():
+    time.sleep(0.10)
+    return 85
+
+
+async def report():
+    print("Asking for Priya")
+    mark = await asyncio.to_thread(read_mark)
+    print("Received", mark)
+
+
+async def heading():
+    print("Test results")
+
+
+async def main():
+    await asyncio.gather(report(), heading())
+
+
+asyncio.run(main())
+```
+
+```text title="Output"
+Asking for Priya
+Test results
+Received 85
+```
+
+Pass the function itself. With `asyncio.to_thread(read_mark())`, Python would have to finish `read_mark()` on the loop just to get the argument. It would then try to call 85.
+
+### When would you leave the program alone?
+
+For a short script that makes one request and has nothing else to do, keep the ordinary call. Asynchronous code does not make a single request faster. It also costs time and memory to create tasks and keep track of them.
+
+If most of the time goes into a calculation in ordinary Python, do not expect `to_thread` to speed it up. For large independent calculations, separate processes can let you use more than one processor core.
+
+## 13.7 What if one mark is missing?
+
+A teacher can still use Priya's mark even if there is no mark for Amit. Will the first error stop both requests?
+
+Keep Priya's task so that you can ask it for an answer after you handle the error.
+
+```python
+import asyncio
+
+
+async def lookup(name):
+    if name == "Amit":
+        raise ValueError("No mark for Amit.")
+    await asyncio.sleep(0.10)
+    return 85
+
+
+async def main():
+    priya = asyncio.create_task(lookup("Priya"))
+    try:
+        await asyncio.gather(priya, lookup("Amit"))
+    except ValueError as error:
+        print(error)
+    print("Priya:", await priya)
+
+
+asyncio.run(main())
+```
+
+```text title="Output"
+No mark for Amit.
+Priya: 85
+```
+
+By default, `gather` passes the first exception back to the caller straight away. It leaves the other requests running. Here `main` stays around to get Priya's mark. If `main` ends instead, `asyncio.run` asks unfinished tasks to stop as it closes the loop.
+
+### Keeping a place for the error
+
+Suppose there are thirty names. You want one loop to print either a mark or a reason for the missing mark beside each name.
+
+```python
+import asyncio
+
+
+async def lookup(name):
+    if name == "Amit":
+        raise ValueError("No mark yet.")
+    await asyncio.sleep(0.10)
+    return 85
+
+
+async def main():
+    names = ["Amit", "Priya"]
+    requests = [lookup(name) for name in names]
+    results = await asyncio.gather(*requests, return_exceptions=True)
+    for name, result in zip(names, results):
+        if isinstance(result, int):
+            print(name, "scored", result)
+        else:
+            print(f"{name}: {result}")
+
+
+asyncio.run(main())
+```
+
+```text title="Output"
+Amit: No mark yet.
+Priya scored 85
+```
+
+The [star](/docs/phase-01/introduction-to-programming/functions#57-accepting-any-number-of-arguments) gives `gather` the two coroutines as separate arguments. With `return_exceptions=True` you wait for both. The first place in the list holds a `ValueError` object. The second holds 85.
+
+Why check for an integer before using a mark? An exception now takes up a place in the list too. Even a `NameError` from a spelling mistake could end up in the report. In the project you will handle just the failures you expect.
+
+## 13.8 When do you want the other request to stop?
+
+Suppose you need both marks to decide who won a prize. If one mark is missing, you cannot use the other one on its own.
+
+Use `asyncio.TaskGroup`, added in Python 3.11. Give the group both requests. The group is an asynchronous [context manager](/docs/phase-01/advanced-python/decorators#1213-a-message-at-the-end-of-a-block). You write `async with` when entering or leaving a block can involve a wait. Here the wait is on the way out.
+
+```python
+import asyncio
+
+
+async def priya():
+    print("Asking for Priya")
+    try:
+        await asyncio.sleep(0.20)
+        print("Received 85")
+        return 85
+    finally:
+        print("Closing Priya's request")
+
+
+async def amit():
+    raise ValueError("No mark for Amit.")
+
+
+async def main():
+    try:
+        async with asyncio.TaskGroup() as group:
+            first = group.create_task(priya())
+            second = group.create_task(amit())
+        print("Highest:", max(first.result(), second.result()))
+    except* ValueError as errors:
+        for error in errors.exceptions:
+            print(error)
+
+
+asyncio.run(main())
+```
+
+```text title="Output"
+Asking for Priya
+Closing Priya's request
+No mark for Amit.
+```
+
+Where did `Received 85` go? When Amit's task raises `ValueError`, the group asks the unfinished task to stop. This is called **cancellation**. Priya's task leaves the wait by raising `asyncio.CancelledError`. Its [finally block](/docs/phase-01/intermediate-python/errors-and-exceptions#86-the-else-and-finally-blocks) still runs.
+
+The group waits for both tasks to finish. More than one task can fail, so the group reports ordinary errors together in an `ExceptionGroup`. The star in `except* ValueError` selects the part containing the matching errors. Here there is just one. Other types of error can still reach the caller.
+
+If one child task is cancelled, that alone does not make the group cancel the others. It was the `ValueError` that did that here.
+
+Try `return 40` in place of the `raise`. This time you reach the line after the block. Both tasks have finished, so you can use `result()` to read each answer. You should see `Highest: 85`.
+
+## 13.9 How long will you wait?
+
+What if the service accepts a request but never sends a reply? Give the wait a limit. Use `asyncio.timeout`, also added in Python 3.11. Try a limit of 0.05 seconds on a reply that takes 0.30 seconds.
+
+```python
+import asyncio
+
+
+async def lookup():
+    try:
+        print("Asking for Riya")
+        await asyncio.sleep(0.30)
+        return 75
+    finally:
+        print("Closing the request")
+
+
+async def main():
+    try:
+        async with asyncio.timeout(0.05):
+            print(await lookup())
+    except TimeoutError:
+        print("No reply in time.")
+
+
+asyncio.run(main())
+```
+
+```text title="Output"
+Asking for Riya
+Closing the request
+No reply in time.
+```
+
+Why is the `except` outside the block? When the time runs out, the context manager asks the current task to stop. Inside `lookup` the exception is `asyncio.CancelledError`. On the way out of the block the context manager changes its own cancellation into `TimeoutError`. Only then can your handler catch it.
+
+If you need to ask a task to stop yourself, call `task.cancel()` and await the task to let it finish. Cancellation is a request. A task in a long calculation can keep the loop from acting on it. Cleaning up also takes time. A limit of 0.05 seconds is no guarantee that the whole call finishes in 0.05 seconds.
+
+<Callout type="warning" title="Did the request succeed?">
+  Use `finally` for work such as closing a connection. If you catch `asyncio.CancelledError` to do extra work, use `raise` afterwards. Returning a mark instead can hide a timeout from the caller and interfere with a task group.
+</Callout>
+
+## 13.10 Two requests at a time
+
+You have thirty names. The service asks you to keep at most two requests in progress. How can you start the third as soon as either of the first two finishes?
+
+Make one **semaphore** with two places. Each task takes a place when it enters the `async with` block. If both places are taken, it waits.
+
+```python
+import asyncio
+
+
+async def lookup(name, delay, places):
+    async with places:
+        print("Starting", name)
+        await asyncio.sleep(delay)
+        print("Leaving", name)
+
+
+async def main():
+    places = asyncio.Semaphore(2)
+    await asyncio.gather(
+        lookup("Rahul", 0.12, places),
+        lookup("Priya", 0.02, places),
+        lookup("Amit", 0.22, places),
+    )
+
+
+asyncio.run(main())
+```
+
+```text title="Output"
+Starting Rahul
+Starting Priya
+Leaving Priya
+Starting Amit
+Leaving Rahul
+Leaving Amit
+```
+
+Priya leaves while Rahul is still waiting. Her place is free for Amit. Leaving the block gives the place back even if the call raises an exception.
+
+Try copying `places = asyncio.Semaphore(2)` into `lookup` just above `async with`. Now each request has two places to itself. All three start before anyone leaves.
+
+<KeyIdea>The limit applies to the work inside the block. You still make a task for every request you give to `gather`. With a large file, take [a group of names at a time](/docs/phase-01/advanced-python/iterators-and-generators#joining-two-classes-and-making-groups) to limit the number of tasks you keep in memory too.</KeyIdea>
+
+## 13.11 How can two additions give you one?
+
+A teacher wants to count replies. Each task reads the count, waits for a reply and adds one to the number it read. The count starts at zero. Predict both numbers you will see beside `Read`.
+
+```python
+import asyncio
+
+
+async def count(totals):
+    old = totals["replies"]
+    print("Read", old)
+    await asyncio.sleep(0)
+    totals["replies"] = old + 1
+
+
+async def main():
+    totals = {"replies": 0}
+    await asyncio.gather(count(totals), count(totals))
+    print("Replies:", totals["replies"])
+
+
+asyncio.run(main())
+```
+
+```text title="Output"
+Read 0
+Read 0
+Replies: 1
+```
+
+Each task has its own `old`. Both use the [same dictionary](/docs/phase-01/introduction-to-programming/functions#59-passing-lists-and-dictionaries). The first task pauses with zero in `old`. The second reads zero too. One task writes 1 and the other writes 1 over it. A mistake that depends on how the tasks take turns is called a **race condition**.
+
+Move the wait above the read. After the wait all you need is `totals["replies"] += 1`. With just these tasks on one loop, another task can get between a read and a write only if the first task gives up its turn. Look for an `await` between the two. Remember that entering or leaving an `async with` block can also involve a wait.
+
+### Keeping the wait between the two steps
+
+Suppose you need the old number to make the request. Use one `asyncio.Lock` to let just one task at a time read, wait and write.
+
+```python
+import asyncio
+
+
+async def count(totals, lock):
+    async with lock:
+        old = totals["replies"]
+        await asyncio.sleep(0)
+        totals["replies"] = old + 1
+
+
+async def main():
+    totals = {"replies": 0}
+    lock = asyncio.Lock()
+    await asyncio.gather(count(totals, lock), count(totals, lock))
+    print("Replies:", totals["replies"])
+
+
+asyncio.run(main())
+```
+
+```text title="Output"
+Replies: 2
+```
+
+The second task cannot enter the block until the first releases the lock. Both tasks must use the same lock. The cost here is that the two waits can no longer overlap.
+
+## 13.12 Trying a coroutine again
+
+Could you use the [retry decorator from Chapter 12](/docs/phase-01/advanced-python/decorators#1211-when-is-a-second-attempt-worth-making) unchanged? Its `try` ends as soon as `function(*args, **kwargs)` returns. For a coroutine function that is before the first request goes out.
+
+Make the wrapper itself a coroutine function. Keep the `await` inside the `try`. For this service a `ConnectionError` means you can try once more.
+
+```python
+import asyncio
+from functools import wraps
+
+
+def retry(function):
+    @wraps(function)
+    async def wrapper(*args, **kwargs):
+        try:
+            return await function(*args, **kwargs)
+        except ConnectionError:
+            await asyncio.sleep(0.08)
+            return await function(*args, **kwargs)
+
+    return wrapper
+
+
+@retry
+async def lookup(replies):
+    print("Asking for Rahul")
+    await asyncio.sleep(0.01)
+    mark = next(replies)
+    if mark is None:
+        raise ConnectionError("Service busy.")
+    return mark
+
+
+print(asyncio.run(lookup(iter([None, 38]))))
+```
+
+```text title="Output"
+Asking for Rahul
+Asking for Rahul
+38
+```
+
+The decorator itself is still an ordinary function. It gives Python the wrapper when Python defines `lookup`. The [wrapper keeps the name](/docs/phase-01/advanced-python/decorators#125-what-is-the-function-called-now) and passes the same iterator to both calls. The first takes `None` and the second takes 38.
+
+Why call `function` again? You need a fresh coroutine for the second attempt. You cannot run a finished coroutine again. An exception from the second attempt leaves the wrapper.
+
+## 13.13 Waiting for the next item
+
+In [section 11.13](/docs/phase-01/advanced-python/iterators-and-generators#1113-displaying-a-reply-as-it-arrives) the next piece of a reply was always ready. What if you have to wait between pieces?
+
+Put `yield` inside `async def`. Now calling the function gives you an **asynchronous generator**. Use `async for` to ask it for one item at a time.
+
+```python
+import asyncio
+
+
+async def marks():
+    for mark in [38, 85]:
+        print("Asking for a mark")
+        await asyncio.sleep(0.05)
+        yield mark
+
+
+async def main():
+    scores = marks()
+    print("Ready")
+    async for mark in scores:
+        print("Received", mark)
+
+
+asyncio.run(main())
+```
+
+```text title="Output"
+Ready
+Asking for a mark
+Received 38
+Asking for a mark
+Received 85
+```
+
+There are two places to pause. At `await` the generator waits for a mark and the event loop can run other tasks. At `yield` the caller gets the mark. The generator stays there until `async for` asks for another item. The loop can wait for the next item. It does not start both requests together.
+
+## 13.14 Asking a language model
+
+You have three questions, or **prompts**, for a language model. You also want to display one reply as the pieces arrive. Both the requests and the stream below are simulations using `asyncio.sleep`. The answers are already written. The program calls no API.
+
+```python
+import asyncio
+
+answers = {
+    "What is the pass mark?": "The pass mark is 40.",
+    "Does 38 pass?": "No.",
+    "Does 40 pass?": "Yes.",
+}
+
+
+async def ask(prompt, places):
+    async with places:
+        await asyncio.sleep(0.05)
+        return answers[prompt]
+
+
+async def stream(prompt):
+    text = answers[prompt]
+    for start in range(0, len(text), 4):
+        await asyncio.sleep(0.02)
+        yield text[start:start + 4]
+
+
+async def main():
+    places = asyncio.Semaphore(2)
+    requests = [ask(prompt, places) for prompt in answers]
+    print(await asyncio.gather(*requests))
+    async for piece in stream("What is the pass mark?"):
+        print(piece, end="", flush=True)
+    print()
+
+
+asyncio.run(main())
+```
+
+```text title="Output"
+['The pass mark is 40.', 'No.', 'Yes.']
+The pass mark is 40.
+```
+
+Here you ask the first question twice. The second time the generator takes four characters at a time. The first piece includes the space after `The`. The second is `pass`. A real piece can be part of a word.
+
+A **rate limit** might allow only ten requests in a minute. Even one place on a semaphore could let you send eleven short requests in that time. Check the service's limits. Repeating a request can count again and cost money.
+
+## 13.15 Project: feedback for each student
+
+A teacher has four names in register order. Ask a model service for one short comment on each student's mark. Keep the names in order, even if the last reply comes back first. A missing mark should leave a message in the report where the comment would have been.
+
+### Two reasons for a missing reply
+
+Work in a new folder. Save this simulation as `service.py`. Give each student a count of attempts. Priya's first reply takes half a second. Amit has no mark. Which request is worth making again?
+
+```python title="service.py"
+import asyncio
+
+
+class Service:
+    def __init__(self):
+        self.attempts = {}
+
+    async def feedback(self, name, mark):
+        number = self.attempts.get(name, 0) + 1
+        self.attempts[name] = number
+        if mark is None:
+            raise ValueError("No mark supplied.")
+        if name == "Priya" and number == 1:
+            await asyncio.sleep(0.50)
+        elif name == "Rahul":
+            await asyncio.sleep(0.11)
+        else:
+            await asyncio.sleep(0.02)
+
+        if mark < 40:
+            return f"Try the test again. You need {40 - mark} more marks."
+        if mark == 40:
+            return "You reached the pass mark. Try for 45 next."
+        return "You passed. Try the extra question."
+```
+
+The service uses the mark to choose a sentence. It makes no network call. The two lines that update `attempts` run together before the first wait. Each new `Service` starts with an empty dictionary.
+
+### Deciding where the time starts
+
+Allow two calls at once. Give each attempt 0.22 seconds from the time it gets a place. If it takes too long, give the place back and try once more after a short wait.
+
+Which block should go on the outside? If you start the clock before asking for a place, a student could run out of time without ever reaching the service.
+
+Save `feedback.py` beside `service.py`. Use the wrapper from section 13.12 with `TimeoutError` as the reason to try again.
+
+```python title="feedback.py"
+import asyncio
+from functools import wraps
+from service import Service
+
+students = [("Rahul", 38), ("Priya", 85), ("Amit", None), ("Riya", 40)]
+
+
+def retry(function):
+    @wraps(function)
+    async def wrapper(*args, **kwargs):
+        try:
+            return await function(*args, **kwargs)
+        except TimeoutError:
+            await asyncio.sleep(0.02)
+            return await function(*args, **kwargs)
+
+    return wrapper
+
+
+@retry
+async def ask(service, places, name, mark):
+    async with places:
+        async with asyncio.timeout(0.22):
+            return await service.feedback(name, mark)
+
+
+async def comment(service, places, name, mark):
+    try:
+        return await ask(service, places, name, mark)
+    except ValueError as error:
+        return str(error)
+    except TimeoutError:
+        return "No reply after two attempts."
+
+
+async def report(limit):
+    service = Service()
+    places = asyncio.Semaphore(limit)
+    calls = [comment(service, places, name, mark) for name, mark in students]
+    if limit == 1:
+        replies = [await call for call in calls]
+    else:
+        replies = await asyncio.gather(*calls)
+    for (name, mark), reply in zip(students, replies):
+        print(f"{name} ({service.attempts[name]}): {reply}")
+
+
+if __name__ == "__main__":
+    asyncio.run(report(2))
+```
+
+```bash
+python feedback.py
+```
+
+```text title="Output"
+Rahul (1): Try the test again. You need 2 more marks.
+Priya (2): You passed. Try the extra question.
+Amit (1): No mark supplied.
+Riya (1): You reached the pass mark. Try for 45 next.
+```
+
+Read the numbers in parentheses. There were five attempts for four students.
+
+- Rahul and Priya take the first two places. When Rahul finishes, Amit's request gets a place. The missing mark raises `ValueError`. The wrapper lets it through to `comment`. Riya can use the place next.
+- Priya's first attempt runs out of time. Python leaves both `async with` blocks before the wrapper catches `TimeoutError`. Her second attempt gets a fresh time limit.
+- `comment` returns a string even for Amit. If you make a mistake such as spelling `feedback` incorrectly, the resulting `AttributeError` can still reach you.
+
+Try taking `and number == 1` out of the service. Both of Priya's attempts should now time out. Check that you still get four lines and that Priya's line says `No reply after two attempts.`
+
+### How much time did the second place save?
+
+Use the [clock from section 12.10](/docs/phase-01/advanced-python/decorators#1210-how-long-did-the-call-take). Restore the first version of `service.py`. Run the same report first with one place and then with two. Each call to `report` makes a fresh service so that Priya's first attempt takes too long both times.
+
+```python
+import asyncio
+import time
+from feedback import report
+
+
+async def compare():
+    times = []
+    for limit in [1, 2]:
+        start = time.perf_counter()
+        await report(limit)
+        times.append(time.perf_counter() - start)
+    print("Less time with two places:", times[1] < times[0])
+
+
+asyncio.run(compare())
+```
+
+```text title="Output"
+Rahul (1): Try the test again. You need 2 more marks.
+Priya (2): You passed. Try the extra question.
+Amit (1): No mark supplied.
+Riya (1): You reached the pass mark. Try for 45 next.
+Rahul (1): Try the test again. You need 2 more marks.
+Priya (2): You passed. Try the extra question.
+Amit (1): No mark supplied.
+Riya (1): You reached the pass mark. Try for 45 next.
+Less time with two places: True
+```
+
+With one place the list comprehension awaits each call in turn. Even the wait before Priya's second attempt holds up Amit and Riya. Add up the waits to get 0.39 seconds.
+
+With two places, Rahul's wait and Riya's wait both fit inside Priya's first attempt. You still have to allow about 0.22 seconds for that attempt, 0.02 for the wait and 0.02 for her answer.
+
+Try `print(times)` after the loop to see both readings. In one run the reports took about 0.44 and 0.29 seconds. Your times will vary. What would a third place save if you still have to wait for Priya?
+
+## 13.16 Common errors and debugging
+
+| Symptom | What to check |
+| --- | --- |
+| A coroutine was never awaited | Where did you use the result of the call? |
+| The waits still add up | Is each call awaited before you make the next? |
+| All the tasks seem to stop | Is one task blocking the loop? |
+| Too many calls start | Did each call make its own semaphore? |
+| The timeout seems to have no effect | Did you catch cancellation and return an answer? |
+| A count is too low | Can a task pause between reading and writing? |
+
+### Did the task have time to start?
+
+A teacher closes a report before the reply arrives. Ask the task to stop and check for the message from `finally`.
+
+```python
+import asyncio
+
+
+async def lookup():
+    try:
+        print("Starting")
+        await asyncio.sleep(0.20)
+    finally:
+        print("Closing")
+
+
+async def main():
+    task = asyncio.create_task(lookup())
+    await asyncio.sleep(0)
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        print("Request cancelled")
+
+
+asyncio.run(main())
+```
+
+```text title="Output"
+Starting
+Closing
+Request cancelled
+```
+
+Remove `await asyncio.sleep(0)`. Now the only line is `Request cancelled`. With the usual settings the task never got as far as the `try`. Put a [breakpoint](/docs/phase-01/intermediate-python/errors-and-exceptions#using-the-vs-code-debugger) on the first `print` to check.
+
+Here the caller asked for the cancellation and handles it. The task being cancelled lets the exception out.
+
+## 13.17 Practical exercises
+
+Write your own version before you open a solution. Predict the order of the messages before each run.
+
+### Following two requests
+
+**Exercise 1.** Write a coroutine function that takes a name and a delay and returns the name after the wait. Ask for Riya with a delay of 0.15 seconds and Amit with 0.02. Print each name as it becomes available and then print the list in the order you asked.
+
+<Question ask="Solution for exercise 1">
+
+```python
+import asyncio
+
+
+async def name_after(name, delay):
+    await asyncio.sleep(delay)
+    print(name)
+    return name
+
+
+async def main():
+    print(await asyncio.gather(name_after("Riya", 0.15), name_after("Amit", 0.02)))
+
+
+asyncio.run(main())
+```
+
+```text title="Output"
+Amit
+Riya
+['Riya', 'Amit']
+```
+
+</Question>
+
+**Exercise 2.** Change section 13.5 so that `heading` waits 0.02 seconds before returning the title. Remove `sleep(0)` from `main`. Which message now comes between `Getting the heading` and `Heading ready`?
+
+**Exercise 3.** In section 13.6 let `read_mark` take a name. Pass `"Priya"` to it through `to_thread`. Where does the name go?
+
+<Question ask="Solution for exercise 3">
+  Write `def read_mark(name):` and use `return {"Priya": 85}[name]` after the wait. Use `mark = await asyncio.to_thread(read_mark, "Priya")` in `report`. The first argument is the function. The remaining argument goes to that function.
+</Question>
+
+### Handling a missing answer
+
+**Exercise 4.** In the second program in section 13.7 add Rahul with a mark of zero. Count the marks you received and add them. Check that Amit's error stays out of both figures and Rahul's zero counts as a mark.
+
+**Exercise 5.** Give `lookup` in section 13.9 a delay as an argument. Write a function that returns the mark or `None` after a limit of 0.10 seconds. Try delays of 0.02 and 0.25 seconds.
+
+<Question ask="Solution for exercise 5">
+
+```python
+import asyncio
+
+
+async def lookup(delay):
+    await asyncio.sleep(delay)
+    return 75
+
+
+async def mark(delay):
+    try:
+        async with asyncio.timeout(0.10):
+            return await lookup(delay)
+    except TimeoutError:
+        return None
+
+
+async def main():
+    print(await asyncio.gather(mark(0.02), mark(0.25)))
+
+
+asyncio.run(main())
+```
+
+```text title="Output"
+[75, None]
+```
+
+</Question>
+
+**Exercise 6.** In section 13.8 change Amit's error to `LookupError("Missing result.")`. Change the handler to match. Check that Priya's request still closes. Now return 40 from Amit's task and check the highest mark.
+
+### Counting and collecting replies
+
+**Exercise 7.** Change section 13.11 to count three replies without a lock. Keep a pause in each task. Where can it go?
+
+<Question ask="Solution for exercise 7">
+  Put `await asyncio.sleep(0)` first in `count` and follow it with `totals["replies"] += 1`. Pass three calls to `count(totals)` to `gather`. Each addition finishes before the next task can read the count.
+</Question>
+
+**Exercise 8.** Change the stream in section 13.14 to give you `"The pa"`, `"ss mark"` and `" is 40."`. Display the pieces as they arrive and save the whole answer. Check it against the first entry in `answers`.
+
+**Exercise 9.** Give the wrapper in section 13.12 an iterator containing two copies of `None`. Catch the final error in the caller. Check how many requests you see. Now try `[None, 0]`.
+
+## 13.18 Challenge: how many calls were in progress?
+
+The teacher wants to check that the project really does keep to the limit, even when an attempt times out. Measure the number of calls inside the service.
+
+1. Give each `Service` two counts, `active` and `highest`, both starting at zero.
+2. Add one to `active` on entry to `feedback`. Keep the highest value reached. Subtract one whenever an attempt ends, even if it fails.
+3. Print both counts after each report. For one place you should see a highest count of 1. For two places you should see 2. Both reports should end with no active calls.
+4. Make both of Priya's attempts time out. Check the counts again with two places. Check Amit's message too.
+
+<Question ask="Hint: which lines need to be inside the try?">
+  A missing mark raises an exception before the first wait. Put the check for a missing mark inside the `try` too. You can move the old body into a separate method and await it inside the `try`.
+</Question>
+
+## 13.19 Further reading
+
+- [Runners](https://docs.python.org/3.13/library/asyncio-runner.html), for what `asyncio.run` does for a script.
+- [Coroutines and tasks](https://docs.python.org/3.13/library/asyncio-task.html), for task groups, timeouts and cancellation.
+- [Synchronization primitives](https://docs.python.org/3.13/library/asyncio-sync.html), for locks and semaphores.
+- [Developing with asyncio](https://docs.python.org/3.13/library/asyncio-dev.html), for help finding a call you forgot to await.
+- [Compound statements](https://docs.python.org/3.13/reference/compound_stmts.html), for `async for`, `async with` and `except*`.
+
+## 13.20 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="Which of the three waits in the first program can overlap?">
+  All three. Each request needs only its own arguments. The addition has to wait for all three answers.
+</Question>
+<Question ask="What do you get when you call a coroutine function with a return hint of str?">
+  You get a coroutine. The hint describes the string you expect when you await it.
+</Question>
+<Question ask="Why can two calls with await still take as long as two ordinary calls?">
+  If the second call is on the next line, the first await has to finish before you make that call.
+</Question>
+<Question ask="Which answer goes first in the list from gather?">
+  The answer for the first argument, even if it arrived last.
+</Question>
+<Question ask="When can the event loop give another task a turn?">
+  When the running task pauses or finishes. An `await` with an answer ready can let the same task carry on.
+</Question>
+<Question ask="Why keep the task that create_task gives you?">
+  The reference keeps it alive. You can await it for its answer or exception and ask it to stop if you need to.
+</Question>
+<Question ask="How does a missing mark affect the other requests?">
+  By default `gather` passes on the error and leaves them running. A task group cancels the unfinished ones when a task raises `ValueError` and waits for them to finish.
+</Question>
+<Question ask="Where do you catch the error from a time limit?">
+  Catch `TimeoutError` outside the `async with` block. Inside, the task needs to let cancellation reach the context manager.
+</Question>
+<Question ask="Why can a short wait hold up every request?">
+  A call such as `time.sleep` blocks the loop. Use `await asyncio.sleep` for a delay.
+</Question>
+<Question ask="What does the semaphore in the project count?">
+  It starts with two available places. Each attempt takes one and gives it back on leaving the block. The delay before another attempt uses no place.
+</Question>
+<Question ask="How can you lose an addition even though only one task runs at a time?">
+  A task can pause after reading the old count. Another task can change it before the first writes its answer.
+</Question>
+<Question ask="Why use an asynchronous generator for a reply?">
+  It can wait for each piece and yield it as soon as it arrives. The caller can display it before the next piece is ready.
+</Question>
+
+The next module, Developer Tools and Software Engineering, starts with the terminal.

@@ -419,6 +419,48 @@ wrapper:
   learn: phase-01/advanced-python/decorators#123-adding-the-message-by-hand
   related: [decorator, function]
 
+asynchronous-programming:
+  term: Asynchronous programming
+  definition: "A way to write a program so that it can do other work while it waits, for example for a reply from a service. In Python it uses `async` and `await`."
+  learn: phase-01/advanced-python/async-code#132-when-does-a-request-start
+  related: [coroutine, event-loop, concurrency]
+
+concurrency:
+  term: Concurrency
+  definition: Having several pieces of work in progress during the same period. They can take turns, so it does not mean that they all run at the same instant.
+  learn: phase-01/advanced-python/async-code#134-asking-for-all-three-marks-together
+  related: [asynchronous-programming, task, semaphore]
+
+coroutine:
+  term: Coroutine
+  definition: "The object you get when you call a function defined with `async def`. Its body runs only when you await it or give it to the event loop."
+  learn: phase-01/advanced-python/async-code#132-when-does-a-request-start
+  related: [asynchronous-programming, generator, task]
+
+event-loop:
+  term: Event loop
+  definition: The part of an asynchronous program that chooses which ready task to run next. It runs one task at a time and moves on when that task pauses or finishes.
+  learn: phase-01/advanced-python/async-code#134-asking-for-all-three-marks-together
+  related: [task, coroutine]
+
+race-condition:
+  term: Race condition
+  definition: A mistake that depends on the order in which tasks take turns, such as two tasks reading the same count before either one updates it.
+  learn: phase-01/advanced-python/async-code#1311-how-can-two-additions-give-you-one
+  related: [concurrency, task]
+
+semaphore:
+  term: Semaphore
+  definition: A counter that limits how many tasks can be inside a section of code at once. It is often used to limit simultaneous requests to a service.
+  learn: phase-01/advanced-python/async-code#1310-two-requests-at-a-time
+  related: [concurrency, task, api]
+
+task:
+  term: Task
+  definition: An object that runs a coroutine on the event loop and keeps its result or its error. A task can also be cancelled.
+  learn: phase-01/advanced-python/async-code#134-asking-for-all-three-marks-together
+  related: [coroutine, event-loop]
+
 # ---------- Mathematics, data and machine learning ----------
 
 classification:
