@@ -377,6 +377,48 @@ pipeline:
   learn: phase-01/advanced-python/iterators-and-generators#119-from-a-line-in-a-file-to-a-name
   related: [generator, iterator]
 
+cache:
+  term: Cache
+  definition: "A store of earlier answers that a program can reuse instead of doing the same work again. An answer can become out of date if the data behind it changes."
+  learn: phase-01/advanced-python/decorators#1212-can-you-use-the-last-answer-again
+  related: [function, dictionary, hashable]
+
+closure:
+  term: Closure
+  definition: A function that remembers variables from the function it was defined in, even after that outer function has returned.
+  learn: phase-01/advanced-python/decorators#122-a-function-that-remembers-the-pass-mark
+  related: [function, scope, decorator]
+
+context-manager:
+  term: Context manager
+  definition: "An object that does the work needed on entering and leaving a `with` block, such as closing a file even when an error occurs."
+  learn: phase-01/advanced-python/decorators#1213-a-message-at-the-end-of-a-block
+  related: [exception, generator]
+
+decorator:
+  term: Decorator
+  definition: "A function that receives another function or a class and returns what its name should refer to. You apply it by writing `@` and its name on the line above the definition."
+  learn: phase-01/advanced-python/decorators#123-adding-the-message-by-hand
+  related: [function, closure, wrapper]
+
+exponential-backoff:
+  term: Exponential backoff
+  definition: Waiting longer before each new attempt, often twice as long as the last time, so that a busy service has time to recover.
+  learn: phase-01/advanced-python/decorators#1211-when-is-a-second-attempt-worth-making
+  related: [exception, api]
+
+hashable:
+  term: Hashable
+  definition: "Able to be used as a dictionary key or a set item, because its hash never changes. Strings and numbers are hashable. Lists are not."
+  learn: phase-01/advanced-python/decorators#1212-can-you-use-the-last-answer-again
+  related: [dictionary, set, mutable]
+
+wrapper:
+  term: Wrapper
+  definition: A function that calls another function and does extra work before or after the call. Many decorators return one.
+  learn: phase-01/advanced-python/decorators#123-adding-the-message-by-hand
+  related: [decorator, function]
+
 # ---------- Mathematics, data and machine learning ----------
 
 classification:

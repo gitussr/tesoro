@@ -1,0 +1,1196 @@
+---
+title: Python Decorators
+description: How to add logging, timing and retries to a function, keep its arguments and result, and register tools that answer questions about student results.
+chapter: 12
+difficulty: intermediate
+studyTime: 6–8 hours
+prerequisites: [Chapter 11]
+tags: [python, decorators, closures, functools, tools]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Move a step that several functions share out of their bodies.
+- Make two functions that remember different pass marks.
+- Read a line starting with `@` as a function call.
+- Keep the arguments, result, name and docstring of a function you wrap.
+- Predict which lines run when you import a module and which run on each call.
+- Give a decorator arguments and use two decorators together.
+- Count calls, measure elapsed time and try again after a temporary failure.
+- Decide when it is safe to use a saved result.
+- Check a request for a tool before calling it by name.
+
+You should already be able to write a generator and explain when its body runs. If not, start with [Chapter 11](/docs/phase-01/advanced-python/iterators-and-generators).
+
+## 12.1 Which part of the report ran?
+
+A teacher wants to know how far a report got before it stopped. You add a message at the start of each calculation.
+
+```python
+def total(marks):
+    print("Starting total")
+    return sum(marks)
+
+
+def highest(marks):
+    print("Starting highest")
+    return max(marks)
+
+
+scores = [38, 40, 75]
+print(total(scores))
+print(highest(scores))
+```
+
+```text title="Output"
+Starting total
+153
+Starting highest
+75
+```
+
+Now add a third function for the lowest mark. What happens if you copy `highest`, change `max` to `min` and forget to change the message?
+
+The calculations can all be right and the report can still tell you that `highest` ran twice. You already have the name in the line starting with `def`. Can you use it to print the message and leave the calculation alone?
+
+## 12.2 A function that remembers the pass mark
+
+A written test has a pass mark of 40. A practical test has a pass mark of 20. You want to ask `written(35)` and `practical(35)` without supplying the two limits each time.
+
+Start with the [inner function from section 5.8](/docs/phase-01/introduction-to-programming/functions#the-nonlocal-keyword). Give the outer function the limit and the inner one the student's mark.
+
+```python
+def make_test(limit):
+    def passed(marks):
+        return marks >= limit
+
+    return passed
+
+
+written = make_test(40)
+practical = make_test(20)
+print(written(35))
+print(practical(35))
+print(written(40))
+```
+
+```text title="Output"
+False
+True
+True
+```
+
+Follow just the first call to `make_test`.
+
+1. The local variable `limit` gets the value 40.
+2. Python defines `passed`. There is no mark to compare yet.
+3. The line `return passed` gives you the function itself. You keep it under the name `written`.
+
+By the time you call `written(35)`, the call to `make_test` has finished. Where does `passed` find `limit`? The inner function keeps a link to the variable in the enclosing function. A function that remembers a variable this way is called a **closure**.
+
+The second call to `make_test` gives you a new function with its own `limit`. You only read each limit, so you can leave out `nonlocal`.
+
+## 12.3 Adding the message by hand
+
+What else could an inner function remember? Pass `total` itself to `logged` as you [passed a function in section 5.10](/docs/phase-01/introduction-to-programming/functions#510-functions-are-values). Use its [name](/docs/phase-01/advanced-python/type-hints#1012-how-a-library-describes-a-tool) for the message.
+
+```python
+def logged(function):
+    def wrapper(marks):
+        print("Starting", function.__name__)
+        return function(marks)
+
+    return wrapper
+
+
+def total(marks):
+    return sum(marks)
+
+
+original = total
+total = logged(total)
+print(total([38, 40, 75]))
+print(original([38, 40, 75]))
+```
+
+```text title="Output"
+Starting total
+153
+153
+```
+
+A **wrapper** is a function that calls another function and can do extra work around the call. Here it prints one line before the calculation.
+
+Read `total = logged(total)` from the right. The name `total` still refers to the original function when you pass it to `logged`. The returned wrapper remembers that function as `function`. Only then does the name `total` on the left get the wrapper.
+
+Why keep `original`? It lets you check that the old function still works on its own. Inside the wrapper, calling `total(marks)` by name would call the wrapper again.
+
+### Writing the assignment with an at sign
+
+You met the word [decorator in section 9.8](/docs/phase-01/intermediate-python/classes-and-objects#98-keeping-a-mark-valid). Here is how to use `logged` as a decorator on both calculations.
+
+```python
+def logged(function):
+    def wrapper(marks):
+        print("Starting", function.__name__)
+        return function(marks)
+
+    return wrapper
+
+
+@logged
+def total(marks):
+    return sum(marks)
+
+
+@logged
+def highest(marks):
+    return max(marks)
+
+
+print(total([38, 40, 75]))
+print(highest([38, 40, 75]))
+```
+
+```text title="Output"
+Starting total
+153
+Starting highest
+75
+```
+
+<KeyIdea>Read `@logged` above `def total` as the short way to write `total = logged(total)` after the definition. Python gives the name `total` to whatever `logged` returns.</KeyIdea>
+
+## 12.4 Where did the answer go?
+
+The first wrapper takes one list. Suppose the teacher now wants to add a bonus to one mark. What should `bonus(38, extra=2)` return?
+
+Use the [stars from section 5.7](/docs/phase-01/introduction-to-programming/functions#57-accepting-any-number-of-arguments) twice. Print what arrives at the wrapper and what comes back from the calculation. Keep the last two lines for a second check.
+
+```python
+def logged(function):
+    def wrapper(*args, **kwargs):
+        print("Starting", function.__name__, args, kwargs)
+        result = function(*args, **kwargs)
+        print("Calculated:", result)
+
+    return wrapper
+
+
+@logged
+def bonus(marks, extra=1):
+    """Add extra marks to a score."""
+    return marks + extra
+
+
+answer = bonus(38, extra=2)
+print("Answer:", answer)
+print(bonus.__name__)
+print(bonus.__doc__)
+```
+
+```text title="Output"
+Starting bonus (38,) {'extra': 2}
+Calculated: 40
+Answer: None
+wrapper
+None
+```
+
+Did both arguments reach `bonus`? Look at the first two lines.
+
+- In the definition of `wrapper`, `*args` collects `38` in a tuple. The keyword argument goes into the dictionary `kwargs`.
+- In the call to `function`, the stars unpack the two collections. The original `bonus` gets `38` for `marks` and `2` for `extra`.
+
+The answer made it only as far as `result`. After printing 40 the wrapper [reached the end of its body](/docs/phase-01/introduction-to-programming/functions#54-returning-a-result). Add `return result` there. If you have nothing to do after the calculation, you can write `return function(*args, **kwargs)`.
+
+In the corrected version there are two returns to look for. The outer `return wrapper` gives Python a function to call. The inner `return` gives the caller the answer.
+
+## 12.5 What is the function called now?
+
+Look at the last two lines of output in section 12.4. You gave `bonus` a [docstring](/docs/phase-01/introduction-to-programming/functions#514-docstrings). Why did you get `None` again? Inside the wrapper you asked the original function for its name. Outside, `bonus` now gives you the wrapper. It has no docstring of its own.
+
+Use `wraps` from the standard library module `functools`. Put it just above the inner definition and give it the function whose details you want to keep.
+
+```python
+from functools import wraps
+
+
+def logged(function):
+    @wraps(function)
+    def wrapper(*args, **kwargs):
+        print("Starting", function.__name__)
+        return function(*args, **kwargs)
+
+    return wrapper
+
+
+@logged
+def bonus(marks, extra=1):
+    """Add extra marks to a score."""
+    return marks + extra
+
+
+print(bonus.__name__)
+print(bonus.__doc__)
+print(bonus(38, extra=2))
+print(bonus(38))
+```
+
+```text title="Output"
+bonus
+Add extra marks to a score.
+Starting bonus
+40
+Starting bonus
+39
+```
+
+The decorator `@wraps(function)` copies details about the function, including its name, docstring and annotations. These details are called **metadata**. The wrapper still has to pass on the arguments and return the answer.
+
+## 12.6 What happens during an import?
+
+You want one message each time a teacher asks for a report. Does it matter whether you put the message just inside `logged` or just inside `wrapper`?
+
+Save this file as `scores.py`. Give each place a different message.
+
+```python title="scores.py"
+from functools import wraps
+
+
+def logged(function):
+    print("Decorating", function.__name__)
+
+    @wraps(function)
+    def wrapper(*args, **kwargs):
+        print("Calling", function.__name__)
+        return function(*args, **kwargs)
+
+    return wrapper
+
+
+@logged
+def total(marks):
+    print("Adding marks")
+    return sum(marks)
+```
+
+Run a second program in the same folder.
+
+```python
+print("Before import")
+import scores
+import scores
+
+print("Ready")
+print(scores.total([8, 6]))
+print(scores.total([9]))
+```
+
+```text title="Output"
+Before import
+Decorating total
+Ready
+Calling total
+Adding marks
+14
+Calling total
+Adding marks
+9
+```
+
+The first [import](/docs/phase-01/intermediate-python/modules-and-packages#65-what-happens-during-an-import) runs the top level of `scores.py`. When Python executes the definition of `total`, it calls `logged`. The second import finds the module already loaded.
+
+Each call to `scores.total` starts in `wrapper`. The original `total` starts only when the wrapper reaches `function(*args, **kwargs)`.
+
+<Callout type="tip" title="How often should it happen?">
+  Put work you need once per definition in the decorator. Put work you need for each call in the wrapper. A file you open in the decorator can cause an import to fail even if nobody asks for a report.
+</Callout>
+
+## 12.7 Giving the decorator an argument
+
+A school runs a morning test and an afternoon test. You want `Morning` in front of the name of each calculation for the first test. Who should receive `"Morning"`? The calculation still needs only the marks.
+
+Start by writing the line you want to use. In `@label("Morning")`, the call `label("Morning")` must give you a decorator like `logged`.
+
+```python
+from functools import wraps
+
+
+def label(text):
+    print("Making a label for", text)
+
+    def decorate(function):
+        print("Labelling", function.__name__)
+
+        @wraps(function)
+        def wrapper(*args, **kwargs):
+            print(text, function.__name__)
+            return function(*args, **kwargs)
+
+        return wrapper
+
+    return decorate
+
+
+@label("Morning")
+def total(marks):
+    return sum(marks)
+
+
+print("Ready")
+print(total([8, 6]))
+print(total([9]))
+```
+
+```text title="Output"
+Making a label for Morning
+Labelling total
+Ready
+Morning total
+14
+Morning total
+9
+```
+
+Read the three definitions from the outside in.
+
+1. `label("Morning")` gets the text. It returns `decorate`. A function that makes a decorator is called a **decorator factory**.
+2. Python gives `decorate` the original `total`. It returns `wrapper`. At this point you have seen two messages and supplied no marks.
+3. You call `total([8, 6])`. The wrapper remembers both `text` and `function`. It prints the label and passes the list to the calculation. This time the result is a number.
+
+<Diagram
+  code={`flowchart TD
+  A["Give label the text"] --> B["Get a decorator"]
+  B --> C["Give it the original total"]
+  C --> D["Keep the wrapper as total"]
+  D -->|"Each call"| E["Give the wrapper the marks"]
+  E --> F["Print the label and call the original"]
+  F --> G["Return the sum"]`}
+  caption="The first two calls give you functions"
+  description="The label factory takes the text and returns a decorator. The decorator takes the calculation and returns a wrapper. Each call to the wrapper takes marks and returns a number."
+/>
+
+### Leaving out the parentheses
+
+What if you give the label a default and write `@label`? Try a shorter version that just prints the text.
+
+```python
+from functools import wraps
+
+
+def label(text="Morning"):
+    def decorate(function):
+        @wraps(function)
+        def wrapper(*args, **kwargs):
+            print(text)
+            return function(*args, **kwargs)
+
+        return wrapper
+
+    return decorate
+
+
+@label
+def heading():
+    return "Results"
+
+
+print(heading.__name__)
+print(heading())
+```
+
+```text title="Error"
+decorate
+Traceback (most recent call last):
+  File "error.py", line 22, in <module>
+    print(heading())
+TypeError: label.<locals>.decorate() missing 1 required positional argument: 'function'
+```
+
+Python called `label(heading)`. The parameter `text` got the original function. The name `heading` now refers to `decorate`. The call `heading()` then asked `decorate` to work without a function. The part `<locals>` in the error tells you that `decorate` was defined inside a function.
+
+Use `@label()` to get the default text. Now Python calls `label()` first and gives `heading` to the decorator that comes back. Try the change. You should see `heading`, `Morning` and `Results`.
+
+## 12.8 Which decorator goes first?
+
+Suppose you want to record both the start and the end of a report. Another decorator does the same for a calculation inside it. If you put both on one function, which message comes first?
+
+```python
+from functools import wraps
+
+
+def trace(text):
+    print("Making", text)
+
+    def decorate(function):
+        print("Applying", text)
+
+        @wraps(function)
+        def wrapper(*args, **kwargs):
+            print("Starting", text)
+            result = function(*args, **kwargs)
+            print("Finished", text)
+            return result
+
+        return wrapper
+
+    return decorate
+
+
+@trace("report")
+@trace("calculation")
+def total(marks):
+    print("Adding")
+    return sum(marks)
+
+
+print(total([8, 6]))
+```
+
+```text title="Output"
+Making report
+Making calculation
+Applying calculation
+Applying report
+Starting report
+Starting calculation
+Adding
+Finished calculation
+Finished report
+14
+```
+
+Putting two decorators on a function is called **stacking**. Read the output in three parts.
+
+- Python works out the two expressions from the top down. Call the decorators it gets back `report` and `calculation`.
+- It applies them from the bottom up. Write the assignment as `total = report(calculation(total))`. The wrapper for the report goes on the outside.
+- When you call `total`, you enter the outside wrapper first. On the way back, the calculation finishes first.
+
+What if the addition raises an exception? Neither wrapper reaches its last `print`. Use a [finally block](/docs/phase-01/intermediate-python/errors-and-exceptions#86-the-else-and-finally-blocks) for work you need even when a call fails.
+
+## 12.9 Whose calls are you counting?
+
+A teacher wants to know how many times you asked for a student's result. Keep a count in the decorator. Use [nonlocal](/docs/phase-01/introduction-to-programming/functions#the-nonlocal-keyword) because this time the wrapper assigns to the variable it remembers.
+
+```python
+from functools import wraps
+
+
+def counted(function):
+    count = 0
+
+    @wraps(function)
+    def wrapper(*args, **kwargs):
+        nonlocal count
+        count += 1
+        print(function.__name__, "call", count)
+        return function(*args, **kwargs)
+
+    return wrapper
+
+
+class Student:
+    def __init__(self, name):
+        self.name = name
+
+    @counted
+    def result(self, marks):
+        return f"{self.name}: {marks}"
+
+
+@counted
+def heading():
+    return "Results"
+
+
+print(heading())
+print(Student("Priya").result(85))
+print(Student("Amit").result(38))
+```
+
+```text title="Output"
+heading call 1
+Results
+result call 1
+Priya: 85
+result call 2
+Amit: 38
+```
+
+You supplied one mark. How did `result` get two arguments? When you call the [method](/docs/phase-01/intermediate-python/classes-and-objects#94-writing-methods) on Priya's object, Python supplies that object first. The wrapper gets the student and 85 in `args`. It passes both on, so `self.name` gives you `"Priya"`.
+
+Python applied `counted` once when it defined the method. The two students share its count. The count goes up before the call, so even a failed call counts. Decorating `heading` made a separate count. Move `count = 0` inside the wrapper in place of `nonlocal count` and every call will be call 1.
+
+### Decorators from Chapter 9
+
+| Decorator | What changes? |
+| --- | --- |
+| [`@property`](/docs/phase-01/intermediate-python/classes-and-objects#98-keeping-a-mark-valid) | Reading an attribute calls a method. |
+| [`@classmethod`](/docs/phase-01/intermediate-python/classes-and-objects#99-creating-an-object-from-a-dictionary) | Python supplies the class first. |
+| [`@staticmethod`](/docs/phase-01/intermediate-python/classes-and-objects#99-creating-an-object-from-a-dictionary) | Python supplies no extra argument. |
+| [`@dataclass`](/docs/phase-01/intermediate-python/classes-and-objects#912-dataclasses) | The class gets methods such as `__init__`. |
+
+Look at the last row. Python passes a whole class to `dataclass`.
+
+## 12.10 How long did the call take?
+
+You want to time several calculations. Read `time.perf_counter()` just before and just after each call. Subtract the first reading from the second to get the elapsed time in seconds, including time spent waiting.
+
+Save this version as `timing.py`. The `finally` block lets you take the second reading even if the calculation raises an exception.
+
+```python title="timing.py"
+import time
+from collections.abc import Callable
+from functools import wraps
+
+
+def timed[**P, R](function: Callable[P, R]) -> Callable[P, R]:
+    @wraps(function)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        start = time.perf_counter()
+        try:
+            return function(*args, **kwargs)
+        finally:
+            elapsed = time.perf_counter() - start
+            print(function.__name__, f"{elapsed:.7f}", "seconds")
+
+    return wrapper
+
+
+@timed
+def total(marks: list[int], extra: int = 0) -> int:
+    return sum(marks) + extra
+
+
+if __name__ == "__main__":
+    print(total([8, 6], extra=2))
+```
+
+### Keeping the parameter names and types
+
+In [section 10.8](/docs/phase-01/advanced-python/type-hints#108-what-does-the-function-need) you could list the arguments of a `Callable`. Here one calculation takes marks and a bonus. Another might take just a name. You want the checker to keep the right list for each function.
+
+Use the [type parameter syntax from Python 3.12](/docs/phase-01/advanced-python/type-hints#109-keeping-the-type-of-an-item) with two names.
+
+- `**P` introduces a **parameter specification**. For `total`, `P` keeps both parameters, including the fact that you can leave out `extra`.
+- `R` stands for the return type. Here it is `int`.
+- `Callable[P, R]` on both sides tells the checker that callers can use the same arguments and expect the same type of answer after decoration. Use `P.args` and `P.kwargs` together on the wrapper to pass those arguments on.
+
+The hints tell the checker what calls to allow. The `@wraps` line keeps the details a program can read when it runs. Check the file in the [environment from Chapter 10](/docs/phase-01/advanced-python/type-hints#101-what-is-the-total).
+
+```bash
+python -m mypy --strict timing.py
+```
+
+```text title="mypy"
+Success: no issues found in 1 source file
+```
+
+```bash
+python timing.py
+```
+
+```text title="Example output"
+total 0.0000023 seconds
+16
+```
+
+The `.7f` prints seven places after the decimal point. The second reading comes before the caller gets 16. Your time will vary. For such a small sum, even the cost of calling the function matters.
+
+### Timing a generator function
+
+Try the same timer on a [generator function](/docs/phase-01/advanced-python/iterators-and-generators#115-a-function-that-pauses). Which message will you see first?
+
+```python
+from timing import timed
+
+
+@timed
+def scores():
+    print("Reading marks")
+    yield 40
+
+
+marks = scores()
+print("Ready")
+print(next(marks))
+```
+
+```text title="Example output"
+scores 0.0000007 seconds
+Ready
+Reading marks
+40
+```
+
+The wrapper has already returned when `next` starts the body. The timer measured only the call that gave you the generator. That took almost no time here. To include the reading, put `return sum(scores())` in an ordinary function and time that function instead.
+
+## 12.11 When is a second attempt worth making?
+
+A service that supplies marks can be busy. A moment later the same request may succeed. If you sent a name with a spelling mistake, what would waiting change?
+
+Give the [loop from section 8.12](/docs/phase-01/intermediate-python/errors-and-exceptions#812-trying-again-with-a-limit) two rules. Name the exceptions worth another attempt and set a limit that includes the first call. Wait a little before the first retry. Double the wait for each further retry to give the service more time to recover. This is called **exponential backoff**.
+
+```python title="attempts.py"
+import time
+from functools import wraps
+
+
+def retry(errors, attempts, sleep=time.sleep):
+    if type(attempts) is not int or attempts < 1:
+        raise ValueError("Allow at least one attempt.")
+
+    def decorate(function):
+        @wraps(function)
+        def wrapper(*args, **kwargs):
+            delay = 0.01
+            for number in range(1, attempts + 1):
+                try:
+                    return function(*args, **kwargs)
+                except errors:
+                    if number == attempts:
+                        raise
+                    sleep(delay)
+                    delay *= 2
+
+        return wrapper
+
+    return decorate
+```
+
+Save the decorator in `attempts.py`. The factory checks the limit when Python evaluates the line with `@retry`. Each call to the wrapper starts a fresh loop with a delay of 0.01 seconds. Why would it be a mistake to double a delay shared by all calls?
+
+The function `time.sleep` takes a number of seconds to wait. Pass `print` in its place to check the waits without sitting through them. Use `TimeoutError` to simulate a service that takes too long on every attempt.
+
+```python
+from attempts import retry
+
+
+@retry((TimeoutError,), attempts=3, sleep=print)
+def lookup(name):
+    print("Looking up", name)
+    raise TimeoutError("No reply.")
+
+
+try:
+    lookup("Riya")
+except TimeoutError as error:
+    print(error)
+```
+
+```text title="Output"
+Looking up Riya
+0.01
+Looking up Riya
+0.02
+Looking up Riya
+No reply.
+```
+
+The comma makes `(TimeoutError,)` a tuple with one exception class. The [except clause](/docs/phase-01/intermediate-python/errors-and-exceptions#85-several-except-clauses) catches instances of the listed classes and their subclasses. A `ValueError` would leave at once.
+
+On the last failure, [raise on its own](/docs/phase-01/intermediate-python/errors-and-exceptions#810-keeping-the-original-error) sends that exception back to the caller. There is no third wait. A successful call returns at once, even for a mark of zero.
+
+<Callout type="warning" title="Did the first request go through?">
+  Suppose you asked a service to add two marks. It updated 38 to 40 but the reply never reached you. Sending the same request again could give the student 42. Check whether the action is safe to repeat. Each attempt can also cost time and money. The loop sets no time limit on the call itself.
+</Callout>
+
+## 12.12 Can you use the last answer again?
+
+Two reports need Rahul's mark. You want to look it up just once. A **cache** keeps answers for reuse. What happens if a teacher corrects the mark between reports?
+
+```python
+from functools import cache
+
+results = {"Rahul": 38}
+
+
+@cache
+def lookup(name):
+    print("Reading", name)
+    return results[name]
+
+
+print(lookup("Rahul"))
+results["Rahul"] = 40
+print(lookup("Rahul"))
+lookup.cache_clear()
+print(lookup("Rahul"))
+```
+
+```text title="Output"
+Reading Rahul
+38
+38
+Reading Rahul
+40
+```
+
+The second call found an entry for `"Rahul"` and skipped the body. The saved mark was **stale**. Clearing the cache let the third call read the correction. If the answer depends on data that can change, decide when to clear the cache or do the lookup each time.
+
+The cache uses a dictionary. Each argument must be **hashable** so it can be part of a key. Python needs to be able to compare keys for equality and get a number called a **hash** from each one. That number must stay the same for the life of the key. Equal keys must have equal hashes.
+
+Try a list of marks.
+
+```python
+from functools import cache
+
+
+@cache
+def total(marks):
+    return sum(marks)
+
+
+print(total([8, 6]))
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 9, in <module>
+    print(total([8, 6]))
+TypeError: unhashable type: 'list'
+```
+
+Try `total((8, 6))`. A tuple of integers works. For two numbers the extra lookup may cost more than the addition.
+
+The cache from `functools.cache` has no size limit. Keeping arguments and results for many different requests can fill memory. To keep at most 100 entries, import `lru_cache` from `functools` and use `@lru_cache(maxsize=100)`. When a new entry needs room, the **least recently used** one goes. The limit counts entries. A single entry can still be large or go stale.
+
+## 12.13 A message at the end of a block
+
+Suppose you need a line before and after a group of calls. How can you still print the last line if one call fails?
+
+A **context manager** looks after the work you need on entering and leaving a `with` block. The decorator `contextmanager` from `contextlib` lets you make one from a generator function.
+
+```python
+from contextlib import contextmanager
+
+
+@contextmanager
+def report(name):
+    print("Opening", name)
+    try:
+        yield name
+    finally:
+        print("Closing", name)
+
+
+try:
+    with report("Results") as title:
+        print(title, "for Priya")
+        print(int("absent"))
+except ValueError:
+    print("Bad mark")
+```
+
+```text title="Output"
+Opening Results
+Results for Priya
+Closing Results
+Bad mark
+```
+
+Entering the block runs the generator up to `yield`. The value it supplies goes into `title`. On a normal exit the generator continues after `yield`. Here Python raises the exception inside the generator at the pause. The `finally` block runs before the outer handler sees the error.
+
+Unlike the [generator of names](/docs/phase-01/advanced-python/iterators-and-generators#1112-who-keeps-the-file-open), this generator must yield exactly once for a successful `with` block.
+
+## 12.14 Tools for a language model
+
+In [section 10.12](/docs/phase-01/advanced-python/type-hints#1012-how-a-library-describes-a-tool) you read the description of one function. How would you find that function again if a language model sent just its name and arguments?
+
+Keep a dictionary of the tools you choose to offer. This is a **registry**. The decorator adds an entry and returns the function unchanged. The model's request is simulated. The program calls no API.
+
+```python
+from typing import get_type_hints
+
+tools = {}
+
+
+def tool(function):
+    tools[function.__name__] = {
+        "function": function,
+        "description": function.__doc__,
+        "hints": get_type_hints(function),
+    }
+    return function
+
+
+@tool
+def passed(marks: int) -> bool:
+    """Check whether a mark reaches 40."""
+    return marks >= 40
+
+
+def call(name, arguments):
+    if not isinstance(name, str) or name not in tools:
+        raise ValueError("Unknown tool.")
+    if not isinstance(arguments, dict) or set(arguments) != {"marks"}:
+        raise ValueError("Supply just marks.")
+    marks = arguments["marks"]
+    if type(marks) is not int or not 0 <= marks <= 100:
+        raise ValueError("Invalid mark.")
+    return tools[name]["function"](**arguments)
+
+
+print(tools["passed"]["description"])
+print(tools["passed"]["hints"])
+print(tools["passed"]["function"] is passed)
+print(call("passed", {"marks": 40}))
+```
+
+```text title="Output"
+Check whether a mark reaches 40.
+{'marks': <class 'int'>, 'return': <class 'bool'>}
+True
+True
+```
+
+The first `True` tells you that the dictionary holds the very function you can call as `passed`. The second is the answer to the request. The hints describe the tool. You still have to [check the mark](/docs/phase-01/advanced-python/type-hints#105-what-came-from-the-file). Here every tool you register must take just one mark.
+
+If you already know you need `passed(40)`, write that call directly. Even a message is often clearer as a plain `print` beside one call. A decorator suits a step you want every time, whoever makes the call.
+
+## 12.15 Project: tools for student results
+
+Priya wants her latest mark and her best mark. A teacher wants a log with one line for each tool call, even if the service needs three attempts to reply. Which decorator should go on the outside of the retry loop?
+
+### Recording a call
+
+Work in a new folder. Save `actions.py` with the retry decorator from section 12.11 and a wrapper that uses [logging](/docs/phase-01/intermediate-python/errors-and-exceptions#814-logging). Record just the name of the tool. Leave student names and marks out of the log.
+
+```python title="actions.py"
+import logging
+import time
+from functools import wraps
+
+
+def retry(errors, attempts, sleep=time.sleep):
+    if type(attempts) is not int or attempts < 1:
+        raise ValueError("Allow at least one attempt.")
+
+    def decorate(function):
+        @wraps(function)
+        def wrapper(*args, **kwargs):
+            delay = 0.01
+            for number in range(1, attempts + 1):
+                try:
+                    return function(*args, **kwargs)
+                except errors:
+                    if number == attempts:
+                        raise
+                    sleep(delay)
+                    delay *= 2
+
+        return wrapper
+
+    return decorate
+
+
+def logged(function):
+    @wraps(function)
+    def wrapper(*args, **kwargs):
+        logging.info("Calling " + function.__name__)
+        return function(*args, **kwargs)
+
+    return wrapper
+```
+
+### Asking for a student's marks
+
+The service is a simulation. Its first two calls fail. After that it gives you the marks in the order the student took the tests. The last item is the latest mark.
+
+Save the second file as `results.py`. This time both tools take a name, so you can check the same argument for both. Use `sys.stdout`, the usual destination of `print`, to see the log lines and answers in order.
+
+```python title="results.py"
+import logging
+import sys
+from actions import logged, retry
+
+tools = {}
+
+
+def tool(function):
+    tools[function.__name__] = function
+    return function
+
+
+class Service:
+    def __init__(self, failures):
+        self.failures = failures
+        self.scores = {"Priya": [85, 75], "Rahul": [38, 40]}
+
+    def read(self, name):
+        if self.failures > 0:
+            self.failures -= 1
+            print("Service busy")
+            raise TimeoutError("No reply.")
+        if name not in self.scores:
+            raise ValueError("Unknown student.")
+        return self.scores[name]
+
+
+service = Service(2)
+
+
+@tool
+@logged
+@retry((TimeoutError,), attempts=3)
+def latest(name):
+    return service.read(name)[-1]
+
+
+@tool
+@logged
+@retry((TimeoutError,), attempts=3)
+def best(name):
+    return max(service.read(name))
+
+
+def call(tool_name, arguments):
+    if not isinstance(tool_name, str) or tool_name not in tools:
+        raise ValueError("Unknown tool.")
+    if not isinstance(arguments, dict) or set(arguments) != {"name"}:
+        raise ValueError("Supply just a name.")
+    name = arguments["name"]
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("Expected a student name.")
+    return tools[tool_name](name=name.strip())
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
+    requests = [
+        ("latest", {"name": "Priya"}),
+        ("best", {"name": "Priya"}),
+        ("average", {"name": "Rahul"}),
+        ("latest", {"name": 40}),
+        ("best", {"name": "Riya"}),
+    ]
+    for tool_name, arguments in requests:
+        try:
+            print(call(tool_name, arguments))
+        except (ValueError, TimeoutError) as error:
+            print(error)
+```
+
+```bash
+python results.py
+```
+
+```text title="Output"
+Calling latest
+Service busy
+Service busy
+75
+Calling best
+85
+Unknown tool.
+Expected a student name.
+Calling best
+Unknown student.
+```
+
+Follow the first request. Python already applied the decorator from `retry` to `latest` and then applied `logged` to the result. The top decorator `tool` saved the logging wrapper under `"latest"`. Both wrappers used `wraps`. Without it you could end up registering two functions under `"wrapper"` and losing the first one.
+
+The first two attempts use up the two failures. The third reads Priya's marks. The same service is ready when you ask for her best mark. Neither the unknown tool nor the number 40 gets as far as the log. Why does Riya's request get a line? Her name passes the checks. Only the service knows which students took a test.
+
+### Changing the order
+
+In `latest` only, exchange the lines starting with `@logged` and `@retry`. Run the program again. Look for three copies of `Calling latest` and just one answer. Put the decorators back and try `Service(3)`. The first request should end with `No reply.` and the next should still give you 85.
+
+## 12.16 Common errors and debugging
+
+| Symptom | What to check |
+| --- | --- |
+| The call gives you `None` | Does the wrapper return the answer? |
+| A message appears during import | Is the print inside the wrapper? |
+| A function is called `wrapper` | Did each wrapper use `wraps`? |
+| The count stays at 1 | Where do you set it to zero? |
+| A method loses its first argument | Did you pass on `self`? |
+| A tool runs without a log line | Which function did you register? |
+
+### Which function did you register?
+
+Suppose a call by name gives the right mark but you never see `Calling latest`. Put `print(tools["latest"] is latest)` just above the loop in the project. You should see `True`.
+
+Move `@tool` just below `@logged` on `latest`. Now you get `False`. The dictionary holds the retry wrapper. The name `latest` gets the logging wrapper afterwards. Both have the same `__name__`. Comparing the names would miss the mistake.
+
+## 12.17 Practical exercises
+
+Write your own version before you open a solution. For each decorator, predict what will run before the first call.
+
+### Remembering a value
+
+**Exercise 1.** Write `add_bonus` so that `add_bonus(2)` gives you a function that adds two marks. Make a second function that adds five. Try both on 38.
+
+<Question ask="Solution for exercise 1">
+
+```python
+def add_bonus(extra):
+    def adjust(marks):
+        return marks + extra
+
+    return adjust
+
+
+small = add_bonus(2)
+large = add_bonus(5)
+print(small(38), large(38))
+```
+
+```text title="Output"
+40 43
+```
+
+</Question>
+
+**Exercise 2.** Change `counted` in section 12.9 to count only calls that return normally. Decorate a function that returns `int(text)`. Try `"40"`, `"two"` and `"0"`. Handle the error in the caller.
+
+**Exercise 3.** Write a decorator that prints the answer after a successful call and lets the caller use it again. Keep the docstring. Try a keyword argument.
+
+<Question ask="Solution for exercise 3">
+
+```python
+from functools import wraps
+
+
+def show_answer(function):
+    @wraps(function)
+    def wrapper(*args, **kwargs):
+        answer = function(*args, **kwargs)
+        print("Answer:", answer)
+        return answer
+
+    return wrapper
+
+
+@show_answer
+def double(mark):
+    """Give a question twice the weight."""
+    return mark * 2
+
+
+print(double(mark=8) + 6)
+print(double.__doc__)
+```
+
+```text title="Output"
+Answer: 16
+22
+Give a question twice the weight.
+```
+
+</Question>
+
+### Following the calls
+
+**Exercise 4.** Change `label` in section 12.7 to print the label only after the call succeeds. Use it twice on one function with the labels `"First"` above `"Second"`. Which one prints first after the calculation?
+
+**Exercise 5.** A teacher opens three reports in the order A, B, A, C. There is room to save only two. Use `lru_cache` to find out whether opening B again needs another read.
+
+<Question ask="Solution for exercise 5">
+
+```python
+from functools import lru_cache
+
+
+@lru_cache(maxsize=2)
+def report(letter):
+    print("Reading", letter)
+    return "Report " + letter
+
+
+for letter in "ABACB":
+    report(letter)
+```
+
+```text title="Output"
+Reading A
+Reading B
+Reading C
+Reading B
+```
+
+Using A again made B the least recently used entry. C took its place.
+
+</Question>
+
+**Exercise 6.** Use the timer from section 12.10 on a function that adds all the marks from `scores`. Leave the timer on `scores` too. Where does `Reading marks` appear between the two times?
+
+### Checking requests
+
+**Exercise 7.** Give `retry` in section 12.11 a function that saves the waits in a list. Check the list after four failed attempts without waiting.
+
+<Question ask="Solution for exercise 7">
+  Put `waits = []` above the decorator and use `@retry((TimeoutError,), attempts=4, sleep=waits.append)`. Each call to `sleep(delay)` now adds one number to the list. After the handler, check `assert waits == [0.01, 0.02, 0.04]`. The fourth failure leaves the loop before another wait.
+</Question>
+
+**Exercise 8.** Try the project with a missing name, a blank name, an extra argument and `" Rahul "`. Run just these four requests with `Service(2)`. Which ones use up the failures?
+
+**Exercise 9.** Change `tool` in the project to raise `ValueError` if the name is already present. Try registering a second function called `best`. When does the error appear?
+
+## 12.18 Challenge: how many attempts did each tool need?
+
+The teacher wants to see how often a service failure makes the program do extra work.
+
+1. Add a decorator factory `count_in(counts)` to the project. Use the function name as a key in the dictionary you supply.
+2. Keep two dictionaries. Count each tool call in one and each attempt in the other. Count failed attempts too.
+3. Start with `Service(2)`. Ask for Priya's latest mark, her best mark and a tool that does not exist. Check for one call to each known tool, three attempts for `latest` and one for `best`.
+4. Start again with `Service(3)`. Check that the three failed attempts still count and the next tool can give you an answer.
+
+<Question ask="Hint: where does the loop start?">
+  A wrapper outside `retry` sees one call. Put another wrapper just below the line with `@retry` so the loop calls it on each attempt. Use `wraps` so that both counters see the same name.
+</Question>
+
+## 12.19 Further reading
+
+- [Function definitions](https://docs.python.org/3.13/reference/compound_stmts.html#function-definitions), for the order in which Python applies decorators.
+- [The functools module](https://docs.python.org/3.13/library/functools.html), for `wraps` and the two caches.
+- [Measuring elapsed time](https://docs.python.org/3.13/library/time.html#time.perf_counter), for what the clock measures.
+- [Parameter specifications](https://docs.python.org/3.13/library/typing.html#typing.ParamSpec), for keeping the arguments of a callable.
+- [Writing a context manager](https://docs.python.org/3.13/library/contextlib.html#contextlib.contextmanager), for what happens at `yield` when a block ends.
+
+## 12.20 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="How can two functions made by make_test remember different limits?">
+  Each call creates a separate local variable. Each inner function keeps a link to the variable from its own call.
+</Question>
+<Question ask="How would you write the effect of logged without the at sign?">
+  Follow the definition with `total = logged(total)`. The wrapper remembers the original function.
+</Question>
+<Question ask="Why can a calculation print 40 while the caller gets None?">
+  The wrapper printed the result but reached the end without returning it.
+</Question>
+<Question ask="Why do you need the stars again in the call inside a wrapper?">
+  They unpack the tuple and dictionary into the positional and keyword arguments the caller supplied.
+</Question>
+<Question ask="What can go wrong if two tools lose their names?">
+  Both can be registered under `"wrapper"`. The second entry replaces the first. Use `wraps` on each wrapper.
+</Question>
+<Question ask="Why can an import print a message before you call any tool?">
+  Python executes the definitions as it loads the module. Applying a decorator runs its body.
+</Question>
+<Question ask="What do you get when you call a decorator factory?">
+  It gives you a decorator. Python passes the function being defined to that decorator.
+</Question>
+<Question ask="Why can one log line cover three attempts?">
+  The logging wrapper runs first and calls the retry wrapper once. The loop runs inside that second wrapper.
+</Question>
+<Question ask="What does the timer miss on a generator function?">
+  It stops when it gets the generator. The work of supplying items comes later.
+</Question>
+<Question ask="Why might a cache with room for just one entry still give a wrong mark?">
+  The teacher can correct a mark while the old answer is still saved under the same name.
+</Question>
+<Question ask="Why can it be unsafe to try again after a timeout?">
+  The service may have made the change before the reply was lost. A second request could make the change again.
+</Question>
+<Question ask="What does the project check before it calls a tool?">
+  The tool must be registered. The arguments must contain just a name and its value must be a string with some text left after stripping spaces.
+</Question>
+
+The next chapter looks at asynchronous code and how a program can do other work while it waits for a reply.
