@@ -1,0 +1,1203 @@
+---
+title: The Terminal
+description: How to find your files, pass the output of one command to another and write a Python program that reports student results from a file or a pipe.
+chapter: 14
+difficulty: beginner
+studyTime: 5–7 hours
+prerequisites: [Chapter 13]
+tags: [python, terminal, shell, argparse, subprocess]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Find out why a command works in one folder and fails in another.
+- Tell which arguments a program gets from a command line.
+- List, copy, move and rename files and check a file before you delete it.
+- Find a line in one file or search several files at once.
+- Save the answer from a program and keep its error messages separate.
+- Pass the output of one command to the next.
+- Use the exit code to decide whether to run another program.
+- Give a program a setting and check which Python runs it.
+- Write a command that takes a file name, offers help and can read from a pipe.
+- Run a program from Python and check how it finished.
+
+You should already be able to run a Python script that prepares a report even when one reply is missing. If not, start with [Chapter 13](/docs/phase-01/advanced-python/async-code).
+
+## 14.1 Where are the marks?
+
+A teacher sends you two files. You put them side by side in a folder called `morning`. You run the program from the folder above `morning`. Python finds the program. Why does the program say it cannot find the marks?
+
+Try it. Open a terminal in your project as you did in [section 1.7](/docs/phase-01/introduction-to-programming/introduction-to-python#17-installing-python-and-setting-up-the-environment). On macOS and Linux, if you use `python3` to run Python, use it wherever you see `python` in a command.
+
+Make a new practice folder with `mkdir`. If you already have a folder called `terminal-practice`, choose a new name. Enter the commands one line at a time.
+
+```bash
+mkdir terminal-practice
+cd terminal-practice
+mkdir morning
+```
+
+In VS Code, save these three lines as `marks.txt` inside `morning`.
+
+```text title="morning/marks.txt"
+38
+40
+75
+```
+
+Save `count.py` beside it.
+
+```python title="morning/count.py"
+try:
+    with open("marks.txt", encoding="utf-8") as file:
+        print("Marks:", sum(1 for line in file))
+except FileNotFoundError:
+    print("Cannot find marks.txt")
+```
+
+Leave the terminal in `terminal-practice`.
+
+```bash
+python morning/count.py
+```
+
+```text title="Output"
+Cannot find marks.txt
+```
+
+Which line printed the message? You got as far as the `except` in `count.py`. You know that Python started and that it read the right program. Now try this.
+
+```bash
+cd morning
+python count.py
+```
+
+```text title="Output"
+Marks: 3
+```
+
+You changed no Python code. In the first run you gave Python directions to the program. The call to `open` still looked for `terminal-practice/marks.txt`. In the second run both searches started in `morning`.
+
+## 14.2 Who reads the command?
+
+Look at the line where you can type again. On Windows you might see this.
+
+```text title="Example output"
+PS C:\Users\priya\terminal-practice\morning>
+```
+
+The part already on the line is the **prompt**. Yours might end in `%` or `$`. It can show the current folder and the name of a virtual environment. Leave it out when you copy a command.
+
+The **terminal** is the window where you type and see the reply. The **shell** is the program that reads your command line. Here you will use Windows PowerShell 5.1 on Windows, zsh on macOS or bash on Linux.
+
+Who changed the folder in the last example? The shell did. It can carry out `cd` itself. For `python count.py` it has to find a program to start. When Python finishes, the shell gives you another prompt.
+
+If you see `>>>`, Python is waiting for Python code. Use `exit()` there to get back to the shell.
+
+### How many arguments did you give?
+
+Suppose you want a report called Morning test. Does the program get one title or two words?
+
+Save `words.py` in the current folder. The list `sys.argv` holds the name you used for the script and the arguments that came after it.
+
+```python title="words.py"
+import sys
+
+print(sys.argv)
+```
+
+```bash
+python words.py Morning test --limit 40
+```
+
+```text title="Output"
+['words.py', 'Morning', 'test', '--limit', '40']
+```
+
+```bash
+python words.py "Morning test" --limit 40
+```
+
+```text title="Output"
+['words.py', 'Morning test', '--limit', '40']
+```
+
+Read the second command from left to right.
+
+1. `python` is the program to start. Its first argument tells it which script to run.
+2. The quotes keep `Morning test` together as one **argument**. Use them around a path with spaces too. The quotes themselves are gone from the list.
+3. An **option** lets you change how a command works. Here you intend `--limit` to set a limit. So far the script just prints the two strings `'--limit'` and `'40'`. Who will turn the second one into a number?
+
+Try `echo "Morning test"`. The shell displays the words. Several short commands work in all three shells. In PowerShell, `echo` is another name, or **alias**, for `Write-Output`. The options you can use with the same short name can differ between shells.
+
+## 14.3 Which folder are you in?
+
+Before you try another path, ask the shell where it will start. Use `pwd` to show the current folder and `ls` to list its contents.
+
+```bash
+pwd
+ls
+```
+
+```text title="Example output"
+/Users/priya/terminal-practice/morning
+count.py  marks.txt  words.py
+```
+
+PowerShell usually gives you a table with extra information such as the date and size. Look for the names in the last column.
+
+The [paths from section 7.2](/docs/phase-01/intermediate-python/files-and-persistence#72-paths-and-the-current-folder) work here too. The full path from `pwd` is an **absolute path**. You can give it to `cd` from another folder. On Windows it might start with `C:\Users\priya`. Use your own path.
+
+### Going up one folder
+
+Try two **relative paths** from `morning`. A single dot stands for the current folder. Two dots stand for its parent. Which command will list `morning` itself?
+
+```bash
+ls .
+ls ..
+cd ..
+pwd
+```
+
+The first list includes `count.py`. The second includes `morning`. Only `cd ..` changes the current folder. You are back in `terminal-practice`.
+
+```bash
+ls morning
+pwd
+```
+
+You saw the files again. Where are you now? You can look inside a folder without going into it.
+
+<KeyIdea>Read a relative path from the last folder you entered. Running a script inside another folder leaves the shell where it was.</KeyIdea>
+
+### Finding your way back
+
+Your **home folder** is the folder for your user account. At the start of a path in the shell, `~` stands for that folder. Use `cd ~` to go home. If you made `terminal-practice` directly inside your home folder, you can reach it from any folder with `cd ~/terminal-practice`.
+
+Keep the full path to `terminal-practice` from `pwd`. If you lose your place, type `cd`, a space and that path in quotes.
+
+### Looking for a hidden file
+
+Why might a folder you used in [section 6.12](/docs/phase-01/intermediate-python/modules-and-packages#612-virtual-environments) be missing from a list? Try a list that includes hidden items.
+
+```bash title="Windows (PowerShell)"
+ls -Force
+```
+
+```bash title="macOS and Linux"
+ls -a
+```
+
+On macOS and Linux the usual list leaves out names starting with a dot, including `.venv`. On Windows a file can have a hidden setting. A dot at the start of the name alone does not hide it from PowerShell.
+
+<Callout type="tip" title="Keep the practice files together">
+  Keep all the copies and changes inside `terminal-practice`. When you need a fresh practice folder, start there, make an empty folder with `mkdir` and enter it with `cd`. Use `cd ..` to come back.
+</Callout>
+
+## 14.4 Keeping the original file
+
+You want to try a correction without changing the teacher's copy. Start in `terminal-practice`. Make one folder for this example and another inside it for the copy.
+
+```bash
+mkdir copies
+cd copies
+mkdir review
+pwd
+ls
+```
+
+Check that the path ends in `terminal-practice/copies` or `terminal-practice\copies` and that you see just `review`. Save this file in `copies`.
+
+```text title="marks.txt"
+38
+40
+75
+```
+
+### Which name comes first?
+
+Give the command the file you have first and the place you want the copy second. Check that the new name is free. A copy or a move can replace an existing file.
+
+```bash title="Windows (PowerShell)"
+Copy-Item marks.txt draft.txt
+Move-Item draft.txt review
+ls
+ls review
+```
+
+```bash title="macOS and Linux"
+cp marks.txt draft.txt
+mv draft.txt review
+ls
+ls review
+```
+
+Where is `draft.txt`? The copy gave you two files in `copies`. The move put just the second one inside `review`. You still have `marks.txt` where you started.
+
+Now change the name of the copy. On macOS and Linux you use the move command again. This time the destination is a new file name in the same folder.
+
+```bash title="Windows (PowerShell)"
+Rename-Item review/draft.txt checked.txt
+```
+
+```bash title="macOS and Linux"
+mv review/draft.txt review/checked.txt
+```
+
+Look at the second argument to `Rename-Item`. It takes just the new name. What would happen on Linux if you left `review/` off the second argument to `mv`? You would move the file back into `copies` as you renamed it.
+
+### Checking before you delete
+
+The teacher decides to keep the old marks. Use `cat` to read the copy before you remove it.
+
+```bash
+pwd
+ls review/checked.txt
+cat review/checked.txt
+```
+
+Check the folder, the name and the three marks. Check that `ls marks.txt` still finds the original. If anything differs, stop here.
+
+<Callout type="warning" title="Can you get the copy back?">
+  `rm` does not put a file in the Recycle Bin or Trash. You may have no way to get it back. Never paste a delete command you do not understand. Check the path first, even if you used the same command yesterday.
+</Callout>
+
+Remove just the practice copy you checked. In PowerShell `rm` is a short name for `Remove-Item`.
+
+```bash
+rm review/checked.txt
+ls review
+cat marks.txt
+```
+
+```text title="Output"
+38
+40
+75
+```
+
+The empty folder contributed no names to the output. All three lines came from the original.
+
+## 14.5 How much do you need to type?
+
+Stay in `copies` for a moment. Suppose you want to read `marks.txt` again.
+
+- Type `cat ma` and press Tab. With just one matching name the shell can finish it for you. This is called **completion**. Check the name before you press Enter.
+- Press the Up arrow to bring back a command from the **history** of commands you ran. Press it again to go further back. Use the Down arrow to come forward. You can edit the line before you run it.
+- If you have typed the wrong command, try Ctrl+C before you press Enter. With no text selected this usually clears the line.
+
+What if you already pressed Enter? Try a program that waits for an answer. Save it in a fresh practice folder.
+
+```python title="wait.py"
+name = input("Student name: ")
+print(name)
+```
+
+Run `python wait.py`. At `Student name:` press Ctrl+C. Look for the shell prompt again. Python usually reports `KeyboardInterrupt`. If the terminal ends the input instead, you may see `EOFError`.
+
+Ctrl+C asks the running program to stop. A program can handle the interruption. Any changes it has already written to a file can still be there.
+
+## 14.6 Which files mention Rahul?
+
+Suppose a teacher wants every line about Rahul from the morning and afternoon tests. Start in a fresh practice folder. Save two short files.
+
+```text title="test-morning.txt"
+Priya 85
+Rahul 38
+Amit 40
+```
+
+```text title="test-afternoon.txt"
+Rahul 45
+Riya 75
+```
+
+First read the whole morning file.
+
+```bash
+cat test-morning.txt
+```
+
+```text title="Output"
+Priya 85
+Rahul 38
+Amit 40
+```
+
+### Looking for text inside a file
+
+Ask for just the lines containing `Rahul`. Keep the line number so that you can find the mark again.
+
+```bash title="Windows (PowerShell)"
+Select-String -Path test-morning.txt -Pattern Rahul -SimpleMatch -CaseSensitive
+```
+
+```text title="Output"
+test-morning.txt:2:Rahul 38
+```
+
+```bash title="macOS and Linux"
+grep -n -F Rahul test-morning.txt
+```
+
+```text title="Output"
+2:Rahul 38
+```
+
+Both answers tell you to look at line 2. In `grep` the option `-n` asks for the number. PowerShell gives you the file name too.
+
+The options `-SimpleMatch` and `-F` ask for the text as you wrote it. Without them some characters, such as a dot, can have a special meaning in a search. By default `Select-String` also finds `rahul`. Use `-CaseSensitive` to make the capital letter matter as it does in `grep`.
+
+### Looking for a name among files
+
+What part of the two file names stays the same? Try this first.
+
+```bash
+ls test-*.txt
+```
+
+```text title="Example output"
+test-afternoon.txt  test-morning.txt
+```
+
+The star is a **wildcard**. Here it can stand for any number of characters, even none. A file called `test-.txt` would match. A file called `marks.txt` would stay out.
+
+Use the same pattern for the files to search.
+
+```bash title="Windows (PowerShell)"
+Select-String -Path test-*.txt -Pattern Rahul -SimpleMatch -CaseSensitive
+```
+
+```bash title="macOS and Linux"
+grep -n -F Rahul test-*.txt
+```
+
+```text title="Example output"
+test-afternoon.txt:1:Rahul 45
+test-morning.txt:2:Rahul 38
+```
+
+There are two searches here. In bash and zsh the shell finds the matching file names before `grep` starts. In PowerShell `Select-String` understands the pattern you give to `-Path`. Then each command looks for `Rahul` in the contents. A line about `Rahul` in `notes.txt` would never reach the second search.
+
+Try `ls` with a pattern before you use it in another command. For a deletion, give the exact name of the file you checked.
+
+## 14.7 Where does the answer go?
+
+A teacher wants a file of marks to use in the next calculation. You also want a message to tell you if a student missed the test. What would happen if the next program tried to turn that message into an integer?
+
+Give the two kinds of output different destinations. Save this in a new practice folder.
+
+```python title="scores.py"
+import sys
+
+for name, mark in [("Rahul", 38), ("Amit", None), ("Priya", 85)]:
+    if mark is None:
+        print("No mark for", name, file=sys.stderr)
+    else:
+        print(mark)
+```
+
+```bash
+python scores.py
+```
+
+```text title="Example output"
+38
+No mark for Amit
+85
+```
+
+The usual destination of `print` is **standard output**, or `sys.stdout`. You used it for [log messages in Chapter 12](/docs/phase-01/advanced-python/decorators#1215-project-tools-for-student-results). Here you keep it for the marks. The message goes to **standard error**, or `sys.stderr`. Each sequence of data is called a **stream**.
+
+Both usually reach the terminal. Each can hold on to some text before sending it on. You may see the message before either mark.
+
+### Saving just the marks
+
+Use `>` to send standard output to a file. This is called **redirection**. Choose a new name in your practice folder.
+
+<Callout type="warning" title="What if the file already exists?">
+  With the usual shell settings `>` replaces the contents. You can lose the old answer even if the program fails. Never use the input file as the destination of `>`.
+</Callout>
+
+```bash
+python scores.py > saved.txt
+cat saved.txt
+```
+
+```text title="Output"
+No mark for Amit
+38
+85
+```
+
+Which command printed 38 on the screen? It was `cat`. The first command sent only the message to the terminal. The file contains two lines.
+
+Use `>>` to add a line at the end. Then try `>` again on this practice file.
+
+```bash
+echo 40 >> saved.txt
+cat saved.txt
+echo 75 > saved.txt
+cat saved.txt
+```
+
+```text title="Output"
+38
+85
+40
+75
+```
+
+The first three lines came from the first `cat`. Only 75 is left for the second one. Both operators can create a file if it is missing.
+
+### Can Python read the file?
+
+You see 75 either way. Are the bytes the same? In Windows PowerShell 5.1, `>` and `>>` normally create text files in UTF-16 little endian. Even the file containing just 75 can give you a `UnicodeDecodeError` if you open it as UTF-8.
+
+For a file another Python program needs to read as [UTF-8](/docs/phase-01/intermediate-python/files-and-persistence#76-text-and-utf-8), you can have Python write it directly. Save `save.py` beside `scores.py`.
+
+```python title="save.py"
+with open("one.txt", "w", encoding="utf-8") as file:
+    print(75, file=file)
+
+with open("one.txt", encoding="utf-8") as file:
+    print(int(file.readline()))
+```
+
+```bash
+python save.py
+```
+
+```text title="Output"
+75
+```
+
+Here the first `print` writes to the file you opened. The shell never has to choose an encoding for that file.
+
+## 14.8 Can you leave out the file?
+
+In the last section you saved some marks and then read them back. Suppose all you need is the total. Can one program give the marks straight to another?
+
+In the [pipeline in section 11.9](/docs/phase-01/advanced-python/iterators-and-generators#119-from-a-line-in-a-file-to-a-name) one generator supplied names to the next. Here the two steps are separate commands. A **pipe**, written `|`, joins them.
+
+Start with the receiving end. Save `total.py` in a new practice folder. Loop over **standard input**, or `sys.stdin`, as you would [loop over an open file](/docs/phase-01/intermediate-python/files-and-persistence#75-reading-one-line-at-a-time).
+
+```python title="total.py"
+import sys
+
+total = 0
+for line in sys.stdin:
+    total += int(line)
+print("Total:", total)
+```
+
+```bash
+echo 38 | python total.py
+```
+
+```text title="Output"
+Total: 38
+```
+
+Now give it two lines. Save this second program beside `total.py`.
+
+```python title="send.py"
+import sys
+
+print(38)
+print("One mark missing", file=sys.stderr)
+print(85)
+```
+
+```bash
+python send.py | python total.py
+```
+
+```text title="Example output"
+One mark missing
+Total: 123
+```
+
+<Diagram
+  code={`flowchart TD
+  A["Run send.py"] -->|"Standard output"| B["38 and 85"]
+  A -->|"Standard error"| C["One mark missing"]
+  B -->|"Pipe"| D["Standard input of total.py"]
+  D --> E["Total of 123"]
+  C --> F["Terminal"]
+  E --> F`}
+  caption="Only the two marks go through the pipe"
+  description="The message about the missing mark goes to the terminal. The two marks go to the second program. It adds them and displays the total in the terminal."
+/>
+
+The pipe takes standard output from the command on the left and supplies it as standard input to the one on the right. Try moving the message to standard output. Which call to `int` will fail?
+
+What ends the loop? Once the sending end closes and you have read the last line, there is no more input. If you run `python total.py` on its own in the terminal, it can wait for you to type another line. Use Ctrl+C to interrupt it.
+
+In bash and zsh a pipe carries bytes. PowerShell can pass whole objects between its own commands. Windows PowerShell 5.1 converts the lines it sends to an external program such as Python to bytes. Its usual encoding for that step is ASCII. These digits work, but you can lose letters in a name. Use a UTF-8 file for names if you are unsure.
+
+<Callout type="note" title="Does PowerShell put \ufeff before your first number?">
+  On some Windows computers the terminal is set to use UTF-8 for input. Windows PowerShell 5.1 can then send an invisible mark before the first line of a pipe. `int` rejects it, and the error shows `'\ufeff38\n'`. Enter `[Console]::InputEncoding = [Text.Encoding]::ASCII` and run the command again. This changes only the terminal you have open.
+</Callout>
+
+## 14.9 Did the command work?
+
+Suppose the next command prepares a certificate. Should it run if you could not read the mark? You could look for an error message. How would another program know what words to look for?
+
+A program can give the shell a number when it finishes. This is its **exit code**. By convention zero means success. The program decides what the other numbers mean.
+
+Save `check.py` in a new practice folder. Ask for one mark. Use `sys.exit(1)` to end the script with code 1 if the mark is missing or invalid. Remember that the script name takes the first place in `sys.argv`.
+
+```python title="check.py"
+import sys
+
+if len(sys.argv) != 2:
+    print("Supply one mark.", file=sys.stderr)
+    sys.exit(1)
+
+try:
+    mark = int(sys.argv[1])
+except ValueError:
+    print("Expected a whole number.", file=sys.stderr)
+    sys.exit(1)
+
+if not 0 <= mark <= 100:
+    print("Mark outside the range.", file=sys.stderr)
+    sys.exit(1)
+
+print("Valid mark:", mark)
+```
+
+```bash
+python check.py 105
+```
+
+```text title="Error"
+Mark outside the range.
+```
+
+Ask for the code straight away.
+
+```bash title="Windows (PowerShell)"
+echo $LASTEXITCODE
+```
+
+```bash title="macOS and Linux"
+echo $?
+```
+
+```text title="Output"
+1
+```
+
+PowerShell keeps the code from the last external program in `$LASTEXITCODE`. In bash and zsh `$?` gives you the status of the last pipeline, even one with just one command. Another command such as `echo` changes it. PowerShell's own `$?` gives a true or false answer.
+
+```bash
+python check.py 0
+```
+
+```text title="Output"
+Valid mark: 0
+```
+
+Check the code again. This time it is 0. Try 38. The program still reaches the end normally and gives you 0. A student can fail the test and the program can succeed.
+
+<KeyIdea>Writing to `sys.stderr` tells a person what went wrong. Use `sys.exit(1)` to report failure to the caller. Printing a message alone leaves the exit code unchanged.</KeyIdea>
+
+### Running a second command
+
+If you want two commands to run one after another, enter them on separate lines. To run the second only after the first succeeds, check the code.
+
+```bash title="Windows (PowerShell)"
+python check.py 38
+if ($LASTEXITCODE -eq 0) { echo "Ready to report" }
+```
+
+```bash title="macOS and Linux"
+python check.py 38 && echo "Ready to report"
+```
+
+```text title="Output"
+Valid mark: 38
+Ready to report
+```
+
+In PowerShell `-eq` tests for equality. The braces enclose the command to run when the test succeeds. In bash and zsh `&&` makes the second command depend on the first. Windows PowerShell 5.1 does not accept `&&`. Try 105 in place of 38. Which line disappears?
+
+## 14.10 A setting for one terminal
+
+The same report needs a different heading in the afternoon. How can you give every program you start in this terminal the same heading?
+
+Set an **environment variable**. It has a name and a text value. Read it back in the same shell.
+
+```bash title="Windows (PowerShell)"
+$env:TESORO_TEST = "Afternoon"
+echo $env:TESORO_TEST
+```
+
+```bash title="macOS and Linux"
+export TESORO_TEST="Afternoon"
+echo "$TESORO_TEST"
+```
+
+```text title="Output"
+Afternoon
+```
+
+In bash and zsh `export` makes the value available to programs you start from that shell. Leave out the spaces around `=` there.
+
+Save `heading.py` in a fresh practice folder. Use `os.environ.get` as you would use `get` on a dictionary. Supply a heading to use when the name is missing.
+
+```python title="heading.py"
+import os
+
+print(os.environ.get("TESORO_TEST", "Morning"))
+```
+
+```bash
+python heading.py
+```
+
+```text title="Example output"
+Afternoon
+```
+
+Open a separate terminal from the editor and run the same file from the same folder. If you had no setting for `TESORO_TEST` to begin with, you should see `Morning`. Go back to the first terminal. You still have `Afternoon`. The commands changed just that shell's environment. Programs it starts inherit a copy. Closing the shell loses its change.
+
+### A value you must keep private
+
+A service can give you an **API key** to identify the account making a request. Someone who gets the key might use the service at your expense. If you put the key in a Python file, giving someone the program gives them the key too.
+
+Use only this fictional value for practice.
+
+```bash title="Windows (PowerShell)"
+$env:TESORO_API_KEY = "fictional-key"
+```
+
+```bash title="macOS and Linux"
+export TESORO_API_KEY="fictional-key"
+```
+
+How can you check that the value reached Python without showing it? Save `key.py` beside `heading.py`.
+
+```python title="key.py"
+import os
+
+key = os.environ.get("TESORO_API_KEY")
+if not key:
+    print("Missing API key.")
+else:
+    print("Key supplied.")
+```
+
+```bash
+python key.py
+```
+
+```text title="Example output"
+Key supplied.
+```
+
+This checks only that you have a nonempty value. The program makes no request to a service.
+
+<Callout type="warning" title="Who else could read the key?">
+  Never print a real key or commit it to the project's history. A command you type can stay in shell history. For a real key use your development tool's secret settings if available to supply the environment variable. Any program you start with that variable can read it too.
+</Callout>
+
+## 14.11 Which Python did you start?
+
+A package you [installed with pip](/docs/phase-01/intermediate-python/modules-and-packages#611-third-party-packages) works in one terminal. In another you get `ModuleNotFoundError`. Before installing it again, compare the two terminals.
+
+```bash title="Windows (PowerShell)"
+Get-Command python
+```
+
+```bash title="macOS and Linux"
+which python
+```
+
+On Windows look under `Source` for an application. On macOS or Linux you might see a path like this.
+
+```text title="Example output"
+/Users/priya/school/.venv/bin/python
+```
+
+To find an external program named `python` the shell can search the folders in the environment variable `PATH` in order. [Activating a virtual environment](/docs/phase-01/intermediate-python/modules-and-packages#612-virtual-environments) puts its folder of programs near the front.
+
+If the path is too long for the table, ask the running interpreter itself. Use `python -c "import sys; print(sys.executable)"`. The option `-c` gives Python code to run in place of a file.
+
+If you see `command not found` or PowerShell says the name is not recognized, check the spelling first. The program may be missing or its folder may be absent from `PATH`. If Python itself says `can't open file`, which search has already succeeded?
+
+Use an ordinary account for these examples because administrator rights let a command change files that affect other users. On macOS and Linux `sudo` can run a command with higher privileges, so do not add it just to make an error disappear.
+
+With permission and an account on a remote computer, you can use `ssh` to open a shell there, where `pwd` and `ls` refer to that computer.
+
+## 14.12 Who checks the arguments?
+
+A teacher wants to ask whether 38 passes. Usually the limit is 40. Sometimes it is 35. Should the teacher have to remember that the number at position 2 in `sys.argv` is the limit? What if you also allow a shorter answer?
+
+Use the standard library module `argparse`. Give an **argument parser** the rules for the command. Its `parse_args` method reads the arguments after the script name and gives you an object with an attribute for each one.
+
+Save `grade.py` in a new practice folder.
+
+```python title="grade.py"
+import argparse
+
+parser = argparse.ArgumentParser()
+parser.add_argument("mark", type=int, help="student mark")
+parser.add_argument("--limit", type=int, default=40, help="pass mark")
+parser.add_argument("--short", action="store_true", help="omit the mark")
+args = parser.parse_args()
+
+result = "Pass" if args.mark >= args.limit else "Fail"
+if args.short:
+    print(result)
+else:
+    print(args.mark, result)
+```
+
+```bash
+python grade.py 38
+```
+
+```text title="Output"
+38 Fail
+```
+
+```bash
+python grade.py 38 --short --limit 35
+```
+
+```text title="Output"
+Pass
+```
+
+Follow the three calls to `add_argument`.
+
+- `mark` is a **positional argument**. Its place tells the parser which value you mean. Here it is required. The parser converts `"38"` to an integer.
+- The option `--limit` takes the number after it. When you leave it out, `args.limit` has the default value 40.
+- The **flag** `--short` takes no value. With `action="store_true"` you get `True` when it is present and `False` when you leave it out.
+
+### Asking the program for help
+
+Where did you write the code to handle `--help`? Try it without a mark.
+
+```bash
+python grade.py --help
+```
+
+```text title="Output"
+usage: grade.py [-h] [--limit LIMIT] [--short] mark
+
+positional arguments:
+  mark           student mark
+
+options:
+  -h, --help     show this help message and exit
+  --limit LIMIT  pass mark
+  --short        omit the mark
+```
+
+The parser adds the help option. Square brackets in the usage line show what you can leave out. The word `LIMIT` stands for a value you supply. The spacing can vary with the terminal width and the Python version.
+
+```bash
+python grade.py 38 --limit low
+```
+
+```text title="Error"
+usage: grade.py [-h] [--limit LIMIT] [--short] mark
+grade.py: error: argument --limit: invalid int value: 'low'
+```
+
+The parser writes the error to standard error and exits with code 2. You never get as far as the comparison. Now try `python grade.py 38 --limit 105`. That still gives you a whole number. In the project you will check the range yourself.
+
+## 14.13 Running a command from Python
+
+You already have a program that checks a file. Another Python program needs to know whether the check succeeded. How can it get the exit code?
+
+In a fresh practice folder save this small check as `exists.py`. You will give it a file name that includes a space.
+
+```python title="exists.py"
+import sys
+from pathlib import Path
+
+if not Path(sys.argv[1]).is_file():
+    sys.exit(1)
+```
+
+Save the program that calls it beside it as `run_check.py`.
+
+```python title="run_check.py"
+import subprocess
+import sys
+
+command = [sys.executable, "exists.py", "Morning test.txt"]
+result = subprocess.run(command)
+print("Exit code:", result.returncode)
+```
+
+```bash
+python run_check.py
+```
+
+```text title="Output"
+Exit code: 1
+```
+
+There is no such file yet. The first item in the list starts the same Python you are using. The name with a space is already one item. The call to `subprocess.run` waits for the program to finish. Its result has the exit code in `returncode`. Make a file called `Morning test.txt` and run `run_check.py` again. You should get 0.
+
+<Callout type="warning" title="Who chose the command?">
+  With `shell=True` a shell can read part of a string supplied from outside your program as another command. Keep the program fixed and pass checked arguments in a list. A list still lets a program do harm if you give it the wrong instructions. If a language model suggests a command, show the command and its arguments to a person for approval before running it.
+</Callout>
+
+## 14.14 Project: a report from a file or a pipe
+
+A teacher has a file with one mark per student. Another teacher has a program that prints the marks. Both want a count, an average and the number who passed. How many versions of the calculation do you need?
+
+### Making a small file to check by hand
+
+Work in a new practice folder. Save `sample.py` and run it once. Include a mark exactly on the usual limit.
+
+```python title="sample.py"
+with open("marks.txt", "w", encoding="utf-8") as file:
+    for mark in [38, 40, 75]:
+        print(mark, file=file)
+print("Saved marks.txt")
+```
+
+```bash
+python sample.py
+```
+
+```text title="Output"
+Saved marks.txt
+```
+
+The three marks add up to 153. Expect an average of 51 and two passes at 40. What should change if you raise the limit to 50?
+
+### Giving the calculation a source of lines
+
+Use a file name as the positional argument. Agree that a single `-` in its place means standard input. You have to give the dash that meaning in your own code.
+
+Save this as `results.py`. Read to the end before printing any part of the report. If the last mark is wrong, you do not want to give the teacher an average for just the first two.
+
+```python title="results.py"
+import argparse
+import sys
+
+
+def summarise(lines, limit):
+    count = 0
+    total = 0
+    passed = 0
+    for number, line in enumerate(lines, start=1):
+        try:
+            mark = int(line)
+        except ValueError as error:
+            message = f"Line {number}: expected a whole number."
+            raise ValueError(message) from error
+        if not 0 <= mark <= 100:
+            raise ValueError(f"Line {number}: mark outside 0 to 100.")
+        count += 1
+        total += mark
+        if mark >= limit:
+            passed += 1
+
+    if count == 0:
+        raise ValueError("No marks.")
+    return count, total / count, passed
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("source", help="file name or - for standard input")
+    parser.add_argument("--pass-mark", type=int, default=40, help="default 40")
+    args = parser.parse_args()
+    if not 0 <= args.pass_mark <= 100:
+        parser.error("pass mark must be from 0 to 100")
+
+    try:
+        if args.source == "-":
+            report = summarise(sys.stdin, args.pass_mark)
+        else:
+            with open(args.source, encoding="utf-8") as file:
+                report = summarise(file, args.pass_mark)
+    except FileNotFoundError:
+        print("File not found:", args.source, file=sys.stderr)
+        return 1
+    except UnicodeDecodeError:
+        print("Cannot decode the input.", file=sys.stderr)
+        return 1
+    except (OSError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 1
+
+    count, average, passed = report
+    print("Count:", count)
+    print(f"Average: {average:.2f}")
+    print("Passed:", passed)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+```
+
+Follow a run with a file name.
+
+1. The parser changes the hyphen in `--pass-mark` to an underscore in `args.pass_mark`. Use `parser.error` for a number outside the allowed range. It reports a mistake in the command just as the parser does for a word in place of a number.
+2. The `with` block keeps the file open for the whole calculation. The loop keeps three running totals. It needs no list of all the marks.
+3. On a blank line `int` raises `ValueError`. You [keep the original error](/docs/phase-01/intermediate-python/errors-and-exceptions#810-keeping-the-original-error) and add the line number to the message you give the teacher. An empty file never enters the loop, so you need a separate check before dividing.
+4. On success `main` returns 0. On a problem reading the marks it reports the problem and returns 1. The last line gives that number to `sys.exit`. Just calling `main()` would lose the number it returned.
+
+### Trying the two pass marks
+
+```bash
+python results.py marks.txt
+```
+
+```text title="Output"
+Count: 3
+Average: 51.00
+Passed: 2
+```
+
+```bash
+python results.py marks.txt --pass-mark 50
+```
+
+```text title="Output"
+Count: 3
+Average: 51.00
+Passed: 1
+```
+
+Only 75 reaches 50. The average still includes all three marks. The `.2f` displays two places after the decimal point.
+
+### Which mistake did you make?
+
+Try a missing file. Check the exit code as in section 14.9 before you run the next command.
+
+```bash
+python results.py missing.txt
+```
+
+```text title="Error"
+File not found: missing.txt
+```
+
+```bash
+python results.py marks.txt --pass-mark 101
+```
+
+```text title="Error"
+usage: results.py [-h] [--pass-mark PASS_MARK] source
+results.py: error: pass mark must be from 0 to 100
+```
+
+You should get 1 for the missing file and 2 for the bad option. What if you give both `missing.txt` and a limit of 101? You get 2. The program checks the option before it tries to open the file.
+
+### Reading the same marks through a pipe
+
+```bash
+cat marks.txt | python results.py -
+```
+
+```text title="Output"
+Count: 3
+Average: 51.00
+Passed: 2
+```
+
+This time `cat` opens the file. The loop in `summarise` gets its lines from `sys.stdin`. The dash takes the place of the file name, so you can use the same option after it. Check that you get one pass with `--pass-mark 50`.
+
+Try `echo absent | python results.py -`. You should see `Line 1: expected a whole number.` on standard error and no report. If the sender gives you just two good marks and stops early, can the receiver tell that a third mark was due? It would need more information, such as the expected count.
+
+## 14.15 Common errors and debugging
+
+| Symptom | What to check |
+| --- | --- |
+| Command not found | Which name did you put first? |
+| Python cannot open the script | Does `ls` show it from here? |
+| The script cannot find the marks | Where does its relative path start? |
+| Too many arguments | Did you quote the whole file name? |
+| A number from a pipe starts with `\ufeff` | Did you try the setting in section 14.8? |
+| The program seems to wait | Is anything supplying standard input? |
+| An old answer disappeared | Did you use `>` twice? |
+| Python cannot decode a file | Which program wrote it and in what encoding? |
+| An installed package is missing | Which interpreter did you start? |
+
+### Why did you get a zero?
+
+Suppose the teacher sees an error and the next command still runs. Try this version in a fresh practice folder.
+
+```python title="missing.py"
+import sys
+
+
+def main():
+    print("No marks.", file=sys.stderr)
+    return 1
+
+
+main()
+```
+
+```bash
+python missing.py
+```
+
+```text title="Error"
+No marks.
+```
+
+Read the exit code immediately. You should get 0. Change the last line to `sys.exit(main())` and try again. The message is identical. Only the code changes. When you check a command that can fail, look at the answer, the message and the exit code separately.
+
+## 14.16 Practical exercises
+
+Try each exercise before you open a solution. Keep your files in new folders inside `terminal-practice`. When you use a program from another section, save a fresh copy there.
+
+### Finding files and lines
+
+**Exercise 1.** Make a folder called `morning test`. Enter it, list the parent without leaving it and check where you are.
+
+<Question ask="Solution for exercise 1">
+
+```bash
+mkdir "morning test"
+cd "morning test"
+ls ..
+pwd
+```
+
+The list includes `morning test`. The path still ends with that name.
+
+</Question>
+
+**Exercise 2.** Save `marks.txt` with one mark of 40. Make a folder called `review`. Copy the file into it and rename the copy to `final marks.txt`. From the folder above `review`, read both files. Check that each still has one line.
+
+**Exercise 3.** Save the two test files from section 14.6. Look for lines containing `Riya` in all files whose names start with `test-` and end with `.txt`. Ask for the line number.
+
+<Question ask="Solution for exercise 3">
+
+```bash title="Windows (PowerShell)"
+Select-String -Path test-*.txt -Pattern Riya -SimpleMatch -CaseSensitive
+```
+
+```bash title="macOS and Linux"
+grep -n -F Riya test-*.txt
+```
+
+Look for line 2 of `test-afternoon.txt`. Both files were searched.
+
+</Question>
+
+### Following the output
+
+**Exercise 4.** Use `echo` to save 38 and then add 40 to a new file. Check its contents. Give the lines to `total.py` from section 14.8 through a pipe. Now replace both lines with 75 and check the total again.
+
+**Exercise 5.** Write a program that reads lines from standard input and prints the number of nonblank lines. Give it one name through a pipe.
+
+<Question ask="Solution for exercise 5">
+
+```python title="names.py"
+import sys
+
+count = 0
+for line in sys.stdin:
+    if line.strip():
+        count += 1
+print(count)
+```
+
+```bash
+echo Rahul | python names.py
+```
+
+```text title="Output"
+1
+```
+
+</Question>
+
+**Exercise 6.** Give `check.py` from section 14.9 the word `absent`. Send standard output to a new file. Check the exit code, then read the file. Repeat with 40 and another new file. Where did each message go?
+
+### Changing a command
+
+**Exercise 7.** In `grade.py` add a flag `--upper` to print `PASS` or `FAIL`. Check that you can use it together with `--short`.
+
+<Question ask="Solution for exercise 7">
+  Before `parse_args` add `parser.add_argument("--upper", action="store_true")`. After you set `result`, write `if args.upper:` with `result = result.upper()` indented below it. Try `python grade.py 38 --short --upper`. You should see just `FAIL`.
+</Question>
+
+**Exercise 8.** Make a file with 38, a blank line and 75 on separate lines. Run the project on it, first by name and then through a pipe. Check the line number and exit code both times. Replace the blank line with zero. What average do you get?
+
+**Exercise 9.** Add a highest mark to the project. Keep just one more number in the loop. Try a file with only a zero, the original three marks and an empty file. Check that the last one still gives you no report.
+
+## 14.17 Challenge: did all the marks arrive?
+
+The teacher knows how many students took the test. A program sending the marks might stop early or send the last mark twice.
+
+1. Add an option `--expected` to the project. If you leave it out, the program should work as before.
+2. Require a positive whole number when you supply the option. Use exit code 2 for a mistake in the option.
+3. If the count differs, report the expected and actual counts on standard error. Give the caller 1. Keep standard output empty.
+4. Try the three marks from `sample.py` with expected counts of 2, 3 and 4. Check the file and the pipe. Try zero as the expected count too.
+
+<Question ask="Hint: when do you know both counts?">
+  Leave out the default in `add_argument`. You get `None` when the option is missing. Check `args.expected is not None` before comparing it with a number. After you unpack `report` you have both counts and have yet to print anything.
+</Question>
+
+## 14.18 Further reading
+
+- [PowerShell pipelines](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_pipelines?view=powershell-5.1), for what PowerShell passes from one command to another.
+- [Character encoding in PowerShell](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_character_encoding?view=powershell-5.1), for the encodings used by redirection.
+- [The Bash manual](https://www.gnu.org/software/bash/manual/bash.html), for quoting, pipes and exit codes.
+- [The sys module](https://docs.python.org/3.13/library/sys.html), for the three standard streams and `sys.exit`.
+- [The argparse module](https://docs.python.org/3.13/library/argparse.html), for positional arguments, options and help.
+- [Running a subprocess](https://docs.python.org/3.13/library/subprocess.html#security-considerations), for the precautions to take with a shell.
+
+## 14.19 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="Why could Python find the program but miss the marks beside it?">
+  You gave Python a path starting with `morning/`. The program asked for `marks.txt` from the current folder, one folder too high.
+</Question>
+<Question ask="Which part of a line do you leave out when copying a command?">
+  Leave out the prompt. The shell supplies it when it is ready for a command.
+</Question>
+<Question ask="How do you pass a file name with two words as one argument?">
+  Put quotes around the whole name. The script receives one string with a space in it.
+</Question>
+<Question ask="What would you check before removing a copy?">
+  Check the current folder, list the exact path, read the copy and make sure you still have the original. You cannot rely on the Recycle Bin or Trash.
+</Question>
+<Question ask="How do you add a line without losing the previous answer?">
+  Use `>>` to append. Check the file's encoding too if another program wrote it.
+</Question>
+<Question ask="Why does the missing mark message stay out of the addition?">
+  The sender writes the message to standard error. The pipe supplies only standard output to the next program.
+</Question>
+<Question ask="Why can a program print an error and still report success?">
+  Printing a message does not set the exit code. A script that reaches the end normally gives the shell 0.
+</Question>
+<Question ask="Why might two terminals use different copies of Python?">
+  Each shell has its own environment. Activating a virtual environment changes the order of the folders searched for programs.
+</Question>
+<Question ask="Why keep a key out of the program even if you never print it?">
+  Anyone who gets the source file could read it. Supply the key separately and keep it out of the project's history.
+</Question>
+<Question ask="How does a flag differ from the pass mark option?">
+  A flag such as `--short` takes no value. The option `--pass-mark` needs a number after it when you use it.
+</Question>
+<Question ask="Why does the project need just one loop for the two sources?">
+  Both an open text file and `sys.stdin` supply lines. The caller chooses which one to pass to `summarise`.
+</Question>
+<Question ask="What should happen before you run a command suggested by a language model?">
+  Show the command and its arguments to a person to check and approve. Passing a list to `subprocess.run` does not check what the command will do.
+</Question>
+
+The next chapter looks at Git.

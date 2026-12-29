@@ -461,6 +461,54 @@ task:
   learn: phase-01/advanced-python/async-code#134-asking-for-all-three-marks-together
   related: [coroutine, event-loop]
 
+environment-variable:
+  term: Environment variable
+  definition: A named text value that a program receives from the shell or program that starts it. It is often used for settings and for keys that must stay out of the code.
+  learn: phase-01/developer-tools/the-terminal#1410-a-setting-for-one-terminal
+  related: [shell, api]
+
+exit-code:
+  term: Exit code
+  definition: A number that a program gives back when it finishes. By convention zero means success, and any other number means that something went wrong.
+  learn: phase-01/developer-tools/the-terminal#149-did-the-command-work
+  related: [shell, standard-error]
+
+shell:
+  term: Shell
+  definition: The program that reads the commands you type, starts other programs and shows you the next prompt. PowerShell, bash and zsh are shells.
+  learn: phase-01/developer-tools/the-terminal#142-who-reads-the-command
+  related: [terminal, environment-variable]
+
+standard-error:
+  term: Standard error
+  definition: The stream a program uses for error messages. Because it is separate from standard output, messages do not mix with an answer that you save or pass on.
+  learn: phase-01/developer-tools/the-terminal#147-where-does-the-answer-go
+  related: [standard-output, exit-code]
+
+standard-input:
+  term: Standard input
+  definition: "The stream a program can read its input from. It comes from the keyboard, or from another command when you join the two with a pipe."
+  learn: phase-01/developer-tools/the-terminal#148-can-you-leave-out-the-file
+  related: [standard-output]
+
+standard-output:
+  term: Standard output
+  definition: "The stream where a program normally sends its answer, for example with `print`. You see it in the terminal unless you send it to a file or another command."
+  learn: phase-01/developer-tools/the-terminal#147-where-does-the-answer-go
+  related: [standard-error, standard-input]
+
+terminal:
+  term: Terminal
+  definition: The window where you type commands and read the replies. The shell runs inside it and carries out what you type.
+  learn: phase-01/developer-tools/the-terminal#142-who-reads-the-command
+  related: [shell]
+
+wildcard:
+  term: Wildcard
+  definition: "A character that stands for other characters in a file name. In `test-*.txt` the star matches any text between `test-` and `.txt`."
+  learn: phase-01/developer-tools/the-terminal#146-which-files-mention-rahul
+  related: [path, shell]
+
 # ---------- Mathematics, data and machine learning ----------
 
 classification:
