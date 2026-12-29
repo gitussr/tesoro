@@ -79,7 +79,7 @@ iterable:
   term: Iterable
   definition: Anything that can supply its items one at a time, such as a list, a string or a range. A `for` loop can go through any iterable.
   learn: phase-01/introduction-to-programming/conditions-and-loops#312-the-for-loop
-  related: [loop]
+  related: [loop, iterator]
 
 json:
   term: JSON
@@ -340,6 +340,42 @@ union-type:
   definition: "A type hint that allows more than one type. For example, `int | None` means an integer or `None`."
   learn: phase-01/advanced-python/type-hints#104-a-mark-that-may-be-missing
   related: [type-hint, type-narrowing]
+
+generator:
+  term: Generator
+  definition: "An iterator made by a function that contains `yield`. It pauses after each value and continues from the same place when you ask for the next one."
+  learn: phase-01/advanced-python/iterators-and-generators#115-a-function-that-pauses
+  related: [iterator, function, lazy-evaluation]
+
+generator-expression:
+  term: Generator expression
+  definition: "A short form for making a generator, such as `(n * 2 for n in numbers)`. It works out each value when you ask for it instead of building a list."
+  learn: phase-01/advanced-python/iterators-and-generators#116-when-do-you-need-the-answer
+  related: [generator, list-comprehension]
+
+iterator:
+  term: Iterator
+  definition: "An object that gives you its next item each time you call `next` and keeps its place between calls. Once it reaches the end, it has no more items to give."
+  learn: phase-01/advanced-python/iterators-and-generators#112-how-a-loop-gets-the-next-item
+  related: [iterable, generator, loop]
+
+json-lines:
+  term: JSON Lines
+  definition: A text format with one complete JSON value on each line. A program can read a large file one record at a time.
+  learn: phase-01/advanced-python/iterators-and-generators#1114-project-a-report-on-a-large-file-of-results
+  related: [json, generator]
+
+lazy-evaluation:
+  term: Lazy evaluation
+  definition: Working out a value only when it is needed. It can save memory and avoid unnecessary work, but errors can also appear later than you expect.
+  learn: phase-01/advanced-python/iterators-and-generators#116-when-do-you-need-the-answer
+  related: [generator, generator-expression]
+
+pipeline:
+  term: Pipeline
+  definition: "A series of steps in which each one passes its results to the next, such as reading, cleaning and filtering the lines of a file."
+  learn: phase-01/advanced-python/iterators-and-generators#119-from-a-line-in-a-file-to-a-name
+  related: [generator, iterator]
 
 # ---------- Mathematics, data and machine learning ----------
 

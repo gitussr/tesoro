@@ -1,0 +1,1196 @@
+---
+title: Python Iterators and Generators
+description: How a for loop gets the next item, how to write a generator and how to report on a large file of results one record at a time.
+chapter: 11
+difficulty: intermediate
+studyTime: 6–8 hours
+prerequisites: [Chapter 10]
+tags: [python, iterators, generators, itertools, streaming]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Explain how a `for` loop gets each item and knows when to stop.
+- Find out why a second loop sometimes prints nothing.
+- Write a function that supplies one value at a time.
+- Predict which lines run when you ask for the next value.
+- Decide when to keep a list and when to use a generator.
+- Take a few values from a generator that can run forever.
+- Write a class whose objects you can use in a `for` loop.
+- Display a reply as the pieces arrive.
+- Count and average marks in a large file without keeping every record.
+
+You should already be able to use type hints and check the contents of a JSON record. If not, start with [Chapter 10](/docs/phase-01/advanced-python/type-hints).
+
+## 11.1 How much of the file do you need?
+
+A teacher wants to know where the first mark below 40 appears in a file of a million marks. Here is the program with just four marks. How many lines has it read by the time it prints the answer?
+
+```python
+with open("marks.txt", "w", encoding="utf-8") as file:
+    file.write("85\n38\n40\n75\n")
+
+with open("marks.txt", encoding="utf-8") as file:
+    lines = file.readlines()
+
+for number, line in enumerate(lines, start=1):
+    if int(line) < 40:
+        print("Line", number, "has", int(line))
+        break
+```
+
+```text title="Output"
+Line 2 has 38
+```
+
+The `break` saves you two comparisons. It comes too late to save any reading. By the time the loop starts, `readlines` has put all four lines into a list and the file has closed.
+
+Keep `marks.txt`. Use the [file loop from section 7.5](/docs/phase-01/intermediate-python/files-and-persistence#75-reading-one-line-at-a-time) and give `enumerate` the open file.
+
+```python
+with open("marks.txt", encoding="utf-8") as file:
+    for number, line in enumerate(file, start=1):
+        if int(line) < 40:
+            print("Line", number, "has", int(line))
+            break
+    print("Next line:", file.readline().strip())
+```
+
+```text title="Output"
+Line 2 has 38
+Next line: 40
+```
+
+The last `print` is a check. The third line was still available. Remove that check and the loop asks the file for just two lines. Python can read ahead into an area of memory called a **buffer**. You cannot tell from this check how many times Python read from the disk.
+
+How can the same loop work with a list that already has every line and a file that supplies the next one when you ask?
+
+## 11.2 How a loop gets the next item
+
+Start with two names. Try getting them one at a time without a loop.
+
+```python
+names = ["Rahul", "Priya"]
+students = iter(names)
+print(next(students))
+print(next(students))
+```
+
+```text title="Output"
+Rahul
+Priya
+```
+
+You met the word [iterable](/docs/phase-01/introduction-to-programming/conditions-and-loops#312-the-for-loop) for something you can loop over. The list is an iterable. The call `iter(names)` gives you an **iterator**. Each call to `next(students)` takes one name. The iterator keeps track of which name to give you next.
+
+What should `next` do on the third call? An empty string could itself be an item in a list. So could `None`.
+
+```python
+students = iter(["Rahul", "Priya"])
+next(students)
+next(students)
+next(students)
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 4, in <module>
+    next(students)
+StopIteration
+```
+
+The exception `StopIteration` tells the caller that there are no more items. An iterator that has reached the end is **exhausted**.
+
+### Writing out the steps
+
+Here is what `for name in names: print(name)` does with the two names.
+
+```python
+names = ["Rahul", "Priya"]
+students = iter(names)
+while True:
+    try:
+        name = next(students)
+    except StopIteration:
+        break
+    print(name)
+```
+
+```text title="Output"
+Rahul
+Priya
+```
+
+Notice where the `try` ends. It covers the request for an item. An exception from the body of the loop is a separate matter.
+
+<Diagram
+  code={`flowchart TD
+  A["Get the iterator once"] --> B["Ask for the next item"]
+  B -->|"An item"| C["Run the loop body"]
+  C --> B
+  B -->|"StopIteration"| D["Leave the loop"]`}
+  caption="Two names take three requests"
+  description="The loop gets one iterator. Each name takes the loop back for another item. The third request raises StopIteration and the loop ends."
+/>
+
+### Choosing a value for the end
+
+Suppose you want just the first mark. Give `next` a second argument to use when there is no item.
+
+```python
+marks = iter([0])
+print(next(marks, None))
+print(next(marks, None))
+print(next(marks, "No marks left"))
+```
+
+```text title="Output"
+0
+None
+No marks left
+```
+
+Zero is a mark. Here `None` makes a useful default because every mark is an integer. If `None` could also be an item, you could use the `try` and `except` above to tell the cases apart.
+
+## 11.3 Where did the second list of names go?
+
+A teacher needs two copies of the same list of names, one for attendance and one for marks. You have already called `iter` for the first loop, so you use `students` again.
+
+```python
+names = ["Rahul", "Priya"]
+students = iter(names)
+
+print("Attendance")
+for name in students:
+    print(name)
+
+print("Marks")
+for name in students:
+    print(name)
+```
+
+```text title="Output"
+Attendance
+Rahul
+Priya
+Marks
+```
+
+There is no traceback. Both loops called `iter(students)`. Why did the second one start at the end?
+
+```python
+names = ["Rahul", "Priya"]
+first = iter(names)
+second = iter(names)
+print(first is second)
+print(iter(first) is first)
+print(next(first))
+print(next(first))
+print(next(second))
+```
+
+```text title="Output"
+False
+True
+Rahul
+Priya
+Rahul
+```
+
+Each call to `iter(names)` gives you a fresh iterator. Advancing `first` leaves `second` at the beginning. But when you pass an iterator to `iter`, you get that same iterator back.
+
+Loop over `names` once for each heading.
+
+```python
+names = ["Rahul", "Priya"]
+for heading in ["Attendance", "Marks"]:
+    print(heading)
+    for name in names:
+        print(name)
+```
+
+```text title="Output"
+Attendance
+Rahul
+Priya
+Marks
+Rahul
+Priya
+```
+
+<KeyIdea>Every iterator is an iterable. An iterable such as a list can give you a new iterator for each loop. An iterator gives you itself, complete with its present position.</KeyIdea>
+
+## 11.4 Which objects keep your place?
+
+Suppose the first line of a file is a heading. How can you skip it and still give the first name its correct line number?
+
+```python
+with open("names.txt", "w", encoding="utf-8") as file:
+    file.write("Name\nPriya\nAmit\n")
+
+with open("names.txt", encoding="utf-8") as file:
+    print(iter(file) is file)
+    print("Heading:", next(file).strip())
+    numbered = enumerate(file, start=2)
+    number, name = next(numbered)
+    print(number, name.strip())
+    number, name = next(numbered)
+    print(number, name.strip())
+```
+
+```text title="Output"
+True
+Heading: Name
+2 Priya
+3 Amit
+```
+
+The open text file is an iterator. So is the object you get from `enumerate`. Each time you ask `numbered` for another pair, it asks the file for another line. The first pair is `(2, "Priya\n")`. You remove the newline when you print the name.
+
+### Pairing names and marks
+
+Use `zip` to take one item from each of two iterables and give them to you as a tuple.
+
+```python
+names = ["Priya", "Amit"]
+marks = [85, 38]
+pairs = zip(names, marks)
+print(next(pairs))
+for name, score in pairs:
+    print(name, score)
+print(list(pairs))
+```
+
+```text title="Output"
+('Priya', 85)
+Amit 38
+[]
+```
+
+The result of `zip` is also an iterator. The loop gets only Amit's pair. By default `zip` stops when the shortest input runs out. If you expect a mark for every name, use `zip(names, marks, strict=True)`. It raises `ValueError` if it finds that the lengths differ.
+
+### What about a range?
+
+You can count to a million with `range` without making a list of a million numbers. Does that make a range an iterator?
+
+```python
+numbers = range(1, 4)
+print(next(numbers))
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 2, in <module>
+    print(next(numbers))
+TypeError: 'range' object is not an iterator
+```
+
+```python
+numbers = range(1, 4)
+print(next(iter(numbers)))
+print(list(numbers))
+print(list(numbers))
+```
+
+```text title="Output"
+1
+[1, 2, 3]
+[1, 2, 3]
+```
+
+The range describes which numbers you want. Each iterator you get from it keeps its own place.
+
+## 11.5 A function that pauses
+
+Rahul scores 8 on the first question and 6 on the second. You want the total so far after each question. With `return total` inside the loop, the function would finish after the first mark. How can you give the caller 8 and still have 8 to add to the next mark?
+
+Use `yield` where you want to supply a value and pause. A function like this is called a **generator function**.
+
+```python
+def totals(marks):
+    print("Starting")
+    total = 0
+    for mark in marks:
+        total += mark
+        print("Added", mark)
+        yield total
+        print("Back in the loop")
+    print("Finished")
+
+
+scores = totals([8, 6])
+print("Ready")
+print("First:", next(scores))
+print("Second:", next(scores))
+print("Another:", next(scores, None))
+```
+
+```text title="Output"
+Ready
+Starting
+Added 8
+First: 8
+Back in the loop
+Added 6
+Second: 14
+Back in the loop
+Finished
+Another: None
+```
+
+Follow the four calls to `print` at the bottom of the program.
+
+1. `totals([8, 6])` gives you a **generator**, a kind of iterator. None of the body has run. That is why `Ready` comes first.
+2. The first `next` starts the body. Python adds 8 and pauses at `yield total`. Only now does the outer call to `print` have the 8 it needs.
+3. The second `next` continues just after the `yield`. You see `Back in the loop`. The [local variable](/docs/phase-01/introduction-to-programming/functions#58-variable-scope) `total` still holds 8. Adding 6 gives you 14.
+4. The third `next` lets the loop finish. The generator reaches the end and the caller gets the default `None`.
+
+What if you never ask for a third value? Try removing the last line. Even though you have both totals, you never see `Finished`.
+
+### Ending before the last mark
+
+Suppose a blank line marks the end of a test. The marks that follow belong to another test.
+
+```python
+def first_test(lines):
+    for line in lines:
+        if not line.strip():
+            return
+        yield int(line)
+
+
+lines = iter(["8", "6", "", "9"])
+print(list(first_test(lines)))
+print("Next test:", next(lines))
+```
+
+```text title="Output"
+[8, 6]
+Next test: 9
+```
+
+The `return` ends the generator. The loop inside `list` stops, just as it would if the function had reached the end. The generator took the blank line from `lines`. It left the `"9"` alone.
+
+<Callout type="note" title="Does return supply one more item?">
+  Try `return 0` in place of `return`. The list still has just two marks. Use `yield 0` if you want zero as an item. To finish a generator, use `return` or let it reach the end. If a `StopIteration` escapes from the body of a generator, Python turns it into a `RuntimeError`.
+</Callout>
+
+## 11.6 When do you need the answer?
+
+You want to add two marks to each score. Compare a [list comprehension](/docs/phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#412-list-comprehensions) with the same calculation in parentheses.
+
+```python
+def bonus(mark):
+    print("Adding to", mark)
+    return mark + 2
+
+
+marks = [38, 75]
+adjusted = [bonus(mark) for mark in marks]
+print("List ready")
+print(adjusted[0])
+
+scores = (bonus(mark) for mark in marks)
+print("Generator ready")
+print(next(scores))
+```
+
+```text title="Output"
+Adding to 38
+Adding to 75
+List ready
+40
+Generator ready
+Adding to 38
+40
+```
+
+The list holds both answers before you look up the first. The **generator expression** in parentheses makes an iterator. It calls `bonus` only for the mark you ask for. Doing work as the values are needed is called **lazy evaluation**.
+
+How much work can you put off? Python evaluates the expression after the first `in` and gets its iterator. Try a function call there.
+
+```python
+def read_marks():
+    print("Getting the list")
+    return ["38", "two"]
+
+
+scores = (int(text) for text in read_marks())
+print("Ready")
+print(next(scores))
+```
+
+```text title="Output"
+Getting the list
+Ready
+38
+```
+
+The ordinary function `read_marks` runs before `Ready`. The conversion of `"two"` has yet to run.
+
+### A total and two questions
+
+You need all the marks for a total. How many do you need to answer "Did anyone pass?" or "Did everyone pass?"
+
+```python
+def passed(mark):
+    print("Checking", mark)
+    return mark >= 40
+
+
+marks = [38, 40, 75]
+print("Total:", sum(mark + 2 for mark in marks))
+print("Anyone?", any(passed(mark) for mark in marks))
+print("Everyone?", all(passed(mark) for mark in marks))
+```
+
+```text title="Output"
+Total: 159
+Checking 38
+Checking 40
+Anyone? True
+Checking 38
+Everyone? False
+```
+
+When the generator expression is the only argument, one pair of parentheses is enough.
+
+- `sum` takes all three adjusted marks.
+- `any` stops at the first true result. After 40 you know someone passed.
+- `all` stops at the first false result. After 38 you know someone failed.
+
+Try square brackets inside `any`. Now you see `Checking 75` too. Python has to finish the list before it can call `any`.
+
+### What if nobody took the test?
+
+```python
+marks = []
+print(sum(marks))
+print(any(mark >= 40 for mark in marks))
+print(all(mark >= 40 for mark in marks))
+```
+
+```text title="Output"
+0
+False
+True
+```
+
+There is no passing mark for `any` to find. There is also no failing mark for `all` to find. Before you print "Everyone passed", check that someone took the test.
+
+## 11.7 How much memory does a list take?
+
+Suppose you need the sum of ten thousand squares. How much space does the list itself take? Use `getsizeof` from the standard library module `sys` to ask for the size in bytes.
+
+```python
+import sys
+
+squares = [n * n for n in range(10000)]
+values = (n * n for n in range(10000))
+print(sys.getsizeof(squares))
+print(sys.getsizeof(values))
+print(sum(squares) == sum(values))
+```
+
+```text title="Example output"
+85176
+200
+True
+```
+
+Your numbers can differ. For the list, `sys.getsizeof` measures only the container, including the space for references to the items. It leaves out the integers those references point to. The second number measures the generator itself. Neither number tells you the most memory the program used.
+
+The generator lets `sum` start adding before the last square is ready. It saves the space for a list of answers. If you start with a large list of inputs, the generator can still keep that list in memory. The sizes tell you nothing about which calculation is faster. That depends on the work you do.
+
+### When a list is worth keeping
+
+For a small class, keep the list if you want its length, the mark at a particular position or several passes over the same answers. You can sort the list in place. Calling `sorted` on a generator also works, but it takes all the items and returns a new list.
+
+## 11.8 Taking just a few items
+
+You need a new ticket number each time a student arrives. How many students will there be? You can leave out the upper limit and let the caller decide when to stop.
+
+```python
+from itertools import islice
+
+
+def tickets():
+    number = 1
+    while True:
+        yield number
+        number += 1
+
+
+numbers = tickets()
+print(list(islice(numbers, 3)))
+print(next(numbers))
+```
+
+```text title="Output"
+[1, 2, 3]
+4
+```
+
+This is an **infinite generator**. The standard library module `itertools` gives you `islice` to take a slice from an iterable. Here `list` asks `islice` for items. After three numbers `islice` stops. The generator is still available for the next student.
+
+<Callout type="warning" title="Where will the loop stop?">
+  Do not try `list(tickets())`. The list would keep growing until the program ran out of memory or you stopped it. Put the limit inside the call to `list`.
+</Callout>
+
+### Joining two classes and making groups
+
+You want pairs of students for a practical test. The last student in the first class can work with the first student in the second.
+
+```python
+from itertools import batched, chain
+
+morning = ["Rahul"]
+afternoon = ["Priya", "Amit"]
+students = chain(morning, afternoon)
+for group in batched(students, 2):
+    print(group)
+```
+
+```text title="Output"
+('Rahul', 'Priya')
+('Amit',)
+```
+
+The iterator from `chain` finishes the first iterable before taking items from the second. The function `batched`, added in Python 3.12, takes enough items for one tuple at a time. By default the last tuple can be shorter. The comma in `('Amit',)` tells you it is a tuple with one item.
+
+## 11.9 From a line in a file to a name
+
+A teacher has one name per line. Some names have spaces around them and some lines are blank. You want just the names beginning with R. Can you test the two rules without creating a file each time?
+
+Write a generator for each job. Give the first one a few strings to work with. In the second, `name.startswith(letter)` tests whether the name begins with the given letter.
+
+Save the functions in `names.py`. Use the [virtual environment from Chapter 10](/docs/phase-01/advanced-python/type-hints#101-what-is-the-total) for the check.
+
+```python title="names.py"
+from collections.abc import Iterable, Iterator
+
+
+def clean(lines: Iterable[str]) -> Iterator[str]:
+    for line in lines:
+        name = line.strip()
+        if name:
+            yield name
+
+
+def starting_with(names: Iterable[str], letter: str) -> Iterator[str]:
+    for name in names:
+        if name.startswith(letter):
+            yield name
+
+
+if __name__ == "__main__":
+    print(list(starting_with(clean([" ", " Rahul ", "Amit"]), "R")))
+```
+
+```bash
+python -m mypy --strict names.py
+```
+
+```text title="mypy"
+Success: no issues found in 1 source file
+```
+
+```bash
+python names.py
+```
+
+```text title="Output"
+['Rahul']
+```
+
+Read the [parameter hint](/docs/phase-01/advanced-python/type-hints#108-what-does-the-function-need) and the result separately. `Iterable[str]` lets you supply anything you can loop over to get strings. `Iterator[str]` tells the caller that `next` works on the result and each item is a string. The more detailed hint `Generator` can also describe values sent into a generator and a final return value.
+
+### Trying the same functions on a file
+
+The [check for the main program](/docs/phase-01/intermediate-python/modules-and-packages#66-running-and-importing-the-same-file) keeps the test in `names.py` from running when you import the functions.
+
+```python
+from names import clean, starting_with
+
+with open("names.txt", "w", encoding="utf-8") as file:
+    file.write(" Priya\n\n Rahul \nAmit\n Riya\n")
+
+with open("names.txt", encoding="utf-8") as file:
+    names = clean(file)
+    matches = starting_with(names, "R")
+    print(next(matches))
+    print("Next line:", next(file).strip())
+```
+
+```text title="Output"
+Rahul
+Next line: Amit
+```
+
+This arrangement is called a **pipeline**. Each part supplies items to the next. To see how much work one call to `next(matches)` does, follow the request back to the file.
+
+1. `starting_with` asks `clean` for a name. It gets `"Priya"` and asks again.
+2. `clean` skips the blank line and supplies `"Rahul"`.
+3. `starting_with` yields `"Rahul"`. Both generators are now paused.
+
+The last `print` reads directly from the file to show where you stopped. It takes Amit's line away from `clean`. To print all the matches, replace both calls to `print` with a loop over `matches`.
+
+## 11.10 One name at a time from several classes
+
+Suppose each class already has a list of names. If you write `yield group` inside a loop over the classes, the caller gets a whole list at a time. How can you supply the individual names?
+
+```python
+def students(classes):
+    for group in classes:
+        yield from group
+
+
+classes = [["Rahul", "Priya"], [], ["Amit"]]
+print(list(students(classes)))
+```
+
+```text title="Output"
+['Rahul', 'Priya', 'Amit']
+```
+
+Here `yield from group` does the job of an inner loop with `yield name` for each name in `group`. The empty class supplies no names. Once a group runs out, the outer loop moves on to the next class.
+
+Try `students(["Rahul"])` in place of `students(classes)`. This time `group` is a string. A string is itself iterable, so you get the five letters of Rahul's name.
+
+## 11.11 A class you can loop over
+
+A teacher wants to keep the names as they were entered, but leave out blank names whenever you take attendance. Where should you put the loop so that you can write `for name in register`?
+
+Give the class a method called `__iter__`. Python uses it when you call `iter(register)`.
+
+```python
+from collections.abc import Iterator
+
+
+class Register:
+    def __init__(self, names: list[str]) -> None:
+        self.names = names
+
+    def __iter__(self) -> Iterator[str]:
+        for entry in self.names:
+            name = entry.strip()
+            if name:
+                yield name
+
+
+register = Register([" Rahul ", "", "Priya"])
+first = iter(register)
+print(next(first))
+for name in register:
+    print("Present:", name)
+print("Left in first:", list(first))
+```
+
+```text title="Output"
+Rahul
+Present: Rahul
+Present: Priya
+Left in first: ['Priya']
+```
+
+Each call to `__iter__` gives you a new generator. The loop can start with Rahul even though `first` has already passed him. The position belongs to each generator. The list belongs to the register.
+
+### Keeping the position on the object
+
+Suppose you have just two tickets left. A second loop must never give out the first ticket again. This time make the object itself an iterator.
+
+```python
+class Tickets:
+    def __init__(self):
+        self.number = 1
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self.number > 2:
+            raise StopIteration
+        ticket = self.number
+        self.number += 1
+        return ticket
+
+
+tickets = Tickets()
+print(next(tickets))
+print(list(tickets))
+print(list(tickets))
+```
+
+```text title="Output"
+1
+[2]
+[]
+```
+
+The call `next(tickets)` uses `__next__`. Here it is an ordinary method. It returns a ticket or raises `StopIteration`. The generator in `Register` took care of those steps for you.
+
+## 11.12 Who keeps the file open?
+
+A function that returns a list of names can finish reading the file before it returns. What happens if you change just the brackets?
+
+```python
+with open("names.txt", "w", encoding="utf-8") as file:
+    file.write("Rahul\nPriya\n")
+
+
+def names(path):
+    with open(path, encoding="utf-8") as file:
+        return (line.strip() for line in file)
+
+
+print(next(names("names.txt")))
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 10, in <module>
+    print(next(names("names.txt")))
+  File "error.py", line 7, in <genexpr>
+    return (line.strip() for line in file)
+ValueError: I/O operation on closed file.
+```
+
+The generator expression gets the file's iterator inside the `with` block. Returning from `names` takes you out of the block and closes the file. Only then does `next` ask for a line. The name `<genexpr>` in the traceback stands for the generator expression.
+
+The simplest repair is the one in section 11.9. Open the file in the caller and use the generator inside the same `with` block.
+
+### Opening the file in the generator
+
+If the function takes a path, let the generator itself open the file. Try just the first name from the same file.
+
+```python
+def names(path):
+    with open(path, encoding="utf-8") as file:
+        print("Opened")
+        for line in file:
+            yield line.strip()
+    print("Read to the end")
+
+
+students = names("names.txt")
+print("Ready")
+try:
+    print(next(students))
+finally:
+    students.close()
+print(next(students, "Finished"))
+```
+
+```text title="Output"
+Ready
+Opened
+Rahul
+Finished
+```
+
+The first `next` opens the file. At `yield` the generator pauses inside the `with` block, so the file stays open. A loop that takes every name lets the generator leave the block normally and print `Read to the end`.
+
+Here you stop early. The [finally block](/docs/phase-01/intermediate-python/errors-and-exceptions#86-the-else-and-finally-blocks) calls `close` on the paused generator. Python leaves the `with` block and closes the file without asking for Priya's line. The statement after the block never runs.
+
+<KeyIdea>A `break` ends a loop. If you keep the generator, it can still be paused with a file open. If the generator opens the file, close the generator when you finish with it. You can also arrange for the caller to open and close the file.</KeyIdea>
+
+## 11.13 Displaying a reply as it arrives
+
+A language model can send its reply in pieces. With **streaming**, you can show the beginning while you wait for the rest. What if you also need the complete reply to save with the question?
+
+This is a simulation. The pieces are already written. The program calls no model or API.
+
+Use `end=""` to leave out the newline after each piece. With `flush=True`, you ask Python to write out any text still in its output buffer straight away. At the end, `"".join(pieces)` joins the strings with nothing between them.
+
+```python
+def reply():
+    yield "The pass"
+    yield " mark is"
+    yield " 40."
+
+
+pieces = []
+for piece in reply():
+    print(piece, end="", flush=True)
+    pieces.append(piece)
+print()
+answer = "".join(pieces)
+print("Saved:", answer)
+```
+
+```text title="Output"
+The pass mark is 40.
+Saved: The pass mark is 40.
+```
+
+Where did the spaces come from? Look at the start of the second and third pieces.
+
+Keeping the pieces and joining them costs memory for the whole reply. If you only want to display it, you can leave out the list and the call to `join`.
+
+## 11.14 Project: a report on a large file of results
+
+In the [report from Chapter 10](/docs/phase-01/advanced-python/type-hints#1013-project-a-report-of-student-results), one bad record stopped the report. This time a school wants to see the line number of each damaged record and still get the figures for the good ones. How many tests did students take? How many did they pass? What was the average mark?
+
+### Making a file you can check by hand
+
+Use **JSON Lines**. Each line holds one complete JSON value. Here each value is a dictionary with a name and a mark. There are no square brackets around the file and no commas between records. You can give one line at a time to `json.loads`.
+
+Work in a new folder. Save this program as `make_results.py`. The call to `json.dumps` gives you the JSON text for one record. The call to `print` with `file=file` writes that text and a newline to the file.
+
+```python title="make_results.py"
+import json
+from collections.abc import Iterator
+
+
+def records(tests: int) -> Iterator[str]:
+    for test in range(tests):
+        for name, marks in [("Rahul", 0), ("Priya", 80), ("Amit", 40)]:
+            yield json.dumps({"name": name, "marks": marks})
+        if test == 0:
+            yield '{"name": "Riya", "marks":'
+
+
+with open("results.jsonl", "w", encoding="utf-8") as file:
+    for line in records(2):
+        print(line, file=file)
+print("Saved results.jsonl")
+```
+
+```bash
+python make_results.py
+```
+
+```text title="Output"
+Saved results.jsonl
+```
+
+Open the file in your editor. Line 4 ends where Riya's mark should be. On each side of that line you have three marks with a total of 120. Count Rahul's zero both times. You should get six results and four passes.
+
+### Checking one line at a time
+
+Number the lines before you discard any. Keep the `try` inside the loop so that a mistake on line 4 still lets you ask for line 5.
+
+```python title="report.py"
+import json
+from collections.abc import Iterable, Iterator
+
+
+def read_mark(row: object) -> int:
+    if not isinstance(row, dict):
+        raise ValueError("Expected a record.")
+    name: object = row.get("name")
+    marks: object = row.get("marks")
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("Expected a name.")
+    if type(marks) is not int or not 0 <= marks <= 100:
+        raise ValueError("Expected a whole mark from 0 to 100.")
+    return marks
+
+
+def valid_marks(lines: Iterable[str]) -> Iterator[int]:
+    for number, line in enumerate(lines, start=1):
+        try:
+            mark = read_mark(json.loads(line))
+        except json.JSONDecodeError:
+            print(f"Line {number}: incomplete or invalid JSON.")
+            continue
+        except ValueError as error:
+            print(f"Line {number}: {error}")
+            continue
+        yield mark
+
+
+def summary(marks: Iterable[int]) -> None:
+    count = 0
+    passes = 0
+    total = 0
+    for mark in marks:
+        count += 1
+        total += mark
+        if mark >= 40:
+            passes += 1
+    print("Results:", count)
+    print("Passes:", passes)
+    if count:
+        print("Average:", round(total / count, 2))
+    else:
+        print("No marks yet.")
+
+
+def report(path: str) -> None:
+    with open(path, encoding="utf-8") as file:
+        summary(valid_marks(file))
+
+
+if __name__ == "__main__":
+    report("results.jsonl")
+```
+
+```bash
+python -m mypy --strict report.py
+```
+
+```text title="mypy"
+Success: no issues found in 1 source file
+```
+
+```bash
+python report.py
+```
+
+```text title="Output"
+Line 4: incomplete or invalid JSON.
+Results: 6
+Passes: 4
+Average: 40.0
+```
+
+A `JSONDecodeError` is a kind of `ValueError`, so catch it first to give a different message for broken JSON. A complete record can still have a mark of `true`. The [check from section 10.5](/docs/phase-01/advanced-python/type-hints#105-what-came-from-the-file) rejects it.
+
+The file supplies lines, `valid_marks` supplies integers and `summary` keeps three running figures. Why not call `sum(marks)` first? That would leave no marks for the pass count. A very long line can still take a lot of memory. You need room for that line and the record it describes.
+
+This report expects a readable UTF-8 file. It can skip bad JSON on a line. An error opening the file or decoding its bytes will still stop the program.
+
+### Trying an empty file
+
+Keep the results you made. Use a second file to check what happens when there is nothing to divide by.
+
+```python
+from report import report
+
+with open("empty.jsonl", "w", encoding="utf-8") as file:
+    pass
+report("empty.jsonl")
+```
+
+```text title="Output"
+Results: 0
+Passes: 0
+No marks yet.
+```
+
+Now change `records(2)` to `records(10000)` and run both programs again. The first program replaces `results.jsonl`. You should still have just one damaged line. Check for 30,000 results, 20,000 passes and the same average.
+
+## 11.15 Common errors and debugging
+
+| Symptom | What to check |
+| --- | --- |
+| The second loop is empty | Did the first loop use up the iterator? |
+| The first item is missing | Did you call `next` to look at it? |
+| `StopIteration` | Can the input be empty? |
+| `ValueError` on a closed file | Where did the `with` block end? |
+| `TypeError` from `len` | Did you pass a generator? |
+
+### Why did the exception get past the handler?
+
+```python
+def marks(lines):
+    for line in lines:
+        yield int(line)
+
+
+try:
+    scores = marks(["40", "two"])
+except ValueError:
+    print("Bad mark")
+
+print(next(scores))
+print(next(scores))
+```
+
+```text title="Error"
+40
+Traceback (most recent call last):
+  File "error.py", line 12, in <module>
+    print(next(scores))
+  File "error.py", line 3, in marks
+    yield int(line)
+ValueError: invalid literal for int() with base 10: 'two'
+```
+
+Put a [breakpoint](/docs/phase-01/intermediate-python/errors-and-exceptions#using-the-vs-code-debugger) on `yield int(line)`. You reach it twice. Both times you have already left the `try` block.
+
+To stop at the first bad mark and print a message, put the loop that takes the marks inside the `try`. To carry on with later marks, handle the conversion inside the generator as you did in the project. Once the exception has escaped from `marks`, that generator is finished.
+
+## 11.16 Practical exercises
+
+Write your own version before you open a solution. When you take an item with `next`, predict what will be left for a loop.
+
+### Keeping your place
+
+**Exercise 1.** A file starts with a heading. Write `after_heading` to skip the first line and give the caller an iterator over the rest. Test it with a list of strings and an empty iterator.
+
+<Question ask="Solution for exercise 1">
+
+```python
+from collections.abc import Iterable, Iterator
+
+
+def after_heading(lines: Iterable[str]) -> Iterator[str]:
+    rows = iter(lines)
+    next(rows, None)
+    return rows
+
+
+print(list(after_heading(["Name", "Priya", "Amit"])))
+print(list(after_heading(iter([]))))
+```
+
+```text title="Output"
+['Priya', 'Amit']
+[]
+```
+
+Why return `rows` instead of `iter(lines)`? For a list, a second call to `iter(lines)` would bring back the heading.
+
+</Question>
+
+**Exercise 2.** Give `any` a generator expression that tests the marks in `iter([35, 40, 75])` for a pass. Keep a name for the iterator. Print what is left of it afterwards.
+
+**Exercise 3.** Write a generator that gives you the best mark so far each time a student takes a test. Try 0, 38, 35 and 40 in that order. A lower mark should leave the best mark unchanged.
+
+<Question ask="Solution for exercise 3">
+
+```python
+def best_so_far(marks):
+    best = 0
+    for mark in marks:
+        best = max(best, mark)
+        yield best
+
+
+print(list(best_so_far([0, 38, 35, 40])))
+```
+
+```text title="Output"
+[0, 38, 38, 40]
+```
+
+Starting with zero works because the school accepts marks from 0 to 100.
+
+</Question>
+
+### Combining iterators
+
+**Exercise 4.** Change `tickets` in section 11.8 to take a starting number. Make two generators starting at 100 and 200. Take two tickets from each, then one more from the first.
+
+**Exercise 5.** Use `chain` and `batched` to give each pair of students a desk number starting at 1. Try an odd number of students. Use `" and ".join(pair)` to put the word `and` between two names.
+
+<Question ask="Solution for exercise 5">
+
+```python
+from itertools import batched, chain
+
+students = chain(["Priya", "Riya"], ["Rahul"])
+for desk, pair in enumerate(batched(students, 2), start=1):
+    print(desk, " and ".join(pair))
+```
+
+```text title="Output"
+1 Priya and Riya
+2 Rahul
+```
+
+</Question>
+
+**Exercise 6.** Write a generator that takes a list of file names and uses `yield from` to supply the lines of each file in turn. Open one file at a time. Try an empty file between two files of names.
+
+### Checking the result
+
+**Exercise 7.** A report has room for three names. Print the first three and say whether there were more. Take at most four names, even from a file of a million names.
+
+<Question ask="Solution for exercise 7">
+
+```python
+from itertools import islice
+
+
+def preview(names):
+    students = iter(names)
+    for name in islice(students, 3):
+        print(name)
+    if next(students, None) is not None:
+        print("More names available")
+
+
+preview(["Amit", "Riya", "Priya", "Rahul"])
+```
+
+```text title="Output"
+Amit
+Riya
+Priya
+More names available
+```
+
+The test takes a fourth name if there is one. What would you need to keep if you wanted to print the next page?
+
+</Question>
+
+**Exercise 8.** Change the simulation in section 11.13 so that one piece ends in the middle of a word. Check that you still save exactly the same reply.
+
+**Exercise 9.** In a copy of the project file, replace one mark with `true` and remove a name from another record. Check the two line numbers and work out the new average by hand.
+
+## 11.17 Challenge: a report for each test
+
+The teacher now wants a separate report for each test. A blank line separates one test from the next. A damaged record still takes up a line in the file.
+
+1. Make a file with two tests. Put marks of 0 and 40 in the first. Put a damaged line and a mark of 80 in the second.
+2. Report the original line number of the damaged record. A blank line counts towards the line numbers.
+3. Print the count and average for each test. Keep only the running figures for the current test.
+4. Try a file that ends just after the last mark. You should see averages of 20 and 80. Try a test with only damaged records too.
+
+<Question ask="Hint: when is a test finished?">
+  A blank line lets you print the figures and start again. At the end of the file, check whether you have seen any records since the last blank line. Even a damaged record tells you there was a test.
+</Question>
+
+## 11.18 Further reading
+
+- [Iterators](https://docs.python.org/3.13/tutorial/classes.html#iterators), for the two methods that let an iterator work in a loop.
+- [Generators](https://docs.python.org/3.13/tutorial/classes.html#generators), for a comparison with a class that keeps its own position.
+- [Generator expressions](https://docs.python.org/3.13/reference/expressions.html#generator-expressions), for the part Python evaluates straight away.
+- [The itertools module](https://docs.python.org/3.13/library/itertools.html), for more ways to combine iterators.
+- [Measuring the size of an object](https://docs.python.org/3.13/library/sys.html#sys.getsizeof), for what goes into the count of bytes.
+
+## 11.19 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="How many times does a loop ask for the next item if it goes through all four marks?">
+  Five times. The fifth request raises `StopIteration` and the loop ends.
+</Question>
+<Question ask="Why can you loop over a list twice?">
+  Each loop gets a fresh iterator from the list. An iterator passed to both loops would keep its place.
+</Question>
+<Question ask="How can you ask for the first mark without losing a zero?">
+  Use `next` with `None` as the default and test the result with `is None`. Zero is a mark.
+</Question>
+<Question ask="Why does next work on a zip object but fail on a range?">
+  The result of `zip` is an iterator. For a range you first need to get an iterator with `iter`.
+</Question>
+<Question ask="When does the first line in the body of a generator function run?">
+  In these examples it runs on the first request for a value. Calling the function gives you the generator.
+</Question>
+<Question ask="How does yield differ from return in a generator?">
+  A `yield` supplies an item and pauses with the local variables in place. A `return` ends the generator.
+</Question>
+<Question ask="Why might any need just one mark?">
+  If the first test gives `True`, the answer is already known. A generator expression can leave the remaining marks untested.
+</Question>
+<Question ask="When would you keep a list of the results?">
+  When you need positions, a length or several passes over results that fit in memory.
+</Question>
+<Question ask="How can you take five items from an infinite generator?">
+  Loop over `islice(values, 5)`. Only the first five items are requested.
+</Question>
+<Question ask="Why can a generator expression raise a file error after the function returns?">
+  Leaving the `with` block closes the file. The first request for a line can come later.
+</Question>
+<Question ask="Why does the project handle a damaged record inside the loop?">
+  It still has the line number and can move on to the next line. An exception that leaves the generator would end it.
+</Question>
+
+The next chapter looks at decorators and how to add a step before or after a function runs without changing its body.
