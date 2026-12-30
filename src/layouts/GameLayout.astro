@@ -1,0 +1,38 @@
+---
+/** A place of its own: the game shares no header, footer or colours with the documentation site. */
+import '@fontsource-variable/inter';
+import '@fontsource-variable/jetbrains-mono';
+import '@/styles/global.css';
+import '@/styles/game.css';
+import Arrival from '@/components/game/Arrival.astro';
+import { site } from '@/config/site';
+
+interface Props {
+  title: string;
+  description: string;
+}
+const { title, description } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en" data-theme="light" data-realm="iron">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{`${title} · ${site.name}`}</title>
+    <meta name="description" content={description} />
+    {Astro.site && <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site).href} />}
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script is:inline>
+      // The world the visitor lives in, before first paint.
+      try {
+        const { realm } = JSON.parse(localStorage.getItem('tesoro-pilot') || '{}');
+        if (['iron', 'water', 'paper', 'root'].includes(realm)) document.documentElement.dataset.realm = realm;
+      } catch {}
+    </script>
+  </head>
+  <body class="machine">
+    <div class="page"><slot /></div>
+    <Arrival />
+  </body>
+</html>

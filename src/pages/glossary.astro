@@ -1,6 +1,7 @@
 ---
 import { Search } from '@lucide/astro';
 import { pad } from '@/config/curriculum';
+import TermGame from '@/components/quest/TermGame.astro';
 import BaseLayout from '@/layouts/BaseLayout.astro';
 import { getTerms } from '@/lib/glossary';
 
@@ -17,16 +18,13 @@ const parts = (definition: string) => definition.split('`');
 >
   <main data-pagefind-body id="main" tabindex="-1" class="mx-auto max-w-3xl px-4 pb-12 pt-8 outline-none sm:px-6">
     <h1 class="text-3xl font-extrabold">Glossary</h1>
-    <p class="mt-3 text-lg text-muted">
-      Short definitions of the terms used in this curriculum. Each one links to the chapter that
-      teaches it, or to its place on the roadmap if that chapter is not written yet.
-    </p>
+    <TermGame />
 
     {/* Visible from the start, so the list does not jump when the script loads. */}
     <noscript><style is:inline>[data-glossary-tools] { display: none; }</style></noscript>
     <div data-pagefind-ignore class="mt-6" data-glossary-tools>
       <label for="glossary-filter" class="font-bold">Find a term</label>
-      <div class="mt-1.5 flex items-center gap-3 rounded-lg border border-muted px-3 focus-within:border-accent focus-within:outline-2 focus-within:outline-accent">
+      <div class="mt-1.5 flex items-center gap-3 rounded-lg border border-muted bg-card px-3 focus-within:border-accent focus-within:outline-2 focus-within:outline-accent">
         <Search size={18} class="flex-none text-muted" aria-hidden="true" />
         <input
           id="glossary-filter"
@@ -41,15 +39,16 @@ const parts = (definition: string) => definition.split('`');
 
     {
       letters.map((letter) => (
-        <section class="mt-8 grid gap-y-3 border-t border-border pt-6 sm:grid-cols-[4rem_1fr]" data-glossary-letter>
+        <section class="mt-8 grid gap-y-3 sm:grid-cols-[4rem_1fr]" data-glossary-letter>
           <h2 class="text-2xl font-extrabold text-muted" data-pagefind-ignore>
             {letter}
           </h2>
-          <div class="grid gap-5">
+          <div class="grid gap-3">
             {terms
               .filter(({ term }) => term[0]!.toUpperCase() === letter)
               .map(({ id, term, aka, definition, learn, related }) => (
                 <article
+                  class="rounded-xl bg-card p-4 shadow-[0_4px_0_var(--border)]"
                   data-phase={learn.phase}
                   data-term={`${term} ${aka ?? ''}`.trim().toLowerCase()}
                 >

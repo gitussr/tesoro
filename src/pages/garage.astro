@@ -1,0 +1,754 @@
+---
+/** The garage game: the player is the AI and decides what happens next. Jobs are in lib/garage-jobs.ts. */
+import GameLayout from '@/layouts/GameLayout.astro';
+import { ArrowLeft, Calculator, Database, List, Maximize, MessageCircleQuestionMark, Power, Search, Send, ShieldCheck, Wrench, ZoomIn, ZoomOut } from '@lucide/astro';
+import Badge from '@/components/game/Badge.astro';
+import Boards from '@/components/game/Boards.astro';
+import { jobs, stations } from '@/lib/garage-jobs';
+
+const icons = { ask: MessageCircleQuestionMark, memory: Database, search: Search, math: Calculator, tools: Wrench, check: ShieldCheck, answer: Send };
+---
+
+<GameLayout title="SORO’s AI Garage" description="Be the AI. Drive SORO through the inside of a computer and decide what to do next to solve eight real jobs.">
+  <main id="main" tabindex="-1" class="outline-none">
+    <section class="garage" data-garage data-state="intro" aria-labelledby="garage-title" data-pagefind-ignore>
+      <div class="scene" data-scene></div>
+
+      <a href="/" class="round leave" aria-label="Leave the game"><ArrowLeft size={20} aria-hidden="true" /></a>
+      <header class="top" data-top>
+        <div class="ask">
+          <span class="gem" aria-hidden="true">
+            <svg viewBox="0 0 32 32"><path fill="#9dbdff" d="M7 3h18l-2.5 3.5h-13z" /><path fill="#6c9bff" d="M7 3 1 12h4.5l4-5.5z" /><path fill="#3f78f7" d="m25 3 6 9h-4.5l-4-5.5z" /><path fill="#16409f" d="M1 12l15 18v-5.5L5.5 12z" /><path fill="#0f2c7c" d="M31 12 16 30v-5.5L26.5 12z" /><path fill="#fff" d="M9.5 6.5h13l4 5.5L16 24.5 5.5 12z" /></svg>
+            <b data-gem></b>
+          </span>
+          <div><p class="job" data-job></p><h2 data-ask></h2></div>
+        </div>
+        <div class="hud">
+          <div class="power" role="meter" aria-label="Battery" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" data-power>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z" /></svg>
+            <span class="tube"><span></span></span>
+            <b class="level" data-level>100%</b>
+          </div>
+          <p class="stake" role="img" aria-label="3 stars to win" data-stake>★★★</p>
+          <div class="tools">
+            <button type="button" class="round" data-zoom="-1" aria-label="Zoom out"><ZoomOut size={20} aria-hidden="true" /></button>
+            <button type="button" class="round" data-zoom="1" aria-label="Zoom in"><ZoomIn size={20} aria-hidden="true" /></button>
+            <button type="button" class="round" data-jobs aria-label="Jobs and boards"><List size={20} aria-hidden="true" /></button>
+            <button type="button" class="round" data-sound aria-label="Sound" aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" /><path class="waves" d="M15 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12" /></svg>
+            </button>
+            <button type="button" class="round" data-full aria-label="Full screen" aria-pressed="false" hidden><Maximize size={20} aria-hidden="true" /></button>
+          </div>
+        </div>
+      </header>
+
+      <div class="dock" data-dock>
+        <div class="screen">
+          <p class="say" role="status" data-say></p>
+          <ul class="facts" data-facts aria-label="What SORO knows"></ul>
+          <button type="button" class="game-key fix" data-fix hidden><Wrench size={18} stroke-width={2.4} aria-hidden="true" /><span data-fix-name></span></button>
+        </div>
+        <div class="stations" role="group" aria-label="What should SORO do next?">
+          {stations.map(({ id, name, use, color }) => {
+            const Icon = icons[id];
+            return (
+              <button type="button" class="cap station" data-station={id} style={`--cap:${color}`}>
+                <Icon size={22} stroke-width={2.4} aria-hidden="true" /><span>{name}</span><small>{use}</small>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div class="dock repair" data-repair role="group" aria-labelledby="repair-title" hidden>
+        <p class="job" id="repair-title" data-repair-part></p>
+        <h2 tabindex="-1" data-problem></h2>
+        <div class="options" data-options></div>
+        <p class="say" role="status" data-verdict></p>
+        <button type="button" class="game-key" data-repaired hidden>Back to work</button>
+      </div>
+
+      <div class="dock result" data-result hidden>
+        <p class="stars" data-stars role="img"></p>
+        <p class="points" data-points></p>
+        <h2 tabindex="-1" data-output></h2>
+        <p><strong data-term></strong> <span data-lesson></span></p>
+        <div class="actions">
+          <button type="button" class="game-key" data-next>Next job</button>
+          <button type="button" class="game-key quiet" data-again>Again</button>
+        </div>
+      </div>
+
+      <div class="dock intro" data-intro>
+        <div>
+          <h1 id="garage-title"><span class="sr-only">SORO’s AI Garage</span><span class="title" aria-hidden="true">{['#ff9c4d', '#5fd38a', '#4cd2e6', '#ff86bd'].map((color, index) => <b class="cap" style={`--cap:${color}`}>{'SORO'[index]}</b>)}<span>AI Garage</span></span></h1>
+          <p>You are the AI. Every job you solve fills the cooling tanks.</p>
+        </div>
+        <button type="button" class="game-key" data-enter><Power size={20} stroke-width={2.6} aria-hidden="true" />Power on</button>
+        <noscript><p>This game needs JavaScript.</p></noscript>
+      </div>
+    </section>
+
+    <dialog class="board" data-board aria-labelledby="board-title">
+      <div class="board-top"><h2 id="board-title">Jobs</h2><Badge /></div>
+      <ol>
+        {jobs.map((job, index) => (
+          <li><button type="button" data-open={index}><b>{index + 1}</b><span>{job.name}</span><i data-job-stars></i></button></li>
+        ))}
+      </ol>
+      <h2 class="mb-3">Board</h2>
+      <Boards />
+      <form method="dialog"><button class="game-key quiet">Close</button></form>
+    </dialog>
+  </main>
+</GameLayout>
+
+<style is:global>
+  .garage { position: relative; height: 100dvh; min-height: 30rem; overflow: hidden; color: var(--cream); }
+  .garage :is(.scene, canvas) { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+  .garage canvas { touch-action: none; cursor: pointer; outline: none; }
+  .garage .scene:has(canvas:focus-visible)::after { box-shadow: inset 0 0 0 4px var(--cream); }
+  /* Darker corners, like through a lens: the eye goes to the middle of the board. */
+  .garage .scene::after { content: ''; position: absolute; inset: 0; pointer-events: none; }
+
+  /* ---------- The console: one material for everything on top of the board ---------- */
+  .garage .dock { background: var(--facets); box-shadow: inset 0 2px 0 var(--rim), 0 14px 30px -8px rgb(3 10 34 / 0.7); }
+
+  /* Two wings hang from the top edge, cut like the gem. */
+  .garage .top { position: absolute; z-index: 1; inset: 0 0 auto; display: flex; align-items: flex-start; justify-content: space-between; pointer-events: none; }
+  .garage :is(.ask, .hud) { position: relative; isolation: isolate; display: flex; align-items: center; min-height: 4rem; pointer-events: auto; }
+  .garage :is(.ask, .hud)::before, .garage :is(.ask, .hud)::after { content: ''; position: absolute; z-index: -1; inset: 0; background: var(--facets); }
+  .garage .ask::before { clip-path: polygon(0 0, 100% 0, calc(100% - 2rem) 100%, 0 100%); }
+  .garage .hud::before { clip-path: polygon(0 0, 100% 0, 100% 100%, 2rem 100%); }
+  /* A bright cut along the lower edge. */
+  .garage .ask::after { background: var(--rim); clip-path: polygon(0 calc(100% - 3px), calc(100% - 2rem) calc(100% - 3px), 100% 0, calc(100% + 4px) 0, calc(100% - 2rem + 1px) 100%, 0 100%); }
+  .garage .hud::after { background: var(--rim); clip-path: polygon(100% calc(100% - 3px), 2rem calc(100% - 3px), 0 0, -4px 0, calc(2rem - 1px) 100%, 100% 100%); }
+
+  .garage .round { display: grid; place-items: center; flex: none; width: 2.75rem; height: 2.75rem; border-radius: 12px; color: var(--cream); }
+  .garage .round[hidden] { display: none; }
+  .garage .round:hover { background: var(--well); }
+  .garage .round:focus-visible { outline: 3px solid var(--cream); outline-offset: -3px; }
+  .garage .round[aria-pressed='false'] .waves { display: none; }
+  .garage .leave { position: absolute; z-index: 2; top: 0.625rem; left: 0.625rem; }
+  .garage[data-state='intro'] .leave { background: var(--facets); }
+  .garage .ask { gap: 0.75rem; max-width: 34vw; padding: 0.5rem 3.25rem 0.625rem 4rem; }
+  .garage .ask h2 { font-size: 1.125rem; font-weight: 800; line-height: 1.2; text-wrap: balance; }
+  .garage .job { color: var(--soft); font-size: 0.875rem; font-weight: 600; line-height: 1.3; }
+  .garage .gem { position: relative; flex: none; width: 2.75rem; }
+  .garage .gem svg { display: block; width: 100%; }
+  .garage .gem b { position: absolute; inset: 0 0 16%; display: grid; place-items: center; color: #153a9e; font-size: 1.125rem; font-weight: 800; line-height: 1; }
+  .garage .hud { gap: 1rem; padding: 0.5rem 1.25rem 0.625rem 3.25rem; font-weight: 800; }
+  /* The tools hang below the battery, away from the big screen. */
+  .garage .tools { display: flex; }
+  @media (width >= 60rem) { .garage .tools { position: absolute; top: calc(100% + 0.75rem); right: 0.625rem; flex-direction: column; padding: 0.1875rem; border-radius: 16px; background: var(--deck); } }
+  .garage .power { --charge: #46d17c; position: relative; display: flex; align-items: center; gap: 0.5rem; flex: 1; }
+  .garage .power[data-charge='half'] { --charge: #ffd03d; }
+  .garage .power[data-charge='low'] { --charge: #ff7566; }
+  .garage .power > svg { color: var(--charge); }
+  /* A real battery: a metal case with a cap, a glass window, and the charge inside. */
+  .garage .tube { position: relative; flex: 1; width: 7.5rem; height: 1.75rem; margin-right: 5px; padding: 3px; border-radius: 7px; background: linear-gradient(#f4f7fc, #aab6c9 45%, #78859b 55%, #cdd6e4); box-shadow: 0 1px 3px rgb(3 10 34 / 0.5); }
+  .garage .tube::after { content: ''; position: absolute; left: 100%; top: 26%; width: 5px; height: 48%; border-radius: 0 3px 3px 0; background: linear-gradient(#f4f7fc, #8b97ab 60%, #cdd6e4); }
+  .garage .tube span { position: relative; display: block; height: 100%; overflow: hidden; border-radius: 4px; background: #0a1c4d; box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.6); }
+  .garage .tube span::before { content: ''; position: absolute; inset: 0; border-radius: 3px; background: linear-gradient(color-mix(in srgb, var(--charge) 55%, white), var(--charge) 40%, color-mix(in srgb, var(--charge) 68%, black)); clip-path: inset(0 calc(100% - var(--level, 100%)) 0 0 round 3px); }
+  /* Light on the glass, and a mark at every quarter. */
+  .garage .tube span::after { content: ''; position: absolute; inset: 0; background: linear-gradient(rgb(255 255 255 / 0.38) 0 32%, transparent 36%), repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), rgb(5 14 38 / 0.45) calc(25% - 1px) 25%); }
+  .garage .level { min-width: 4ch; font-size: 1.125rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  .garage .stake { color: #ffd03d; font-size: 1.375rem; line-height: 1; letter-spacing: 0.06em; white-space: nowrap; }
+  .garage .float { position: absolute; top: 2.75rem; left: 0; white-space: nowrap; letter-spacing: 0; line-height: 1.4; padding: 0.25rem 0.75rem; border-radius: 99px; background: #ffd03d; color: #2c2000; font-size: 1rem; pointer-events: none; animation: rise 1.1s ease-out forwards; }
+  @keyframes rise { from { opacity: 0; transform: translateY(1rem) scale(0.7); } 20%, 70% { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-1rem); } }
+
+  .garage .dock { position: absolute; z-index: 1; bottom: 0.75rem; inset-inline: 0; margin-inline: auto; width: min(58rem, calc(100% - 1.5rem)); padding: 0.625rem; border-radius: 24px; }
+  .garage .dock[hidden] { display: none; }
+  .garage .screen { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; min-height: 2.75rem; margin-bottom: 0.5rem; padding: 0.5rem 0.875rem; border-radius: 14px; background: var(--well); box-shadow: inset 0 2px 5px rgb(3 10 34 / 0.45); }
+  .garage .say { font-size: 1rem; font-weight: 600; line-height: 1.35; text-wrap: balance; }
+  .garage .say[data-tone='good'] { color: #8df0bd; }
+  .garage .say[data-tone='bad'] { color: #ffb0a6; }
+  .garage .facts { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+  .garage .facts:empty { display: none; }
+  .garage .facts li { padding: 0.125rem 0.625rem; border-radius: 6px; background: var(--cream); color: #153a9e; font-size: 0.875rem; font-weight: 600; }
+
+  /* Keys of a keyboard: a coloured wall, and a lighter top that goes down when pressed. */
+  .garage .cap { position: relative; isolation: isolate; border-radius: 14px; background: color-mix(in srgb, var(--cap) 66%, #14100a); color: #0d1a3d; }
+  .garage .cap::before { content: ''; position: absolute; z-index: -1; inset: 0 3px 7px; border-radius: 12px; background: linear-gradient(color-mix(in srgb, var(--cap) 78%, white), var(--cap) 60%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.65); }
+  .garage .stations { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.375rem; }
+  .garage .station { display: grid; justify-items: center; align-content: center; min-height: 4rem; padding: 0.25rem 0.25rem 0.6875rem; line-height: 1.2; font-weight: 800; }
+  .garage .station small { font-size: 0.8125rem; font-weight: 600; }
+  .garage .station:focus-visible { outline: 3px solid var(--cream); outline-offset: 2px; }
+  .garage .station:active, .garage .station.going { padding-block: 0.5rem 0.4375rem; }
+  .garage .station:active::before, .garage .station.going::before { inset: 4px 3px 3px; }
+  .garage .station[aria-disabled='true']:not(.going) { filter: saturate(0.35) brightness(0.72); }
+  .garage .station.going { outline: 3px solid var(--cream); outline-offset: 1px; }
+
+  /* A broken component: its station stands still until it is repaired. */
+  .garage .fix { --key: #ffd03d; --key-text: #2c2000; min-height: 2.75rem; gap: 0.5rem; margin-left: auto; padding-inline: 1rem; font-size: 0.9375rem; }
+  .garage .station.broken { --cap: #8d97ad !important; }
+  .garage .station.broken::after { content: '!'; position: absolute; top: -0.375rem; right: -0.125rem; display: grid; place-items: center; width: 1.375rem; height: 1.375rem; border-radius: 99px; background: #c4231c; color: #fff; font-size: 0.875rem; font-weight: 800; box-shadow: 0 0 0 2px var(--cream); }
+  .garage .repair code { padding: 0.0625rem 0.375rem; border-radius: 6px; background: var(--well); font-family: var(--font-mono); font-size: 0.92em; font-weight: 600; }
+  .garage .repair { width: min(54rem, calc(100% - 1.5rem)); padding: 1rem 1.25rem 1.25rem; text-align: center; }
+  .garage .repair h2 { margin: 0.25rem auto 0; max-width: 44rem; font-size: 1.0625rem; font-weight: 700; line-height: 1.4; text-wrap: balance; outline: none; }
+  .garage .options { display: grid; gap: 0.5rem; margin-top: 0.75rem; }
+  @media (width >= 48rem) { .garage .options { grid-template-columns: repeat(3, 1fr); } }
+  .garage .option { --cap: #dfe8ff; min-height: 3.25rem; padding: 0.5rem 0.875rem 0.875rem; font-size: 0.9375rem; font-weight: 600; line-height: 1.4; text-wrap: pretty; }
+  .garage .option:focus-visible { outline: 3px solid var(--cream); outline-offset: 2px; }
+  .garage .option.right { --cap: #5fd38a; }
+  .garage .option.wrong { --cap: #ff9d92; }
+  .garage .option[aria-disabled='true']:not(.right) { opacity: 0.6; }
+  .garage .repair .say { min-height: 1.35em; margin-top: 0.75rem; }
+  .garage .repair .game-key { margin-top: 0.75rem; }
+
+  .garage .result { width: min(34rem, calc(100% - 1.5rem)); padding: 1.25rem 1.25rem 1.375rem; text-align: center; }
+  .garage .result h2 { margin-top: 0.375rem; font-size: clamp(1.25rem, 4vw, 1.625rem); font-weight: 800; line-height: 1.2; text-wrap: balance; outline: none; }
+  .garage .result p { margin: 0.375rem auto 0; text-wrap: balance; }
+  .garage .result strong { color: #ffd03d; }
+  .garage .result .stars { margin-top: 0; font-size: 2.5rem; line-height: 1; letter-spacing: 0.08em; color: #ffd03d; }
+  .garage .points { color: var(--soft); font-weight: 800; }
+  .garage .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.75rem; margin-top: 1.125rem; }
+
+  .garage .intro > div { flex: 1 1 18rem; }
+  .garage .intro { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 2rem; width: min(50rem, calc(100% - 1.5rem)); padding: 1.25rem 1.5rem; }
+  .garage .title { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; font-size: clamp(1.75rem, 6vw, 2.5rem); font-weight: 800; line-height: 1; letter-spacing: -0.03em; }
+  .garage .title .cap { display: grid; place-items: center; width: 1.45em; height: 1.5em; padding-bottom: 5px; }
+  .garage .title > span { margin-left: 0.25em; white-space: nowrap; }
+  .garage .intro p { margin-top: 0.75rem; color: var(--soft); font-size: 1rem; font-weight: 600; }
+  .garage .intro .game-key { min-height: 3.5rem; padding-inline: 2rem; font-size: 1.125rem; }
+  .garage[data-state='intro'] :is(.top, .dock:not(.intro)), .garage:not([data-state='intro']) .intro { display: none; }
+
+  /* A phone: the request has its own row, and the scene stays between the controls. */
+  @media (width < 60rem) {
+    .garage .top { display: block; }
+    .garage .leave { top: 0.375rem; left: 0.375rem; }
+    .garage .ask { max-width: none; min-height: 3.5rem; padding: 0.5rem 0.75rem 0.25rem 3.5rem; }
+    .garage .hud { min-height: 0; padding: 0 0.5rem 0.5rem 0.875rem; gap: 0.625rem; }
+    .garage .ask::before { clip-path: none; background: #2456d4; }
+    .garage .hud::before { clip-path: none; background: linear-gradient(118deg, #2456d4 0 66%, #1f4cbd 66%); }
+    .garage .ask::after { display: none; }
+    .garage .hud::after { clip-path: inset(calc(100% - 3px) 0 0); }
+    .garage .tube { width: auto; }
+    .garage .dock { bottom: 0.5rem; width: calc(100% - 1rem); }
+    .garage .intro .game-key { flex: 1; }
+  }
+  @media (width < 40rem) { .garage .station[data-station='answer'] { grid-column: span 2; } }
+  @media (width >= 48rem) { .garage .stations { grid-template-columns: repeat(7, 1fr); } .garage .station { min-height: 5rem; } }
+  @media (width < 26rem) {
+    .garage .station small, .garage [data-full], .garage [data-zoom] { display: none; }
+    .garage .ask h2 { font-size: 1rem; }
+    .garage .gem { display: none; }
+    .garage .stake { font-size: 1.125rem; }
+  }
+  /* A phone on its side: everything lower, and the request beside the battery. */
+  @media (height < 30rem) and (width >= 40rem) {
+    .garage { min-height: 20rem; }
+    .garage .top { display: flex; }
+    .garage .ask { flex: 1; align-self: stretch; min-width: 0; min-height: 0; }
+    .garage .hud { flex: none; align-self: stretch; padding-block: 0.375rem; }
+    .garage .ask::after { display: block; clip-path: inset(calc(100% - 3px) 0 0); }
+    .garage .tube { width: 4rem; }
+    .garage .stations { grid-template-columns: repeat(7, 1fr); }
+    .garage .station { min-height: 3.25rem; }
+    .garage .station small { display: none; }
+    .garage .screen { min-height: 0; padding-top: 0; }
+  }
+
+  .board { margin: auto; width: min(28rem, calc(100% - 1.5rem)); max-height: calc(100dvh - 1.5rem); padding: 1.25rem; border-radius: 24px; background: var(--facets); color: var(--cream); }
+  .board { color-scheme: dark; scrollbar-width: thin; }
+  .board .pilot-badge:focus-visible { outline: 3px solid var(--cream); }
+  .board .quiet { --key: var(--cream); --key-text: #153a9e; }
+  .garage .quiet { --key: var(--cream); --key-text: #153a9e; }
+  @media (width >= 48rem) { .board { width: 42rem; } .board ol { display: grid; grid-template: repeat(4, auto) / 1fr 1fr; grid-auto-flow: column; column-gap: 1rem; } }
+  .board::backdrop { background: rgb(5 14 38 / 0.65); }
+  .board h2 { font-size: 1.25rem; font-weight: 800; }
+  .board-top { display: flex; align-items: center; justify-content: space-between; }
+  .board ol { margin-block: 0.5rem 1.25rem; }
+  .board li button { display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 2.75rem; padding-inline: 0.75rem; border-radius: 12px; font-weight: 700; text-align: left; }
+  .board li button:hover { background: var(--well); }
+  .board li button:focus-visible { outline: 3px solid var(--cream); outline-offset: -3px; }
+  .board li b { min-width: 1ch; color: var(--soft); }
+  .board li span { flex: 1; }
+  .board li i { color: #ffd03d; font-style: normal; letter-spacing: 0.08em; }
+  .board form { margin-top: 1.25rem; text-align: center; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .garage .tube span::before { transition: clip-path 0.4s, background 0.4s; }
+    .garage .cap::before { transition: inset 0.09s; }
+    .garage .dock { animation: deck-in 0.5s cubic-bezier(.2, 1.3, .4, 1); }
+    .garage .facts li { animation: fact-in 0.4s cubic-bezier(.3, 1.8, .5, 1); }
+    .garage .stars { animation: fact-in 0.6s cubic-bezier(.3, 1.8, .5, 1); }
+  }
+  @keyframes deck-in { from { transform: translateY(110%); } }
+  @keyframes fact-in { from { opacity: 0; transform: translateY(14px) scale(0.6); } }
+</style>
+
+<script>
+  import type { Garage, Plan } from '@/lib/garage';
+  import { about, units } from '@/lib/parts';
+  import { jobs, stations, type Job, type StationId } from '@/lib/garage-jobs';
+  import { isSoundOn, setSound, speak, unlock, voice } from '@/lib/robot-sound';
+  import { repairs } from '@/lib/repairs';
+  import { drive, play, playRight, playStars, startRoom } from '@/lib/garage-sfx';
+
+  const KEY = 'tesoro-garage';
+  const root = document.querySelector<HTMLElement>('[data-garage]')!;
+  const board = document.querySelector<HTMLDialogElement>('[data-board]')!;
+  const find = <T extends HTMLElement>(name: string) => root.querySelector<T>(`[data-${name}]`)!;
+  const [say, facts, dock, result] = [find('say'), find('facts'), find('dock'), find('result')];
+  const keys = [...root.querySelectorAll<HTMLButtonElement>('[data-station]')];
+
+  let garage: Garage | undefined;
+  let lastDrive = 0;
+  let number = 0;
+  let stage = 0;
+  let made = new Set<StationId>();
+  let slips = 0;
+  let inARow = 0;
+  let busy = false;
+  /** Counts the starts, so that a trip of an earlier job changes nothing in the new one. */
+  let round = 0;
+  /** Driving uses the battery, and a wrong step makes a short circuit. Standing still costs nothing, so there is time to read. */
+  let power = 100;
+
+  /* ---------- Stars ---------- */
+
+  function readStars(): Record<string, number> {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+      return saved && typeof saved === 'object' ? (saved as Record<string, number>) : {};
+    } catch {
+      return {};
+    }
+  }
+  const stars = readStars();
+  const show = (count: number) => '★'.repeat(count) + '☆'.repeat(3 - count);
+  function keep(id: string, count: number) {
+    stars[id] = Math.max(stars[id] ?? 0, count);
+    try {
+      localStorage.setItem(KEY, JSON.stringify(stars));
+    } catch {
+      // The stars still count until the page is closed.
+    }
+  }
+
+  /* ---------- Battery ---------- */
+
+  /** The most energy that was left after each job. */
+  const BEST = 'tesoro-garage-energy';
+  function readBest(): Record<string, number> {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(BEST) ?? '{}');
+      return saved && typeof saved === 'object' ? (saved as Record<string, number>) : {};
+    } catch {
+      return {};
+    }
+  }
+  const best = readBest();
+  function charge(change: number) {
+    if (power > 30 && power + change <= 30 && power + change > 0) play('low');
+    power = Math.max(0, Math.min(100, power + change));
+    const meter = find('power');
+    const shown = Math.ceil(power);
+    meter.setAttribute('aria-valuenow', String(shown));
+    meter.style.setProperty('--level', `${power}%`);
+    find('level').textContent = `${shown}%`;
+    meter.dataset.charge = power <= 20 ? 'low' : power <= 50 ? 'half' : 'full';
+  }
+  /** The stars that can still be won: every mistake costs one. */
+  function showStake() {
+    const left = Math.max(1, 3 - slips);
+    find('stake').textContent = show(left);
+    find('stake').setAttribute('aria-label', `${left} of 3 stars to win`);
+  }
+  /** What the battery just won or lost. */
+  function float(text: string) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const item = document.createElement('span');
+    item.className = 'float';
+    item.textContent = text;
+    item.setAttribute('aria-hidden', 'true');
+    find('power').append(item);
+    item.addEventListener('animationend', () => item.remove());
+  }
+  const showUnits = () => garage?.power(jobs.map(({ id }) => !!stars[id]));
+
+  /* ---------- One job ---------- */
+
+  let helped: string[] = [];
+  /** The big screen. Readers of the page get the same from the text below the scene. */
+  function showPlan(title: string, tone?: Plan['tone']) {
+    garage?.show({ title, tone, done: helped, total: jobs[number]!.steps.flat().length });
+  }
+  const countSteps = () => (stage < jobs[number]!.steps.length ? `Step ${helped.length + 1} of ${jobs[number]!.steps.flat().length + 1}` : 'All set. Send the answer!');
+
+  function tell(text: string, tone = '') {
+    say.textContent = text;
+    say.dataset.tone = tone;
+  }
+  function wait(value: boolean, going?: StationId) {
+    busy = value;
+    for (const key of keys) {
+      key.setAttribute('aria-disabled', String(value));
+      key.classList.toggle('going', value && key.dataset.station === going);
+    }
+  }
+
+  /* ---------- Broken components ---------- */
+
+  /** Stations whose component is broken. They stand still, and no answer goes out, until all are repaired. */
+  const damaged = new Set<StationId>();
+  const repair = find('repair');
+  /** Which problem comes next, for every station. */
+  const turns = Object.fromEntries(stations.map(({ id }) => [id, Math.floor(Math.random() * 3)])) as Record<StationId, number>;
+
+  function showDamage() {
+    for (const key of keys) {
+      const id = key.dataset.station as StationId;
+      key.classList.toggle('broken', damaged.has(id));
+      if (damaged.has(id)) key.setAttribute('aria-description', `Does not work. The ${repairs[id].name} is broken.`);
+      else key.removeAttribute('aria-description');
+    }
+    const [first] = damaged;
+    find('fix').hidden = !first;
+    if (first) find('fix-name').textContent = `Fix the ${repairs[first].name}`;
+  }
+  function openRepair(id: StationId) {
+    if (busy || !damaged.has(id)) return;
+    const mine = round;
+    const { part, name, problems } = repairs[id];
+    const problem = problems[turns[id]++ % problems.length]!;
+    let tries = 0;
+    let fixed = false;
+    busy = true;
+    garage?.look(part);
+    find('repair-part').textContent = `Repair the ${name}`;
+    // Every second piece stood between backticks.
+    find('problem').replaceChildren(...problem.ask.split('`').map((text, index) => {
+      if (index % 2 === 0) return document.createTextNode(text);
+      const code = document.createElement('code');
+      code.textContent = text;
+      return code;
+    }));
+    const [verdict, back] = [find('verdict'), find('repaired')];
+    verdict.textContent = '';
+    back.hidden = true;
+    const mixed = problem.options.map((text) => ({ text, order: Math.random() })).sort((a, b) => a.order - b.order);
+    find('options').replaceChildren(...mixed.map(({ text }) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'cap option';
+      button.textContent = text;
+      button.addEventListener('click', () => {
+        if (fixed || mine !== round || button.getAttribute('aria-disabled') === 'true') return;
+        button.setAttribute('aria-disabled', 'true');
+        if (text !== problem.options[0]) {
+          tries++;
+          button.classList.add('wrong');
+          verdict.textContent = `Not that one. ${problem.hint}`;
+          verdict.dataset.tone = 'bad';
+          play('wrong');
+          // Guessing costs energy, but it never ends the job.
+          const cost = Math.min(5, Math.floor(power - 1));
+          if (cost > 0) {
+            charge(-cost);
+            float(`−${cost}%`);
+          }
+          return;
+        }
+        fixed = true;
+        button.classList.add('right');
+        for (const other of find('options').children) other.setAttribute('aria-disabled', 'true');
+        verdict.textContent = `Fixed! ${problem.why}`;
+        verdict.dataset.tone = 'good';
+        damaged.delete(id);
+        garage?.repair(part);
+        showPlan(`The ${name} works again`, 'good');
+        play('fix');
+        // The first try gives some of the lost energy back.
+        if (!tries) {
+          charge(10);
+          float('+10%');
+        }
+        showDamage();
+        back.hidden = false;
+        back.focus({ preventScroll: true });
+      });
+      return button;
+    }));
+    dock.hidden = true;
+    repair.hidden = false;
+    find('problem').focus({ preventScroll: true });
+  }
+  function closeRepair() {
+    repair.hidden = true;
+    dock.hidden = false;
+    garage?.look();
+    wait(false);
+    const [next] = damaged;
+    tell(next ? `The ${repairs[next].name} is still broken.` : 'All parts work again. What is next?', next ? 'bad' : 'good');
+    showPlan(countSteps());
+    (next ? find('fix') : keys[0]!).focus({ preventScroll: true });
+  }
+
+  function open(index: number) {
+    round++;
+    // Every job starts with a computer that works.
+    damaged.clear();
+    garage?.repair();
+    garage?.look();
+    showDamage();
+    repair.hidden = true;
+    number = index;
+    stage = slips = inARow = 0;
+    made = new Set();
+    helped = [];
+    charge(100);
+    showStake();
+    const job = jobs[index]!;
+    find('job').textContent = `Job ${index + 1} of ${jobs.length}`;
+    find('gem').textContent = String(index + 1);
+    find('ask').textContent = job.ask;
+    facts.replaceChildren();
+    result.hidden = true;
+    dock.hidden = false;
+    wait(false);
+    tell('What should SORO do first?');
+    garage?.load(job.ask);
+    showPlan(countSteps());
+  }
+
+  async function use(id: StationId) {
+    if (busy || root.dataset.state !== 'play') return;
+    // A broken station, or an answer from a broken computer: first the repair.
+    const [first] = damaged;
+    if (damaged.has(id)) return openRepair(id);
+    if (id === 'answer' && first) return openRepair(first);
+    const mine = round;
+    const job = jobs[number]!;
+    const station = stations.find((item) => item.id === id)!;
+    wait(true, id);
+    tell(`SORO goes to ${station.name}.`);
+    const before = power;
+    await garage?.goTo(id);
+    // Without the moving scene a trip has a fixed price.
+    if (power === before) charge(-5);
+    if (mine !== round) return;
+
+    const group = job.steps[stage];
+    const move = group?.find(({ at }) => at === id && !made.has(at));
+    if (move) {
+      playRight(helped.length + 1);
+      play('flow');
+      setTimeout(() => isSoundOn() && voice(station.bot), 450);
+      inARow = 0;
+      made.add(id);
+      if (made.size === group!.length) {
+        stage++;
+        made = new Set();
+      }
+      tell(move.say, 'good');
+      helped = [...helped, station.name];
+      showPlan(move.fact, 'good');
+      const fact = document.createElement('li');
+      fact.textContent = move.fact;
+      facts.append(fact);
+      const all = job.steps.flat().length;
+      await garage?.build(id, facts.childElementCount / (all + 1));
+      if (mine !== round) return;
+      wait(false);
+      return;
+    }
+    if (!group && id === 'answer') return deliver();
+
+    slips++;
+    showStake();
+    charge(-20);
+    float('−20%');
+    inARow++;
+    play('wrong');
+    if (isSoundOn()) speak('oops', 0.35);
+    const visited = job.steps.slice(0, stage).flat().some(({ at }) => at === id) || made.has(id);
+    const why = !group ? 'You have all you need. Send the answer!' : visited ? 'You were just here, and nothing is new.' : (job.wrong[id] ?? station.idle);
+    const hint = group && inARow > 1 ? ` Hint: ${group.find(({ at }) => !made.has(at))!.hint}` : '';
+    tell(why + hint, 'bad');
+    showPlan(group ? `${station.name} does not help now` : 'All set. Send the answer!', 'bad');
+    await garage?.fail(id);
+    if (mine !== round) return;
+    if (!power) return flat(job);
+    // Every wrong step breaks a component.
+    const { part, name } = repairs[id];
+    damaged.add(id);
+    play('crack');
+    showPlan(`The ${name} broke!`, 'bad');
+    showDamage();
+    await garage?.damage(part);
+    if (mine !== round) return;
+    wait(false);
+  }
+
+  /** The battery is empty: the job starts again. */
+  function flat(job: Job) {
+    play('empty');
+    showPlan('Battery empty', 'bad');
+    find('points').textContent = '';
+    const row = find('stars');
+    row.textContent = show(0);
+    row.setAttribute('aria-label', 'No stars');
+    find('output').textContent = 'The battery is empty!';
+    find('term').textContent = 'Tip';
+    find('lesson').textContent = job.steps[stage]?.find(({ at }) => !made.has(at))?.hint ?? 'You had all you need. Send the answer!';
+    finish('Try again');
+  }
+  function finish(next: string) {
+    find('next').textContent = next;
+    find('again').hidden = next === 'Try again';
+    dock.hidden = true;
+    result.hidden = false;
+    wait(false);
+    find('output').focus({ preventScroll: true });
+  }
+
+  async function deliver() {
+    const job = jobs[number]!;
+    tell('Sending the answer…', 'good');
+    play('launch');
+    helped = [...helped, 'Answer'];
+    showPlan(`You used: ${job.term}`, 'good');
+    const mine = round;
+    await garage?.ship();
+    if (mine !== round) return;
+    const count = Math.max(1, 3 - slips);
+    if (!stars[job.id]) play('unit');
+    playStars(count);
+    keep(job.id, count);
+    const row = find('stars');
+    row.textContent = show(count);
+    row.setAttribute('aria-label', `${count} of 3 stars`);
+    find('output').textContent = job.output;
+    find('term').textContent = job.term;
+    find('lesson').textContent = job.lesson;
+    const left = Math.ceil(power);
+    const record = left > (best[job.id] ?? 0);
+    if (record) {
+      best[job.id] = left;
+      try {
+        localStorage.setItem(BEST, JSON.stringify(best));
+      } catch {
+        // The record still counts until the page is closed.
+      }
+    }
+    find('points').textContent = `Battery left: ${left}%${record ? '. New best!' : `. Best: ${best[job.id]}%`}`;
+    showUnits();
+    finish(number + 1 < jobs.length ? 'Next job' : 'Start over');
+  }
+
+  /* ---------- Buttons ---------- */
+
+  for (const key of keys) key.addEventListener('click', () => use(key.dataset.station as StationId));
+  find('next').addEventListener('click', () => open(power ? (number + 1) % jobs.length : number));
+  find('fix').addEventListener('click', () => {
+    const [first] = damaged;
+    if (first) openRepair(first);
+  });
+  find('repaired').addEventListener('click', closeRepair);
+  find('again').addEventListener('click', () => open(number));
+  find('jobs').addEventListener('click', () => {
+    board.querySelectorAll('[data-job-stars]').forEach((item, index) => (item.textContent = show(stars[jobs[index]!.id] ?? 0)));
+    board.showModal();
+  });
+  board.querySelectorAll<HTMLButtonElement>('[data-open]').forEach((button) =>
+    button.addEventListener('click', () => {
+      board.close();
+      open(Number(button.dataset.open));
+    }),
+  );
+  find('enter').addEventListener('click', () => {
+    root.dataset.state = 'play';
+    const first = jobs.findIndex(({ id }) => !stars[id]);
+    open(Math.max(0, first));
+    garage?.enter();
+    play('boot');
+    startRoom();
+    if (isSoundOn()) speak('excited', 1.3);
+    keys[0]!.focus({ preventScroll: true });
+  });
+
+  // Meeting SORO leads straight into the first job.
+  document.addEventListener('tesoro:arrived', () => root.dataset.state === 'intro' && find('enter').click());
+
+  const sound = find('sound');
+  sound.setAttribute('aria-pressed', String(isSoundOn()));
+  root.addEventListener('click', (event) => {
+    if (!isSoundOn()) return;
+    unlock();
+    if ((event.target as Element).closest('.game-key, .cap, .round')) play('key');
+  }, { capture: true });
+  sound.addEventListener('click', () => {
+    setSound(!isSoundOn());
+    sound.setAttribute('aria-pressed', String(isSoundOn()));
+    if (isSoundOn()) {
+      speak('happy', 0.05);
+      if (root.dataset.state === 'play') startRoom();
+    }
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-zoom]').forEach((button) => button.addEventListener('click', () => garage?.zoom(button.dataset.zoom === '1' ? 1 : -1)));
+
+  const full = find('full');
+  full.hidden = !document.fullscreenEnabled;
+  full.addEventListener('click', () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}));
+  document.addEventListener('fullscreenchange', () => full.setAttribute('aria-pressed', String(!!document.fullscreenElement)));
+
+  // Without WebGL the buttons alone still play the whole game.
+  try {
+    const { createGarage } = await import('@/lib/garage');
+    // The signs in the scene are drawn once, so the letters have to be there first.
+    await document.fonts.load('750 50px "Inter Variable"', 'SORO ✓').catch(() => {});
+    garage = createGarage(stations, {
+      use,
+      near(id) {
+        if (busy || !id) return;
+        tell(`Press Enter, or tap ${stations.find((station) => station.id === id)!.name}, to use it.`);
+      },
+      collect(what) {
+        // A battery on the board, or the little that a bug has eaten.
+        const energy = what === 'cell' ? 15 : 5;
+        charge(energy);
+        float(`+${energy}%`);
+        play(what);
+      },
+      drive(pace) {
+        drive(pace);
+        // The motor runs on the battery: about 6% for every second at full speed. The last percent always brings SORO home.
+        const now = performance.now();
+        if (pace > 0.05 && root.dataset.state === 'play' && result.hidden) charge(-Math.min(power - 1, Math.min(0.1, (now - lastDrive) / 1000) * 6 * pace));
+        lastDrive = now;
+      },
+      about(part) {
+        if (busy || root.dataset.state !== 'play') return;
+        const hurt = [...damaged].find((id) => repairs[id].part === part);
+        if (hurt) return openRepair(hurt);
+        play('tap');
+        tell(`${about[part][0]}. ${about[part][1]}`);
+      },
+      job(index) {
+        if (busy || root.dataset.state !== 'play') return;
+        open(index);
+        tell(`${units[index]}. ${stars[jobs[index]!.id] ? 'You already fixed it. Play it again?' : 'Solve this job to start it.'}`);
+      },
+    });
+    garage.canvas.tabIndex = 0;
+    garage.canvas.setAttribute('role', 'application');
+    garage.canvas.setAttribute('aria-label', 'The garage in 3D. Drive SORO with the arrow keys and press Enter beside a station. Plus and minus zoom, 0 shows everything. The buttons do the same.');
+    find('scene').append(garage.canvas);
+    // The scene keeps clear of the controls. On a wide screen the top ones stand beside it.
+    const panels = [find('top'), dock, repair, result, find('intro')];
+    const fit = () => {
+      const [top, ...decks] = panels.map((panel) => panel.offsetHeight);
+      garage!.frame(innerWidth < 960 && top ? top + 12 : 8, Math.max(...decks) + 16);
+    };
+    const watch = new ResizeObserver(fit);
+    for (const panel of panels) watch.observe(panel);
+    if (root.dataset.state === 'play') garage.load(jobs[number]!.ask);
+    showPlan(countSteps());
+    showUnits();
+  } catch (error) {
+    console.warn('The 3D garage could not start', error);
+  }
+</script>

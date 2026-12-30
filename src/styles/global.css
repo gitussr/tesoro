@@ -4,15 +4,28 @@
 
 /* ---------- Design tokens ---------- */
 
+/* The faces of the buttons. */
+:root {
+  /* The two kinds of button. */
+  --cta: #294fe8; --on-cta: #ffffff; --quiet: #ffffff; --on-quiet: #27304f;
+}
+
 :root {
   color-scheme: light;
-  --bg: #ffffff;
-  --surface: #f8fafc;
+  --bg: #f1faf7;
+  /* Panels that sit on the page: header, menus, cards and code. */
+  --card: #ffffff;
+  --surface: #e4f3ee;
   --text: #17191c;
-  --muted: #5a616b;
-  --border: #e3e6ea;
+  --muted: #525c64;
+  --border: #cfe3dc;
   --accent: #2563eb;
-  --code-bg: #f8fafc;
+  --code-bg: #ffffff;
+
+  /* Soft washes behind whole sections. */
+  --sky: #d8f1fb;
+  --sun: #fff4cf;
+  --lilac: #eae6fd;
 
   /* Palette. Each hue has a tint (background) and an ink that passes AA on that tint. */
   --cyan-tint: #cffafe;    --cyan-ink: #0e6580;
@@ -28,13 +41,19 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #111316;
-  --surface: #181b1f;
-  --text: #e4e6e9;
-  --muted: #9ea5ae;
-  --border: #2a2e34;
-  --accent: #7db1ff;
-  --code-bg: #181b1f;
+  --cta: #3d63f2; --quiet: #35435f; --on-quiet: #eef2ff;
+  --bg: #0d1425;
+  --card: #18233a;
+  --surface: #202e49;
+  --text: #f1f5ff;
+  --muted: #b2c0d8;
+  --border: #344563;
+  --accent: #91baff;
+  --code-bg: #111c31;
+
+  --sky: #18384f;
+  --sun: #332a18;
+  --lilac: #292447;
 
   --cyan-tint: #0c3440;    --cyan-ink: #67e8f9;
   --blue-tint: #172c54;    --blue-ink: #93c5fd;
@@ -49,6 +68,7 @@
 
 @theme inline {
   --color-bg: var(--bg);
+  --color-card: var(--card);
   --color-surface: var(--surface);
   --color-text: var(--text);
   --color-muted: var(--muted);
@@ -94,12 +114,18 @@
   }
   body {
     background: var(--bg);
+    /* The footer stays at the bottom, also when a page is short. */
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
     color: var(--text);
     font-family: var(--font-sans);
     font-size: var(--text-base);
     font-weight: 450; /* Manrope's regular weight is thin at 14px. */
     line-height: 1.6;
   }
+  .page { display: flex; flex: 1 0 auto; flex-direction: column; min-width: 0; }
+  .page > :is(div, main) { width: 100%; }
   h1, h2, h3 { line-height: 1.25; letter-spacing: -0.02em; text-wrap: balance; }
   /* Beginners must see the characters they have to type: <= and not a joined symbol. */
   code, pre { font-variant-ligatures: none; }
@@ -128,11 +154,58 @@
     padding: 0.5rem 1rem;
     border: 1px solid var(--border);
     border-radius: 8px;
+    background: var(--card);
     font-weight: 700;
   }
   .button:hover { border-color: var(--text); }
   .button-primary { border-color: var(--text); background: var(--text); color: var(--bg); }
   .button-primary:hover { border-color: var(--accent); background: var(--accent); }
+
+  /*
+   * A living button: a solid capsule that rests in a shallow socket and sinks into it when pressed.
+   */
+  .game-key, .key {
+    --key: var(--cta); --key-text: var(--on-cta);
+    --shade: color-mix(in srgb, var(--key) 62%, #0a1030);
+    --socket: 0 0 0 4px color-mix(in srgb, var(--text) 8%, transparent);
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 3rem;
+    min-width: 44px;
+    max-width: 100%;
+    padding-inline: 1rem;
+    border-radius: 1.5rem;
+    background: linear-gradient(color-mix(in srgb, var(--key) 90%, white), var(--key) 45%, color-mix(in srgb, var(--key) 92%, var(--shade)));
+    box-shadow: var(--socket),
+                inset 0 1px 1px rgb(255 255 255 / 0.55),
+                inset 0 -5px 8px -3px color-mix(in srgb, var(--shade) 70%, transparent),
+                0 7px 12px -4px color-mix(in srgb, var(--shade) 55%, transparent);
+    color: var(--key-text);
+    font-weight: 800;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+  .game-key { min-width: 6rem; padding-inline: 1.5rem; }
+  .game-key.quiet, .key { --key: var(--quiet); --key-text: var(--on-quiet); --shade: color-mix(in srgb, var(--key) 72%, #0a1030); }
+  .game-key[hidden] { display: none; }
+  :is(.game-key, .key):focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 5px;
+  }
+  :is(.game-key, .key):active {
+    box-shadow: var(--socket), inset 0 4px 8px color-mix(in srgb, var(--shade) 75%, transparent);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .game-key, .key { transition: transform 0.35s cubic-bezier(.3, 2.2, .5, 1), box-shadow 0.2s; }
+    :is(.game-key, .key):hover { transform: translateY(-2px); }
+    :is(.game-key, .key):active { transform: translateY(2px) scale(0.98); transition-duration: 0.08s; }
+    .game-key.right { animation: key-joy 0.5s; }
+    .game-key.wrong { animation: key-no 0.35s; }
+  }
 
   .text-link { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
   .text-link:hover { text-decoration-thickness: 2px; }
@@ -251,3 +324,6 @@
   nav[aria-label='Breadcrumb'] li { display: flex; align-items: center; }
   nav[aria-label='Breadcrumb'] a { display: inline-grid; }
 }
+
+@keyframes key-joy { 35% { transform: translateY(-10px) scale(0.97, 1.06); } 70% { transform: scale(1.05, 0.92); } }
+@keyframes key-no { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }

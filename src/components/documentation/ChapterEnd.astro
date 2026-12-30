@@ -14,7 +14,7 @@ const { chapter, previous, next } = Astro.props;
 <section
   data-pagefind-ignore
   aria-labelledby="chapter-end"
-  class="mt-14 rounded-2xl p-6 sm:p-8"
+  class="mt-6 rounded-2xl p-6 sm:p-8"
   style="background: var(--tint); color: var(--ink)"
 >
   <h2 id="chapter-end" class="text-2xl font-extrabold">
@@ -72,6 +72,7 @@ const { chapter, previous, next } = Astro.props;
 
   sync();
   button.hidden = false;
+  document.addEventListener('tesoro:progress', sync);
   button.addEventListener('click', () => {
     const saved = setCompleted(id, !getCompleted().has(id));
     status.textContent = saved ? '' : 'Your browser blocked saving, so progress was not recorded.';

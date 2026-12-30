@@ -45,6 +45,11 @@ const linkClass =
 </ul>
 
 <style>
+  [data-done]::after {
+    content: ' ✓' / ' cleared';
+    color: var(--green-ink);
+    font-weight: 800;
+  }
   li:not(:has([aria-current])) > .subsections {
     display: none;
   }

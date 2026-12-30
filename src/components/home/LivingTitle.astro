@@ -1,0 +1,68 @@
+---
+/** The headline. Its last word keeps changing, and every letter jumps in by itself. */
+const words = ['thinks', 'talks', 'searches', 'plans', 'remembers', 'codes'];
+const colors = ['#6541e8', '#bd2267', '#08738a', '#a44b08', '#16703e', '#294ee8'];
+---
+
+<h1 class="title">
+  <span class="sr-only">Build AI that thinks, talks, searches, plans, remembers and codes.</span>
+  <span aria-hidden="true" class="lead">{[...'Build AI that'].map((letter, index) => <i style={`--n: ${index}`}>{letter === ' ' ? '\u00a0' : letter}</i>)}</span>
+  <span aria-hidden="true" class="words">
+    {words.map((word, index) => (
+      <b class:list={[index === 0 && 'on']} style={`--ink: ${colors[index]}`} data-word-turn>
+        {[...word].map((letter, number) => <i style={`--n: ${number}`}>{letter}</i>)}<span class="peek"></span>
+      </b>
+    ))}
+  </span>
+</h1>
+
+<style>
+  .title {
+    display: flex; flex-wrap: wrap; align-items: center;
+    gap: 0.38em 0.24em; min-width: 0;
+    font-size: clamp(2rem, 10vw, 3.25rem);
+    font-weight: 800; line-height: 1.05; letter-spacing: -0.045em;
+    color: var(--text);
+  }
+  .lead { display: block; white-space: nowrap; }
+  i { display: inline-block; font-style: normal; }
+  .words { display: grid; justify-items: start; min-width: 0; }
+  b {
+    position: relative; grid-area: 1 / 1; visibility: hidden;
+    padding: 0.035em 0.3em 0.105em; border-radius: 0.36em;
+    background: var(--ink); color: #fff; font-weight: 800;
+    box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.22), 0 10px 20px -10px var(--ink);
+    transform-origin: 30% 85%;
+  }
+  b.on { visibility: visible; }
+  @media (width < 40rem) {
+    .title { flex-direction: column; align-items: flex-start; }
+  }
+  @media (width >= 40rem) {
+    .title { font-size: clamp(2.25rem, 4.6vw, 3.25rem); }
+  }
+  .peek { position: absolute; right: 0.5em; bottom: calc(100% - 2px); width: 44px; height: 14px; background: radial-gradient(circle at 14px 11px, #141a2e 0 4.5px, transparent 5px), radial-gradient(circle at 34px 11px, #141a2e 0 4.5px, transparent 5px), radial-gradient(circle at 12px 12px, #fff 0 9px, var(--ink) 9.5px 11px, transparent 11.5px), radial-gradient(circle at 32px 12px, #fff 0 9px, var(--ink) 9.5px 11px, transparent 11.5px); transform-origin: bottom; }
+  @media (prefers-reduced-motion: no-preference) {
+    .lead i { animation: drop 0.55s cubic-bezier(.3, 1.7, .5, 1) calc(var(--n) * 28ms) backwards; }
+    b.on { animation: squash 0.45s cubic-bezier(.3, 1.8, .5, 1), sway 2.2s ease-in-out 0.45s infinite alternate; }
+    b.on i { animation: drop 0.45s cubic-bezier(.3, 1.8, .5, 1) calc(var(--n) * 38ms) backwards; }
+    .peek { animation: peek-blink 2.3s 0.6s infinite; }
+  }
+  @keyframes drop { from { opacity: 0; transform: translateY(-0.7em) rotate(14deg) scale(0.6); } }
+  @keyframes squash { from { transform: scale(0.4, 0.7); } }
+  @keyframes sway { from { rotate: -1.2deg; } to { rotate: 1.2deg; } }
+  @keyframes peek-blink { 0%, 90%, 100% { transform: none; } 95% { transform: scaleY(0.1); } }
+</style>
+
+<script>
+  const words = [...document.querySelectorAll('[data-word-turn]')];
+  let index = 0;
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    setInterval(() => {
+      if (document.hidden) return;
+      words[index]!.classList.remove('on');
+      index = (index + 1) % words.length;
+      words[index]!.classList.add('on');
+    }, 2200);
+  }
+</script>

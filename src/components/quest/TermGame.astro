@@ -1,0 +1,131 @@
+---
+/** "Name that term": reads its questions from the glossary list on the same page. */
+import Buddy from './Buddy.astro';
+---
+
+<section class="game" aria-labelledby="term-game" data-term-game hidden data-pagefind-ignore>
+  <div class="flex items-center gap-3">
+    <Buddy tasks={['inspect', 'note']} class="w-16 flex-none" />
+    <div class="min-w-0 flex-1">
+      <h2 id="term-game" class="text-lg font-extrabold">Name that term</h2>
+      <p class="font-semibold" role="status" data-term-say>SORO has six clues. Can you name them all?</p>
+    </div>
+    <p class="text-lg font-extrabold tabular-nums" data-term-count></p>
+  </div>
+  <p class="clue" data-clue hidden></p>
+  <div class="options" data-options></div>
+  <button type="button" class="game-key w-full" data-term-next>Play</button>
+</section>
+
+<style>
+  .game { display: grid; gap: 0.75rem; margin-top: 1.25rem; padding: 1rem; border-radius: 16px; background: var(--sky); }
+  .game[hidden], .clue[hidden] { display: none; }
+  .clue { padding: 0.875rem 1rem; border-radius: 12px; background: var(--card); box-shadow: 0 4px 0 rgb(30 60 110 / 0.12); font-size: var(--text-lg); font-weight: 600; }
+  .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 0.75rem; padding-block: 0.25rem; }
+  .options:empty { display: none; }
+  .options :global(.right) { --key: #1c7a43; --key-text: #ffffff; }
+  .options :global(.wrong) { --key: #ffe0d6; --key-text: #6b210d; }
+  .options :global([disabled]) { pointer-events: none; }
+</style>
+
+<script>
+  import { chime, click, isSoundOn, speak, unlock } from '@/lib/robot-sound';
+
+  const ROUNDS = 6;
+  const game = document.querySelector<HTMLElement>('[data-term-game]')!;
+  const find = <T extends HTMLElement>(selector: string) => game.querySelector<T>(selector)!;
+  const [say, clue, options, next, count] = [find('[data-term-say]'), find('[data-clue]'), find('[data-options]'), find<HTMLButtonElement>('[data-term-next]'), find('[data-term-count]')];
+  const buddy = game.querySelector<SVGElement>('[data-buddy]')!;
+
+  const terms = [...document.querySelectorAll<HTMLElement>('[data-term]')].map((element) => ({
+    id: element.querySelector('h3')!.id,
+    name: element.querySelector('h3')!.firstChild!.textContent!.trim(),
+    phase: element.dataset.phase,
+    definition: element.querySelector('[data-definition]')!.textContent!.trim(),
+    related: [...element.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')].map(({ hash }) => hash.slice(1)),
+  }));
+  type Term = (typeof terms)[number];
+
+  const shuffle = <T,>(items: T[]) => {
+    const result = [...items];
+    for (let index = result.length - 1; index > 0; index--) {
+      const other = Math.floor(Math.random() * (index + 1));
+      [result[index], result[other]] = [result[other]!, result[index]!];
+    }
+    return result;
+  };
+  /** The clue must not contain its own answer. */
+  const hide = ({ name, definition }: Term) =>
+    definition.replace(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(e?s)?', 'gi'), '____');
+
+  let deck: Term[] = [];
+  let round = 0;
+  let right = 0;
+
+  function ask() {
+    const term = deck[round]!;
+    count.textContent = `${round + 1}/${ROUNDS}`;
+    clue.hidden = false;
+    clue.textContent = hide(term);
+    say.textContent = 'Which term is this?';
+    buddy.dataset.mood = 'thinking';
+    next.hidden = true;
+    // Related terms could also fit the clue, so they are never offered as wrong answers.
+    const others = shuffle(terms.filter((other) => other !== term && !term.related.includes(other.id) && !other.related.includes(term.id)));
+    others.sort((a, b) => Number(b.phase === term.phase) - Number(a.phase === term.phase));
+    options.replaceChildren(
+      ...shuffle([term, ...others.slice(0, 2)]).map((option) => {
+        const key = document.createElement('button');
+        key.type = 'button';
+        key.className = 'game-key quiet';
+        key.textContent = option.name;
+        key.dataset.id = option.id;
+        key.addEventListener('click', () => answer(option, term));
+        return key;
+      }),
+    );
+  }
+
+  function answer(option: Term, term: Term) {
+    const correct = option === term;
+    if (correct) right++;
+    for (const key of options.querySelectorAll('button')) {
+      key.disabled = true;
+      if (key.dataset.id === term.id) key.className = 'game-key right';
+      else if (key.dataset.id === option.id) key.className = 'game-key wrong';
+    }
+    buddy.dataset.mood = correct ? 'happy' : 'oops';
+    speak(correct ? 'happy' : 'oops');
+    say.textContent = correct ? 'Yes!' : `It is ${term.name}.`;
+    round++;
+    next.hidden = false;
+    next.textContent = round < ROUNDS ? 'Next clue' : 'See my score';
+    next.focus({ preventScroll: true });
+  }
+
+  next.addEventListener('click', () => {
+    if (deck.length && round === ROUNDS) {
+      say.textContent = `${right} of ${ROUNDS} right. ${right === ROUNDS ? 'Perfect!' : 'Another round?'}`;
+      buddy.dataset.mood = 'happy';
+      chime();
+      clue.hidden = true;
+      options.replaceChildren();
+      count.textContent = '';
+      deck = [];
+      next.textContent = 'Play again';
+      return;
+    }
+    if (!deck.length) {
+      deck = shuffle(terms).slice(0, ROUNDS);
+      round = right = 0;
+    }
+    ask();
+    options.querySelector('button')!.focus({ preventScroll: true });
+  });
+  game.addEventListener('click', () => {
+    if (!isSoundOn()) return;
+    unlock();
+    click();
+  }, { capture: true });
+  game.hidden = false;
+</script>

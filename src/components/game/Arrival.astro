@@ -1,0 +1,205 @@
+---
+/**
+ * Arriving in Tesoro: SORO, who built this world, meets the visitor. It asks for a name, scans
+ * how they think, and lets them choose the world they live in. All of it stays in this browser.
+ * It opens by itself on the first visit to the game, and from the badge in its header.
+ */
+---
+
+<dialog class="arrival" data-arrival aria-label="SORO">
+  <div class="mind" data-mind aria-hidden="true"></div>
+  <form class="talk" data-talk>
+    <p class="aside" data-aside></p>
+    <h2 tabindex="-1" data-line></h2>
+    <div class="choices" data-choices></div>
+  </form>
+  <button type="button" class="skip" data-skip>Skip</button>
+</dialog>
+
+<style is:global>
+  .arrival {
+    width: 100%; max-width: none; height: 100dvh; max-height: none; overflow: hidden auto; border: 0;
+    background: var(--bg) linear-gradient(var(--surface), var(--bg) 60%);
+    color: var(--text);
+  }
+  .arrival[open] { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 3.5rem 1rem 1.5rem; }
+  .arrival .mind { flex: 0 1 24rem; min-height: 11rem; width: min(100%, 32rem); }
+  .arrival .mind canvas { display: block; width: 100%; height: 100%; }
+  .arrival .talk { display: grid; justify-items: center; width: 100%; max-width: 38rem; text-align: center; }
+  .arrival .aside { min-height: 1.6em; color: var(--accent); font-size: 1rem; font-weight: 700; text-wrap: balance; }
+  .arrival h2 { margin-top: 0.25rem; font-size: clamp(1.5rem, 6vw, 2.25rem); font-weight: 800; line-height: 1.15; outline: none; }
+  .arrival .choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.5rem 0.75rem; width: 100%; margin-top: 2rem; }
+  .arrival input { width: min(100%, 18rem); min-height: 3rem; padding-inline: 1.25rem; border: 2px solid var(--muted); border-radius: 0; background: var(--bg); color: var(--text); font-size: 1.125rem; font-weight: 700; text-align: center; }
+  .arrival input::placeholder { color: var(--muted); }
+  .arrival .skip { position: absolute; top: 0.5rem; right: 0.75rem; min-width: 2.75rem; min-height: 2.75rem; padding-inline: 0.75rem; color: var(--muted); font-weight: 700; }
+  .arrival .pass { display: grid; grid-template-columns: auto 1fr; gap: 0.125rem 1rem; width: min(100%, 22rem); padding: 1rem 1.25rem; clip-path: var(--plate); background: var(--surface); text-align: left; }
+  .arrival .pass dt { color: var(--muted); }
+  .arrival .pass dd { font-weight: 800; }
+  @media (prefers-reduced-motion: no-preference) {
+    .arrival[open] { animation: arrive 0.8s ease-out; }
+    .arrival .talk.fresh > * { animation: line-in 0.45s cubic-bezier(.2, .9, .3, 1) backwards; }
+    .arrival .talk.fresh > .choices { animation-delay: 0.18s; }
+  }
+  @keyframes arrive { from { opacity: 0; transform: scale(1.15); } }
+  @keyframes line-in { from { opacity: 0; transform: translateY(18px); filter: blur(6px); } }
+</style>
+
+<script>
+  import type { Greeter } from '@/lib/greeter';
+  import { getPilot, realms, savePilot, setRealm, type Pilot } from '@/lib/pilot';
+  import { blip, isSoundOn, speak, unlock } from '@/lib/robot-sound';
+  import type { Mood } from '@/lib/robot';
+
+  interface Choice {
+    text: string;
+    /** What SORO says about it. */
+    reply?: string;
+    pick?(pilot: Pilot): void;
+  }
+  const right = (pilot: Pilot) => void pilot.signal++;
+  const questions: { line: string; choices: Choice[] }[] = [
+    {
+      line: 'How well do you know AI?',
+      choices: [
+        { text: 'Not at all', reply: 'Perfect. No wrong ideas to remove.', pick: (pilot) => (pilot.role = 'Newcomer') },
+        { text: 'I chat with it', reply: 'So we may have met before.', pick: (pilot) => (pilot.role = 'Prompter') },
+        { text: 'I build with it', reply: 'Then you will like what is inside.', pick: (pilot) => (pilot.role = 'Builder') },
+      ],
+    },
+    {
+      line: 'Mind scan. 2, 4, 8, 16 … ?',
+      choices: [
+        { text: '24', reply: 'Close. Each number doubles, so 32.' },
+        { text: '32', reply: 'You see patterns. So do I.', pick: right },
+        { text: '18', reply: 'Each number doubles, so 32.' },
+      ],
+    },
+    {
+      line: '“Once upon a …” What comes next?',
+      choices: [
+        { text: 'time', reply: 'You just did what I do all day: predict the next word.', pick: right },
+        { text: 'banana', reply: 'Funny! I would say “time”. I pick likely words.' },
+        { text: 'keyboard', reply: 'Rare choice. I would say “time”. I pick likely words.' },
+      ],
+    },
+    {
+      line: 'Someone asks you a thing you do not know.',
+      choices: [
+        { text: 'I guess', reply: 'Some AIs do that too. You will learn to stop them.' },
+        { text: 'I look it up', reply: 'Wise. Good AIs do the same.', pick: right },
+        { text: 'I say so', reply: 'Honest. AIs find that hard.', pick: right },
+      ],
+    },
+    {
+      line: 'Which world do you want to live in?',
+      choices: realms.map(({ id, name }) => ({ text: name, pick: (pilot) => (pilot.realm = id) })),
+    },
+  ];
+
+  const dialog = document.querySelector<HTMLDialogElement>('[data-arrival]')!;
+  const find = <T extends HTMLElement>(name: string) => dialog.querySelector<T>(`[data-${name}]`)!;
+  const [mind, talk, aside, line, choices] = [find('mind'), find('talk'), find('aside'), find('line'), find('choices')];
+  const blank = (): Pilot => ({ name: 'Traveller', role: 'Newcomer', realm: 'iron', signal: 0 });
+  let pilot = blank();
+  let soro: Greeter | undefined;
+
+  function key(text: string, act: () => void, quiet = false) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `game-key${quiet ? ' quiet' : ''}`;
+    button.textContent = text;
+    button.addEventListener('click', () => {
+      if (isSoundOn()) {
+        unlock();
+        speak('happy');
+      }
+      act();
+    });
+    return button;
+  }
+  function scene(text: string, note: string, mood: Mood, ...items: HTMLElement[]) {
+    line.textContent = text;
+    aside.textContent = note;
+    choices.replaceChildren(...items);
+    talk.classList.remove('fresh');
+    void talk.offsetWidth;
+    talk.classList.add('fresh');
+    soro?.react(mood);
+    line.focus({ preventScroll: true });
+  }
+
+  function hello() {
+    scene('I am SORO. I live in here. Want to see how an AI thinks?', 'Oh! A human!', 'excited', key('Show me', askName));
+  }
+  function askName() {
+    const input = document.createElement('input');
+    Object.assign(input, { type: 'text', maxLength: 16, placeholder: 'Your name', autocomplete: 'given-name' });
+    input.setAttribute('aria-label', 'Your name');
+    input.addEventListener('input', () => isSoundOn() && blip(input.value.length || 1));
+    const go = () => {
+      pilot.name = input.value.trim() || 'Traveller';
+      ask(0, `Welcome, ${pilot.name}.`);
+    };
+    talk.onsubmit = (event) => {
+      event.preventDefault();
+      if (input.isConnected) go();
+    };
+    scene('What do I call you?', 'It stays in this browser. Nobody else sees it.', 'curious', input, key('Next', go));
+    input.focus();
+  }
+  function ask(index: number, note: string) {
+    const question = questions[index];
+    if (!question) return pass();
+    scene(question.line, note, index % 2 ? 'thinking' : 'happy', ...question.choices.map(({ text, reply = '', pick }) => {
+      const button = key(text, () => {
+        pick?.(pilot);
+        ask(index + 1, reply);
+      }, true);
+      const realm = realms.find(({ name }) => name === text)?.id;
+      if (realm) {
+        // The whole game changes while the visitor looks at a world.
+        for (const event of ['pointerenter', 'focus']) button.addEventListener(event, () => setRealm(realm));
+      }
+      return button;
+    }));
+  }
+  function pass() {
+    savePilot(pilot);
+    const card = document.createElement('dl');
+    card.className = 'pass';
+    const rows = [['Name', pilot.name], ['Class', pilot.role], ['Mind scan', `${pilot.signal} of 3`], ['Lives in', realms.find(({ id }) => id === pilot.realm)!.name]];
+    for (const [name, value] of rows) {
+      const [term, detail] = [document.createElement('dt'), document.createElement('dd')];
+      term.textContent = name!;
+      detail.textContent = value!;
+      card.append(term, detail);
+    }
+    scene(`You belong here, ${pilot.name}.`, 'Your pass is ready. I will show you around.', 'excited', card, key('Start the machine', () => dialog.close()));
+  }
+
+  async function open() {
+    if (dialog.open) return;
+    pilot = blank();
+    dialog.showModal();
+    hello();
+    try {
+      const { createGreeter } = await import('@/lib/greeter');
+      if (!dialog.open) return;
+      soro ??= createGreeter();
+      mind.replaceChildren(soro.canvas);
+    } catch (error) {
+      // The questions work without the picture.
+      console.warn('SORO could not be drawn', error);
+    }
+  }
+  dialog.addEventListener('close', () => {
+    soro?.close();
+    soro = undefined;
+    // Skipping counts as an answer, so it does not ask again. An older pass stays as it was.
+    savePilot(getPilot() ?? pilot);
+    document.dispatchEvent(new Event('tesoro:arrived'));
+  });
+  find('skip').addEventListener('click', () => dialog.close());
+  document.addEventListener('click', (event) => (event.target as Element).closest('[data-meet-soro]') && open());
+  if (!getPilot()) void open();
+</script>

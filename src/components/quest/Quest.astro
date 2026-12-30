@@ -1,0 +1,692 @@
+---
+/**
+ * Plays any chapter as a set of levels, one for each h2. The text in the MDX files is not changed:
+ * without JavaScript, or in "page" mode, everything is shown as one ordinary page.
+ *
+ * The script cuts a level into small cards, hides each output until the reader has guessed it, and
+ * turns a run of questions into flash cards.
+ */
+import type { MarkdownHeading } from 'astro';
+import { BookOpen, Bug, ChevronDown, Dumbbell, Flag, Gem, Hammer, Layers, Library, Map, Swords, Volume2, VolumeX } from '@lucide/astro';
+import { levelColors, levelKind, levelNames, levelTitle } from '@/lib/quest';
+import World from './World.astro';
+import Buddy from './Buddy.astro';
+import PhaseBot from './PhaseBot.astro';
+
+interface Props {
+  id: string;
+  title: string;
+  /** Its robot welcomes the reader. */
+  phase?: number;
+  /** Shown above the title. */
+  label?: string;
+  description: string;
+  facts?: [name: string, value: string][];
+  headings: MarkdownHeading[];
+}
+
+const { id, phase, title, label, description, facts = [], headings } = Astro.props;
+const levels = headings.filter(({ depth }) => depth === 2).map(({ slug, text }) => ({ slug, title: levelTitle(text), kind: levelKind(text) }));
+const islands = [{
+  color: '#8fd6a8',
+  stops: levels.map(({ slug, title, kind }, index) => ({
+    id: slug,
+    mark: String(index + 1),
+    title,
+    label: `Level ${index + 1}, ${levelNames[kind]}`,
+    href: `#${slug}`,
+    action: 'Play',
+    color: levelColors[kind],
+  })),
+}];
+const icons = { mission: Flag, lesson: BookOpen, build: Hammer, bugs: Bug, practice: Dumbbell, boss: Swords, books: Library, cards: Layers };
+---
+
+<script is:inline>
+  // Chosen before the text is drawn, so that it does not flash. If the script never arrives, show the page.
+  (() => {
+    let mode = 'play';
+    try {
+      if (localStorage.getItem('tesoro-reading') === 'page') mode = 'page';
+    } catch {}
+    const root = document.documentElement;
+    root.dataset.quest = mode;
+    setTimeout(() => document.querySelector('[data-quest-root][data-view]') || (root.dataset.quest = 'page'), 5000);
+  })();
+</script>
+
+<div class="quest" data-quest-root={id}>
+  <header class="cover" id="map" tabindex="-1">
+    <div class="hero">
+      {phase ? <PhaseBot phase={phase} class="robot w-24 flex-none sm:w-32" /> : <Buddy tasks={['sweep', 'carry', 'note']} mood="happy" class="robot w-24 flex-none sm:w-32" />}
+      <div class="min-w-0">
+        {label && <p class="font-bold">{label}</p>}
+        <h1 class="text-3xl font-extrabold">{title}</h1>
+        <p class="speech">{description}</p>
+      </div>
+    </div>
+    {facts.length > 0 && (
+      <dl class="facts" data-pagefind-ignore>
+        {facts.map(([name, value]) => <div><dt>{name}</dt><dd>{value}</dd></div>)}
+      </dl>
+    )}
+
+    <World islands={islands} progress={id} label="3D level map. Use the arrow keys to drive SORO, and Enter to play a level. The same levels are in the list below." class="mt-3" />
+
+    <nav aria-label="Levels" data-pagefind-ignore class="map">
+      <div class="flex items-baseline justify-between gap-4">
+        <h2 class="text-lg font-extrabold">Your levels</h2>
+        <p class="text-sm font-bold text-muted" data-gems>{levels.length} levels</p>
+      </div>
+      <a href={`#${levels[0]?.slug}`} class="game-key start" data-start>
+        <span data-start-label>Start: {levels[0]?.title}</span>
+      </a>
+      <details class="group mt-3" data-world-list>
+        <summary class="flex min-h-11 items-center justify-center gap-2 font-bold">All levels<ChevronDown size={16} class="group-open:rotate-180" aria-hidden="true" /></summary>
+      <ol>
+        {levels.map(({ slug, title, kind }, index) => {
+          const Icon = icons[kind];
+          return (
+            <li data-kind={kind}>
+              <a href={`#${slug}`} data-stone data-title={title} data-kind-name={levelNames[kind]} title={title}>
+                <span class="face"><Icon size={20} aria-hidden="true" /><Gem size={22} class="gem" aria-hidden="true" /></span>
+                <span class="sr-only">Level {index + 1}, {levelNames[kind]}: {title}<span data-stone-state></span></span>
+              </a>
+            </li>
+          );
+        })}
+      </ol>
+      </details>
+    </nav>
+    <div class="switch" data-pagefind-ignore role="group" aria-label="How to read">
+      <button type="button" data-mode="play" aria-pressed="true">Play in levels</button>
+      <button type="button" data-mode="page" aria-pressed="false">Read as one page</button>
+    </div>
+  </header>
+
+  <div class="top" data-pagefind-ignore>
+    <a href="#map" class="icon-button" aria-label="Level map"><Map size={20} aria-hidden="true" /></a>
+    <div class="min-w-0 flex-1">
+      <p class="truncate text-xs font-bold" data-level-name></p>
+      <div class="meter" role="progressbar" aria-label="Level progress" aria-valuemin="0" aria-valuemax="100" data-meter><span></span></div>
+    </div>
+    <button type="button" class="icon-button" aria-label="Sounds" aria-pressed="true" data-quest-sound>
+      <Volume2 size={20} class="sound-on" aria-hidden="true" /><VolumeX size={20} class="sound-off" aria-hidden="true" />
+    </button>
+  </div>
+
+  <div class="prose levels" data-levels><slot /></div>
+
+  <section class="win" aria-labelledby="win-title" data-pagefind-ignore>
+    <div class="sparks" aria-hidden="true">{Array.from({ length: 14 }, (_, index) => <i style={`--n: ${index}`} />)}</div>
+    <Buddy tasks={['carry']} mood="happy" class="mx-auto w-32" />
+    <h2 id="win-title" tabindex="-1" class="text-3xl font-extrabold outline-none" data-win-title>Level cleared</h2>
+    <p class="text-lg font-bold" data-win-score></p>
+    <div class="flex flex-wrap justify-center gap-3">
+      <a href="#map" class="game-key" data-win-next>Next level</a>
+      <a href="#map" class="game-key quiet">Level map</a>
+    </div>
+  </section>
+
+  <div class="dock" data-pagefind-ignore>
+    <Buddy tasks={['note', 'type', 'inspect']} class="w-14 flex-none" />
+    <p class="say" role="status" data-say></p>
+    <button type="button" class="game-key" data-continue>Continue</button>
+  </div>
+
+  <div class="ending"><slot name="end" /></div>
+</div>
+
+<style is:global>
+  .quest {
+    .cover { outline: none; }
+    .hero {
+      display: flex; align-items: center; gap: 1rem;
+      padding: 0.875rem 1rem; border-radius: 20px;
+      background: linear-gradient(120deg, var(--sky), color-mix(in srgb, var(--sky) 50%, var(--bg)));
+    }
+    .hero > * { min-width: 0; }
+    .hero .robot { width: 6rem; flex: none; }
+    .hero h1 { letter-spacing: -0.035em; line-height: 1.15; overflow-wrap: anywhere; }
+    .speech {
+      position: relative; margin-top: 0.625rem;
+      padding: 0.625rem 0.875rem; border-radius: 14px;
+      background: var(--card); color: var(--text);
+      font-size: 0.9375rem; line-height: 1.45; font-weight: 500;
+      box-shadow: 0 2px 0 rgb(30 60 110 / 0.1);
+      overflow-wrap: anywhere;
+    }
+    .speech::before { content: ''; position: absolute; left: -9px; top: 14px; border: 6px solid transparent; border-right-color: var(--card); border-left-width: 0; border-right-width: 10px; }
+    .facts {
+      display: flex; flex-wrap: wrap; align-items: center;
+      gap: 0.375rem 1rem; margin-top: 0.75rem;
+      padding-inline: 0.25rem; font-size: 0.875rem;
+    }
+    .facts div { display: flex; align-items: center; flex-wrap: wrap; gap: 0.375rem; }
+    .facts dt { color: var(--muted); }
+    .facts dd { font-weight: 700; }
+    .facts a { display: inline-flex; align-items: center; min-height: 44px; }
+    @media (width < 40rem) {
+      .hero { align-items: flex-start; gap: 0.75rem; padding: 0.875rem 0.75rem; }
+      .hero .robot { width: clamp(3.25rem, 17vw, 4.75rem); }
+      .hero h1 { font-size: clamp(1.25rem, 5.5vw, 1.625rem); }
+      .speech { padding: 0.5rem 0.625rem; font-size: 0.875rem; }
+      .facts { gap: 0.25rem 0.75rem; margin-top: 0.625rem; }
+    }
+
+    .map { margin-top: 0.75rem; padding: 1rem; border-radius: 16px; background: var(--sun); }
+    .map ol { display: grid; grid-template-columns: repeat(auto-fill, minmax(3.25rem, 1fr)); gap: 0.75rem 0.25rem; margin-block: 1.25rem 0.25rem; }
+    .map li { display: grid; place-items: center; --stone: #ffffff; --side: #c3d2ea; --mark: #2456d4; }
+    .map li:nth-child(even) { translate: 0 5px; }
+    .map [data-kind='build'] { --stone: #ffd98a; --side: #dba23c; --mark: #5c3a00; }
+    .map [data-kind='bugs'] { --stone: #ffd0c2; --side: #e59a83; --mark: #8a2a10; }
+    .map [data-kind='practice'] { --stone: #c6f0d2; --side: #80c597; --mark: #14532d; }
+    .map [data-kind='boss'] { --stone: #8b3fe0; --side: #5f22a6; --mark: #ffffff; }
+    .map [data-kind='books'] { --stone: #b9e6fb; --side: #6bb4d8; --mark: #0b4a68; }
+    .map [data-kind='cards'] { --stone: #e2d6ff; --side: #a993e6; --mark: #4c2a9c; }
+    .map li a { display: grid; place-items: center; width: 3rem; height: 3.25rem; border-radius: 12px; }
+    a[data-stone] .face { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 46% 54% 50% 50% / 55% 52% 48% 45%; background: var(--stone); box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.6), 0 6px 12px -3px color-mix(in srgb, var(--side) 80%, transparent); color: var(--mark); }
+    .map a:hover .face { transform: translateY(-3px) rotate(-6deg) scale(1.08); }
+    .map .gem { display: none; }
+    .map a.done { --stone: #2f6bff; --side: #1a47b0; --mark: #ffffff; }
+    .map a.done svg { display: none; }
+    .map a.done .gem { display: block; }
+    .map a.next .face { outline: 3px solid #ff9f1c; outline-offset: 3px; }
+    .start { width: 100%; margin-top: 0.75rem; min-height: 3.25rem; padding-block: 0.5rem; font-size: var(--text-lg); white-space: normal !important; text-align: center; }
+
+    .switch { display: flex; gap: 0.25rem; width: fit-content; margin: 0.75rem auto 0; }
+    .switch button { min-height: 2.75rem; padding-inline: 0.75rem; border-radius: 8px; color: var(--muted); font-size: var(--text-sm); font-weight: 700; }
+    .switch [aria-pressed='true'] { color: var(--text); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+
+    .top { position: sticky; top: 3rem; z-index: 5; display: flex; align-items: center; gap: 0.5rem; margin-inline: -1rem; padding: 0.25rem 0.5rem; background: var(--bg); }
+    .meter { height: 10px; margin-top: 2px; overflow: hidden; border-radius: 99px; background: var(--border); }
+    .meter span { display: block; width: 0; height: 100%; border-radius: 99px; background: #2f9e5b; box-shadow: inset 0 3px 0 rgb(255 255 255 / 0.35); }
+    [data-quest-sound][aria-pressed='true'] .sound-off, [data-quest-sound][aria-pressed='false'] .sound-on { display: none; }
+
+    /* Cards */
+    .level { margin-top: 0; }
+    .level h2 { outline: none; }
+    .guess { display: grid; gap: 0.5rem; padding: 0.875rem; border-radius: 12px; background: var(--lilac); }
+    .guess .ask { font-weight: 800; }
+    .guess .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 0.75rem; padding-block: 0.25rem; }
+    .guess .game-key { min-width: 0; padding: 0.5rem 0.75rem; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; font-size: var(--text-sm); }
+    .guess .options > :nth-child(3) { grid-column: 1 / -1; }
+    @media (width >= 40rem) { .guess .options > :nth-child(3) { grid-column: auto; } }
+    .guess .code { font-family: var(--font-mono); font-weight: 600; font-variant-ligatures: none; }
+    .guess.solved { padding: 0.5rem 0.875rem; font-weight: 700; }
+    .guess.solved.right { background: var(--green-tint); color: var(--green-ink); }
+    .guess.solved.wrong { background: var(--orange-tint); color: var(--orange-ink); }
+    .guess.solved.shown { display: none; }
+
+    /* One hidden answer is a chest. A run of them is a deck of cards. */
+    .levels details { border: 0; border-radius: 12px; background: var(--sun); padding-inline: 1rem; }
+    .levels details + details { margin-top: 0.5rem !important; }
+    /* Cards slide in from the side. */
+    .levels { overflow-x: clip; }
+    .deck { display: grid; gap: 0.5rem; }
+    .deck-tools { display: none; }
+
+    .win { position: relative; display: grid; gap: 1rem; padding: 2.5rem 1rem; border-radius: 16px; background: var(--sky); text-align: center; overflow: clip; }
+    .sparks i { --turn: calc(var(--n) * 26deg); position: absolute; left: 50%; top: 6.5rem; width: 16px; height: 14px; background: #2f6bff; clip-path: polygon(22% 0, 78% 0, 100% 38%, 50% 100%, 0 38%); opacity: 0; }
+    .sparks i:nth-child(3n) { background: #ffb84d; }
+    .sparks i:nth-child(3n + 1) { background: #9a4df0; }
+
+    .dock { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 0.75rem; margin: 1.5rem -1rem 0; padding: 0.5rem 1rem calc(0.5rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--card); }
+    .say { flex: 1; min-width: 0; font-weight: 700; line-height: 1.3; }
+    .dock .game-key { flex: none; padding-inline: 1.25rem; }
+  }
+  @media (width >= 48rem) { .quest .top { top: 3.5rem; } }
+
+  /* What is on screen. Printing always shows the whole text. */
+  html:not([data-quest='play']) .quest :is(.top, .dock, .win, .guess) { display: none; }
+  html:not([data-quest]) .quest .switch { display: none; }
+  @media print { .quest :is(.top, .dock, .win, .guess, .switch, .map) { display: none !important; } }
+  @media screen {
+    html[data-quest='play'] .quest {
+      &:not([data-view]) .levels { visibility: hidden; height: 60vh; overflow: hidden; }
+      &:not([data-view]) :is(.top, .dock, .win, .ending) { display: none; }
+      &[data-view='cover'] :is(.top, .levels, .dock, .win, .ending) { display: none; }
+      &[data-view='level'] :is(.cover, .win, .ending) { display: none; }
+      &[data-view='win'] :is(.cover, .top, .levels, .dock) { display: none; }
+      &[data-view='win']:not([data-finished]) .ending { display: none; }
+      .level:not([data-open]), .beat:not([data-open]), [data-wait] { display: none; }
+      .level { min-height: calc(100dvh - 15rem); }
+
+      .deck details:not([data-current]) { display: none; }
+      .deck details { border-radius: 16px; background: var(--sun); box-shadow: 0 5px 0 #dcbf6a, 0 10px 0 -3px var(--card), 0 14px 0 -3px var(--border); padding: 1rem; }
+      .deck summary { min-height: 6rem; font-size: var(--text-lg); }
+      .deck[data-turned] .deck-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 1.25rem; }
+      .deck-count { margin-top: 1rem; text-align: center; font-size: var(--text-sm); font-weight: 700; color: var(--muted); }
+    }
+  }
+  [data-theme='dark'] .quest .deck details { box-shadow: 0 5px 0 #56491a, 0 10px 0 -3px var(--card), 0 14px 0 -3px var(--border) !important; }
+  /* The reward sits in the middle of the free space. */
+  @media screen {
+    html[data-quest='play']:has(.quest[data-view='win']) .page > :is(div, main) { flex: 1; }
+    html[data-quest='play']:has(.quest[data-view='win']) main { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; }
+    html[data-quest='play']:has(.quest[data-view='win']) article { width: 100%; }
+  }
+  html:not([data-quest='play']) .deck-count { display: none; }
+  /* The bar above already says which level this is. */
+  html[data-quest='play'] .quest .level h2 .number { display: none; }
+  html[data-quest='play']:has(.quest[data-view='level']) body > footer { display: none; }
+  html[data-quest='play'] .reading-progress { display: none !important; }
+  html[data-quest='play'] .quest [data-code]:has(+ [data-wait]) { border-radius: 0.5rem; }
+  html:not([data-quest='play']) .quest .world-frame { display: none; }
+  html[data-quest='page'] .quest .levels { margin-top: 2rem; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .quest .meter span { transition: width 0.4s cubic-bezier(.3, 1.4, .5, 1); }
+    .quest .map .face { transition: transform 0.12s, box-shadow 0.12s; }
+    html[data-quest='play'] .quest .beat[data-fresh] { animation: beat-in 0.35s cubic-bezier(.3, 1.3, .5, 1); }
+    html[data-quest='play'] .quest [data-fresh][data-code] pre { animation: print-out 0.6s steps(8); }
+    .quest .wobble { animation: wobble 0.3s; }
+    .quest[data-view='win'] .sparks i { animation: spark 1.1s cubic-bezier(.15, .7, .4, 1) calc(var(--n) * 15ms) both; }
+    .quest .deck details[data-current] { animation: deal 0.3s cubic-bezier(.3, 1.3, .5, 1); }
+  }
+  @keyframes beat-in { from { opacity: 0; transform: translateY(24px); } }
+  @keyframes print-out { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+  @keyframes wobble { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+  @keyframes deal { from { opacity: 0; transform: translateX(40px) rotate(4deg); } }
+  @keyframes spark {
+    from { opacity: 1; transform: rotate(var(--turn)) translateY(-20px) scale(0.4); }
+    to { opacity: 0; transform: rotate(var(--turn)) translateY(-190px) scale(1.3); }
+  }
+</style>
+
+<script>
+  import { makeGuess } from '@/lib/guess';
+  import { clearLevel, getCleared, levelKind, levelNames, levelTitle } from '@/lib/quest';
+  import { getCompleted, setCompleted } from '@/lib/progress';
+  import { chime, click, isSoundOn, setSound, speak, unlock } from '@/lib/robot-sound';
+
+  interface Level {
+    slug: string;
+    title: string;
+    kind: ReturnType<typeof levelKind>;
+    element: HTMLElement;
+    beats: HTMLElement[];
+    shown: number;
+    guesses: number;
+    right: number;
+  }
+
+  const root = document.documentElement;
+  const quest = document.querySelector<HTMLElement>('[data-quest-root]')!;
+  const id = quest.dataset.questRoot!;
+  const find = <T extends HTMLElement>(selector: string) => quest.querySelector<T>(selector)!;
+  const make = (tag: string, className: string, text = '') => {
+    const element = document.createElement(tag);
+    element.className = className;
+    element.textContent = text;
+    return element;
+  };
+  const makeKey = (text: string, quiet = false) => {
+    const key = make('button', `game-key${quiet ? ' quiet' : ''}`, text) as HTMLButtonElement;
+    key.type = 'button';
+    return key;
+  };
+
+  const say = find('[data-say]');
+  const next = find<HTMLButtonElement>('[data-continue]');
+  const buddy = quest.querySelector<SVGElement>('.dock [data-buddy]')!;
+  const cleared = getCleared(id);
+  const levels = build(find('[data-levels]'));
+  let current = -1;
+
+  /* ---------- Cutting the text into levels and cards ---------- */
+
+  function build(prose: HTMLElement): Level[] {
+    const result: Level[] = [];
+    const lead: Element[] = [];
+    for (const block of [...prose.children]) {
+      if (block.matches('h2')) {
+        const element = make('section', 'level prose');
+        const text = block.textContent!.trim().replace(/\s+/g, ' ');
+        block.setAttribute('tabindex', '-1');
+        block.before(element);
+        element.append(...lead.splice(0), block);
+        result.push({ slug: block.id, title: levelTitle(text), kind: levelKind(text), element, beats: [], shown: 0, guesses: 0, right: 0 });
+      } else if (result.length) result.at(-1)!.element.append(block);
+      else lead.push(block);
+    }
+    for (const level of result) cut(level);
+    return result;
+  }
+
+  function cut(level: Level) {
+    const blocks = [...level.element.children] as HTMLElement[];
+    let beat: HTMLElement | undefined;
+    let words = 0;
+    const flush = () => {
+      beat = undefined;
+      words = 0;
+    };
+
+    for (let index = 0; index < blocks.length; index++) {
+      const block: HTMLElement = blocks[index]!;
+      const following = blocks[index + 1];
+      if (block.matches('h3') && words > 0) flush();
+      if (!beat) {
+        beat = make('div', 'beat prose');
+        block.before(beat);
+        level.beats.push(beat);
+      }
+
+      // Several questions in a row become a deck.
+      if (block.localName === 'details') {
+        const run = [block as HTMLElement];
+        while (blocks[index + 1]?.matches('details')) run.push(blocks[++index]!);
+        if (run.length > 2) {
+          const deck = make('div', 'deck');
+          beat.append(deck);
+          deck.append(...run);
+          deal(deck, run as HTMLDetailsElement[]);
+        } else beat.append(...run);
+        flush();
+        continue;
+      }
+
+      beat.append(block);
+      if (block.matches('[data-code="output"], [data-code="error"]') && block.previousElementSibling?.matches('[data-code="source"]')) {
+        hideOutput(level, block.previousElementSibling as HTMLElement, block);
+        flush();
+        continue;
+      }
+      if (block.matches('h2, h3')) continue;
+      words += block.localName === 'figure' ? 15 : block.textContent!.trim().split(/\s+/).length;
+      // Never part an example from its output, a lead-in from what it introduces, or a task from its solution.
+      const joined =
+        following &&
+        (following.matches('[data-code="output"], [data-code="error"], details') || block.textContent!.trim().endsWith(':'));
+      if (!joined && (words >= 38 || block.matches('.key-idea, aside, figure, table'))) flush();
+    }
+  }
+
+  function hideOutput(level: Level, source: HTMLElement, output: HTMLElement) {
+    const text = (figure: HTMLElement) => figure.querySelector('pre')!.textContent!;
+    const playful = ['lesson', 'bugs'].includes(level.kind) && !!source.querySelector('pre[data-language="python"]');
+    const guess = playful ? makeGuess(text(source), text(output), output.dataset.code === 'error') : undefined;
+    const box = make('div', 'guess');
+    const options = make('div', 'options');
+    if (guess) box.append(make('p', 'ask', guess.ask));
+    box.append(options);
+    output.dataset.wait = '';
+    output.after(box);
+
+    const reveal = (verdict: 'right' | 'wrong' | 'shown') => {
+      delete output.dataset.wait;
+      output.dataset.fresh = '';
+      const message = { right: 'You guessed it.', wrong: 'Not this time. Compare it with the real result above.', shown: '' }[verdict];
+      box.className = `guess solved ${verdict}`;
+      box.replaceChildren(message);
+      if (guess && verdict !== 'shown') {
+        level.guesses++;
+        if (verdict === 'right') level.right++;
+      }
+      if (verdict === 'right') react('happy', pick(['Nailed it!', 'Sharp eyes!', 'Exactly right!']));
+      else if (verdict === 'wrong') react('oops', pick(['Sneaky one!', 'Good try!', 'It fooled me too!']));
+      else react('ready', 'There it is.');
+      refresh();
+      next.focus({ preventScroll: true });
+      keepInView(output);
+    };
+    // The dock can open it as well, for a reader who does not want to guess.
+    output.addEventListener('quest:show', () => 'wait' in output.dataset && reveal('shown'));
+
+    if (guess) {
+      for (const option of guess.options) {
+        const key = makeKey(option.text, true);
+        key.classList.toggle('code', option.code);
+        key.addEventListener('click', () => reveal(option.right ? 'right' : 'wrong'));
+        options.append(key);
+      }
+    } else {
+      const run = makeKey('Run it');
+      run.addEventListener('click', () => reveal('shown'));
+      options.append(run);
+    }
+  }
+
+  function deal(deck: HTMLElement, cards: HTMLDetailsElement[]) {
+    const pile = [...cards];
+    const count = make('p', 'deck-count');
+    const tools = make('div', 'deck-tools');
+    const again = makeKey('Ask me again', true);
+    const known = makeKey('I knew it');
+    tools.append(again, known);
+    deck.append(tools, count);
+
+    const show = () => {
+      for (const card of cards) delete card.dataset.current;
+      delete deck.dataset.turned;
+      count.textContent = pile.length ? `${pile.length} ${pile.length === 1 ? 'card' : 'cards'} left. Say your answer, then turn the card.` : 'Every card is done.';
+      const top = pile[0];
+      if (!top) {
+        deck.dataset.done = '';
+        react('happy', 'You know this!');
+        refresh();
+        next.focus({ preventScroll: true });
+        return;
+      }
+      if (root.dataset.quest === 'play') top.open = false;
+      top.dataset.current = '';
+    };
+    for (const card of cards) card.addEventListener('toggle', () => 'current' in card.dataset && deck.toggleAttribute('data-turned', card.open));
+    const move = (keep: boolean) => {
+      const card = pile.shift()!;
+      if (keep) pile.push(card);
+      react(keep ? 'thinking' : 'happy', keep ? 'It will come back.' : pick(['Nice!', 'Yes!', 'Good memory!']));
+      show();
+      pile[0]?.querySelector('summary')!.focus({ preventScroll: true });
+    };
+    again.addEventListener('click', () => move(true));
+    known.addEventListener('click', () => move(false));
+    show();
+  }
+
+  /* ---------- Playing ---------- */
+
+  function pick(lines: string[]) {
+    return lines[Math.floor(Math.random() * lines.length)]!;
+  }
+
+  function react(mood: 'ready' | 'thinking' | 'happy' | 'oops', line: string) {
+    buddy.dataset.mood = mood;
+    say.textContent = line;
+    if (mood === 'happy' || mood === 'oops') speak(mood);
+  }
+
+  const openBeats = (level: Level) => level.beats.slice(0, level.shown);
+  const pending = (level: Level) =>
+    openBeats(level).flatMap((beat) => [...beat.querySelectorAll<HTMLElement>('[data-wait], .deck:not([data-done])')])[0];
+
+  function refresh() {
+    const level = levels[current];
+    if (!level) return;
+    const waiting = pending(level);
+    const last = level.shown === level.beats.length;
+    next.textContent = waiting ? (waiting.matches('.deck') ? 'Skip cards' : 'Show me') : last ? 'Finish' : 'Continue';
+    next.classList.toggle('quiet', !!waiting);
+    const done = Math.round(((level.shown - (waiting ? 1 : 0)) / level.beats.length) * 100);
+    const meter = find('[data-meter]');
+    meter.setAttribute('aria-valuenow', String(done));
+    (meter.firstElementChild as HTMLElement).style.width = `${done}%`;
+  }
+
+  /** Scrolls only as far as needed to see new content above the dock. */
+  function keepInView(element: HTMLElement) {
+    const { top, bottom } = element.getBoundingClientRect();
+    const floor = find('.dock').getBoundingClientRect().top - 16;
+    const ceiling = 116;
+    if (bottom <= floor && top >= ceiling) return;
+    const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    scrollBy({ top: Math.min(top - ceiling, bottom - floor), behavior: smooth ? 'smooth' : 'auto' });
+  }
+
+  function reveal(level: Level, count: number, fresh = false) {
+    for (const beat of level.beats.slice(level.shown, count)) {
+      beat.dataset.open = '';
+      if (fresh) beat.dataset.fresh = '';
+    }
+    level.shown = Math.max(level.shown, Math.min(count, level.beats.length));
+  }
+
+  function invite(level: Level) {
+    const waiting = pending(level);
+    if (waiting?.matches('.deck')) react('thinking', 'What do you remember?');
+    else if (waiting) react('thinking', waiting.parentElement!.querySelector('.guess .ask') ? 'Take a guess!' : 'Ready to run it?');
+    else react('ready', { mission: 'Here is the plan.', lesson: '', build: 'Let us build!', bugs: 'Find the bug.', practice: 'Your turn!', boss: 'You can do this.', books: 'For curious minds.', cards: '' }[level.kind]);
+  }
+
+  function view(name: 'cover' | 'level' | 'win') {
+    quest.dataset.view = name;
+    // The list beside the page follows the level that is open.
+    dispatchEvent(new Event('scroll'));
+  }
+
+  function open(index: number, target?: HTMLElement) {
+    current = index;
+    const level = levels[index]!;
+    levels.forEach(({ element }, number) => element.toggleAttribute('data-open', number === index));
+    if (level.shown === 0) reveal(level, 1);
+    if (target) {
+      const beat = level.beats.findIndex((item) => item.contains(target));
+      reveal(level, beat + 1);
+    }
+    find('[data-level-name]').textContent = `Level ${index + 1} of ${levels.length} · ${levelNames[level.kind]}`;
+    view('level');
+    refresh();
+    invite(level);
+    if (target && !target.matches('h2')) target.scrollIntoView();
+    else {
+      scrollTo(0, 0);
+      // The browser may still move to the heading that the link names.
+      requestAnimationFrame(() => scrollTo(0, 0));
+    }
+  }
+
+  function win(level: Level) {
+    clearLevel(id, level.slug);
+    cleared.add(level.slug);
+    const total = levels.filter(({ slug }) => cleared.has(slug)).length;
+    const finished = total === levels.length;
+    if (finished && quest.querySelector('[data-complete]') && !getCompleted().has(id)) setCompleted(id, true);
+    quest.toggleAttribute('data-finished', finished || current === levels.length - 1);
+
+    find('[data-win-title]').textContent = finished ? 'Every gem is yours!' : `Level ${current + 1} cleared`;
+    const guesses = level.guesses ? `${level.right} of ${level.guesses} ${level.guesses === 1 ? 'guess' : 'guesses'} right. ` : '';
+    find('[data-win-score]').textContent = `${guesses}${total} of ${levels.length} gems collected.`;
+    const following = levels[current + 1] ?? levels.find(({ slug }) => !cleared.has(slug));
+    const link = find<HTMLAnchorElement>('[data-win-next]');
+    link.hidden = !following || finished;
+    if (following) {
+      link.href = `#${following.slug}`;
+      link.textContent = `Next: ${following.title}`;
+    }
+    paintMap();
+    view('win');
+    chime();
+    scrollTo(0, 0);
+    find('[data-win-title]').focus({ preventScroll: true });
+  }
+
+  function paintMap() {
+    const stones = [...quest.querySelectorAll<HTMLAnchorElement>('[data-stone]')];
+    const upcoming = levels.findIndex(({ slug }) => !cleared.has(slug));
+    stones.forEach((stone, index) => {
+      const done = cleared.has(levels[index]!.slug);
+      stone.classList.toggle('done', done);
+      stone.classList.toggle('next', index === upcoming);
+      stone.querySelector('[data-stone-state]')!.textContent = done ? ', cleared' : '';
+    });
+    document.querySelectorAll<HTMLAnchorElement>('[data-toc] a').forEach((link) =>
+      link.toggleAttribute('data-done', cleared.has(decodeURIComponent(link.hash.slice(1)))),
+    );
+    const total = levels.filter(({ slug }) => cleared.has(slug)).length;
+    find('[data-gems]').textContent = total ? `${total} of ${levels.length} gems` : `${levels.length} levels`;
+    const target = levels[upcoming] ?? levels[0]!;
+    find<HTMLAnchorElement>('[data-start]').href = `#${target.slug}`;
+    find('[data-start-label]').textContent = `${upcoming < 0 ? 'Play again' : total ? 'Next' : 'Start'}: ${target.title}`;
+  }
+
+  next.addEventListener('click', () => {
+    const level = levels[current]!;
+    const waiting = pending(level);
+    if (waiting?.matches('.deck')) {
+      waiting.dataset.done = '';
+      react('ready', 'Come back any time.');
+      refresh();
+    } else if (waiting) waiting.dispatchEvent(new Event('quest:show'));
+    else if (level.shown === level.beats.length) win(level);
+    else {
+      reveal(level, level.shown + 1, true);
+      refresh();
+      invite(level);
+      keepInView(level.beats[level.shown - 1]!);
+    }
+  });
+
+  /* ---------- Links, sound and the plain page ---------- */
+
+  function follow(first = false) {
+    const hash = decodeURIComponent(location.hash.slice(1));
+    const target = hash ? document.getElementById(hash) : null;
+    const index = target ? levels.findIndex(({ element }) => element.contains(target)) : -1;
+    if (root.dataset.quest === 'page') {
+      if (first) view('cover');
+      if (index >= 0 && first) target!.scrollIntoView();
+      return;
+    }
+    if (index >= 0) {
+      open(index, target!);
+      if (!first) target!.closest<HTMLElement>('h2')?.focus({ preventScroll: true });
+    } else if (first || !hash || hash === 'map') {
+      current = -1;
+      paintMap();
+      view('cover');
+      if (!first) {
+        scrollTo(0, 0);
+        find('.cover').focus({ preventScroll: true });
+      }
+    }
+  }
+  addEventListener('hashchange', () => follow());
+  // The same link twice does not change the address, but it should still open its level.
+  document.addEventListener('click', (event) => {
+    const link = (event.target as Element).closest('a');
+    if (link?.hash && link.hash === location.hash && link.pathname === location.pathname) setTimeout(follow);
+  });
+
+  const modes = [...quest.querySelectorAll<HTMLButtonElement>('[data-mode]')];
+  const paintMode = () => modes.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.mode === root.dataset.quest)));
+  for (const button of modes) {
+    button.addEventListener('click', () => {
+      root.dataset.quest = button.dataset.mode;
+      try {
+        localStorage.setItem('tesoro-reading', button.dataset.mode!);
+      } catch {
+        // The choice still holds for this page.
+      }
+      paintMode();
+      view('cover');
+    });
+  }
+
+  const sound = find('[data-quest-sound]');
+  sound.setAttribute('aria-pressed', String(isSoundOn()));
+  quest.addEventListener('click', (event) => {
+    if (!isSoundOn() || sound.contains(event.target as Node)) return;
+    unlock();
+    if ((event.target as Element).closest('.game-key, [data-stone]')) click();
+  }, { capture: true });
+  sound.addEventListener('click', () => {
+    setSound(!isSoundOn());
+    sound.setAttribute('aria-pressed', String(isSoundOn()));
+    if (isSoundOn()) speak('happy', 0.05);
+  });
+
+  paintMode();
+  paintMap();
+  follow(true);
+</script>

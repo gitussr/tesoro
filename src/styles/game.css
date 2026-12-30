@@ -1,0 +1,21 @@
+/* The garage game only: a bright motherboard. Nothing here touches the rest of the site. */
+.machine {
+  --bg: #eef3ff; --card: #ffffff; --surface: #dbe6ff; --border: #a9c2fb; --text: #101f4a; --muted: #44558a;
+  --accent: #2456d4; --on-accent: #ffffff;
+  --cta: #ffc53a; --on-cta: #3a2600; --quiet: #ffffff; --on-quiet: var(--text);
+  --cut: 12px;
+  --plate: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+  /* The console: the blues of the logo, cut into facets like the gem. */
+  --deck: #2456d4; --well: #153a9e; --rim: #6c9bff; --cream: #ffffff; --soft: #d3e0ff;
+  --facets: linear-gradient(118deg, #2c63ea 0 30%, #2456d4 30% 72%, #1f4cbd 72%);
+  color-scheme: light;
+  background: #0b1730;
+  color: var(--text);
+}
+
+.machine .engraved { font-family: var(--font-mono); font-size: 0.875rem; font-weight: 600; letter-spacing: 0.02em; color: var(--accent); }
+
+/* The game has its own typeface: large, open letters that stay sharp at small sizes. */
+.machine, .machine :is(button, input, h1, h2, h3) { font-family: 'Inter Variable', system-ui, sans-serif; }
+.machine { --font-sans: 'Inter Variable', system-ui, sans-serif; font-weight: 500; font-feature-settings: 'cv11', 'calt'; }
+.machine :is(h1, h2, h3) { letter-spacing: -0.015em; }

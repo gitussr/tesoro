@@ -1,0 +1,190 @@
+---
+/** Published chapters as stops on a winding trail. Finished stops come from the saved progress. */
+import { ArrowRight, Check } from '@lucide/astro';
+import type { Chapter } from '@/lib/docs';
+
+interface Props {
+  chapters: Chapter[];
+}
+
+const { chapters } = Astro.props;
+const first = chapters[0]!;
+
+/** Rows alternate direction, like a board game. The gem takes the place after the last stop. */
+function position(index: number, columns: number) {
+  const row = Math.floor(index / columns);
+  const step = index % columns;
+  const forward = row % 2 === 0;
+  return {
+    row: row + 1,
+    column: forward ? step + 1 : columns - step,
+    next: step === columns - 1 ? 'down' : forward ? 'right' : 'left',
+  };
+}
+const place = (index: number) => {
+  const narrow = position(index, 6);
+  const wide = position(index, 9);
+  return {
+    style: `--row: ${narrow.row}; --column: ${narrow.column}; --wide-row: ${wide.row}; --wide-column: ${wide.column}`,
+    'data-narrow': narrow.next,
+    'data-wide': wide.next,
+  };
+};
+---
+
+<section aria-labelledby="trail" data-phase="1" class="rounded-lg bg-[var(--sun)] p-4 sm:p-6" data-trail-map>
+  <div class="flex items-baseline justify-between gap-4">
+    <h2 id="trail" class="text-2xl font-extrabold">Follow the trail</h2>
+    <p class="text-sm font-bold text-muted" data-count>{chapters.length} chapters</p>
+  </div>
+
+  <ol class="trail">
+    {
+      chapters.map(({ entry, href }, index) => (
+        <li {...place(index)} data-chapter-id={entry.id} class:list={[index === 0 && 'next']}>
+          <a
+            href={href}
+            class="stop"
+            data-stop
+            data-title={entry.data.title}
+            data-chapter={entry.data.chapter}
+            aria-label={`Chapter ${entry.data.chapter}: ${entry.data.title}`}
+            aria-describedby={`stop-${index}`}
+          >
+            <span class="number">{entry.data.chapter}</span>
+            <span id={`stop-${index}`} hidden data-done-mark>
+              <Check size={20} stroke-width={3} aria-hidden="true" /><span class="sr-only">Completed</span>
+            </span>
+          </a>
+        </li>
+      ))
+    }
+    <li {...place(chapters.length)} class="goal" aria-label="The end of Phase 01">
+      <svg viewBox="-20 -16 40 36" aria-hidden="true">
+        <path d="M-9-13H9L17-3 0 16-17-3Z M-17-3H17M-9-13-6-3 0 16 6-3 9-13M-6-3 0-13 6-3"></path>
+      </svg>
+    </li>
+  </ol>
+
+  <a href={first.href} class="card" data-next-link>
+    <span class="min-w-0">
+      <span class="block text-sm font-bold" data-card-label>Start here: Chapter {first.entry.data.chapter}</span>
+      <span class="block truncate text-lg font-extrabold" data-card-title>{first.entry.data.title}</span>
+    </span>
+    <ArrowRight size={20} class="flex-none" aria-hidden="true" />
+  </a>
+</section>
+
+<style>
+  .trail {
+    isolation: isolate;
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    grid-auto-rows: 4.25rem;
+    margin-block: 0.75rem;
+  }
+  li { position: relative; display: grid; place-items: center; grid-area: var(--row) / var(--column); }
+  li::after { content: ''; position: absolute; z-index: -1; border: 0 dashed var(--muted); }
+  .goal::after { content: none; }
+  li:has([data-done-mark]:not([hidden]))::after { border-style: solid; border-color: var(--green-ink); }
+  .stop {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
+    background: var(--tint);
+    color: var(--ink);
+    font-size: var(--text-lg);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+  .stop:has([data-done-mark]:not([hidden])) { background: var(--green-tint); color: var(--green-ink); }
+  .stop:is(:hover, :focus-visible), .next .stop { background: var(--ink); color: var(--tint); }
+  /* The cut corners would clip an outline, so focus is shown on the square around the stop. */
+  li:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 8px; }
+  .stop:focus-visible { outline: none; }
+  .stop:has([data-done-mark]:not([hidden])) .number { display: none; }
+  /* The arrow from the game waits above the next stop. */
+  .next::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    width: 14px;
+    height: 11px;
+    background: var(--text);
+    clip-path: polygon(0 0, 50% 25%, 100% 0, 50% 100%);
+  }
+  .goal svg { width: 2.75rem; fill: var(--card); stroke: var(--muted); stroke-width: 1.5; stroke-linejoin: round; stroke-dasharray: 3 3; }
+  .complete .goal svg { fill: var(--tint); stroke: var(--ink); stroke-dasharray: none; }
+
+  .card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.75rem 1rem;
+    border-radius: 8px;
+    background: var(--ink);
+    color: var(--tint);
+  }
+  .card:hover [data-card-title] { text-decoration: underline; }
+
+  @media (width < 64rem) {
+    [data-narrow='right']::after { left: 50%; width: 100%; border-top-width: 2px; }
+    [data-narrow='left']::after { right: 50%; width: 100%; border-top-width: 2px; }
+    [data-narrow='down']::after { top: 50%; height: 100%; border-left-width: 2px; }
+  }
+  @media (width >= 64rem) {
+    .trail { grid-template-columns: repeat(9, 1fr); }
+    li { grid-area: var(--wide-row) / var(--wide-column); }
+    [data-wide='right']::after { left: 50%; width: 100%; border-top-width: 2px; }
+    [data-wide='left']::after { right: 50%; width: 100%; border-top-width: 2px; }
+    [data-wide='down']::after { top: 50%; height: 100%; border-left-width: 2px; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .next::before { animation: point 0.9s ease-in-out infinite alternate; }
+  }
+  @keyframes point { from { transform: translateY(-4px); } }
+</style>
+
+<script>
+  import { getCompleted, paintProgress } from '@/lib/progress';
+
+  const map = document.querySelector<HTMLElement>('[data-trail-map]')!;
+  const stops = [...map.querySelectorAll<HTMLAnchorElement>('[data-stop]')];
+  const label = map.querySelector('[data-card-label]')!;
+  const title = map.querySelector('[data-card-title]')!;
+
+  function paint() {
+    paintProgress();
+    const completed = getCompleted();
+    const isDone = (stop: HTMLElement) => completed.has(stop.closest<HTMLElement>('[data-chapter-id]')!.dataset.chapterId!);
+    const done = stops.filter(isDone).length;
+    const next = stops.find((stop) => !isDone(stop));
+    const target = next ?? stops[0]!;
+
+    for (const stop of stops) stop.closest('li')!.classList.toggle('next', stop === next);
+    map.classList.toggle('complete', !next);
+    map.querySelector('[data-count]')!.textContent = `${done} of ${stops.length} chapters done`;
+
+    const lead = !next ? 'Trail complete. Read again' : done ? 'Next' : 'Start here';
+    const show = (stop: HTMLElement, prefix: string) => {
+      label.textContent = `${prefix}Chapter ${stop.dataset.chapter}`;
+      title.textContent = stop.dataset.title!;
+    };
+    show(target, `${lead}: `);
+    // Pointing at a stop previews its name.
+    for (const stop of stops) {
+      stop.onmouseenter = stop.onfocus = () => show(stop, stop === target ? `${lead}: ` : '');
+      stop.onmouseleave = stop.onblur = () => show(target, `${lead}: `);
+    }
+
+    document.querySelectorAll<HTMLAnchorElement>('[data-next-link]').forEach((link) => (link.href = target.href));
+    const button = document.querySelector('[data-next-label]');
+    if (button) button.textContent = `${done && next ? 'Continue with' : 'Start with'} Chapter ${target.dataset.chapter}`;
+  }
+  paint();
+  // Coming back from a chapter may restore this page without running it again.
+  addEventListener('pageshow', (event) => event.persisted && paint());
+</script>

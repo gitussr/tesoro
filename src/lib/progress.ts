@@ -28,6 +28,7 @@ export function setCompleted(id: string, done: boolean): boolean {
     return false;
   }
   paintProgress();
+  document.dispatchEvent(new Event('tesoro:progress'));
   return true;
 }
 

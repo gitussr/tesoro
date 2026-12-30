@@ -7,7 +7,7 @@ import ThemeToggle from './ThemeToggle.astro';
 const isCurrent = (href: string) => Astro.url.pathname.replace(/\/$/, '') === href;
 ---
 
-<header class="sticky top-0 z-20 border-b border-border bg-bg">
+<header class="sticky top-0 z-20 border-b border-border bg-card">
   <div class="mx-auto flex h-12 max-w-page items-center gap-2 px-4 sm:px-6 md:h-14">
     <slot name="menu" />
     <Logo />
