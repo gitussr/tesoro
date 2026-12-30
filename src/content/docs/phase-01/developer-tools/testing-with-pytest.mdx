@@ -1,0 +1,1308 @@
+---
+title: Testing with pytest
+description: How to write checks that run with one command, find a mistake before your readers do and test code that calls a slow or paid service without calling it.
+chapter: 16
+difficulty: beginner
+studyTime: 5–7 hours
+prerequisites: [Chapter 15]
+tags: [testing, pytest, fixtures, monkeypatch, coverage]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Turn a check you do by hand into a test you can run again.
+- Install pytest in a virtual environment and run your tests with one command.
+- Read a failing report and decide whether the program or the test is wrong.
+- Choose inputs that are likely to reveal a mistake.
+- Test that a function raises the right exception.
+- Compare decimal numbers without being caught out by rounding.
+- Run one test with many inputs.
+- Prepare fresh data for each test, and test files and printed output.
+- Test code that calls a language model without calling it.
+- Turn a bug report into a test before you fix the bug.
+
+You should already be able to check a change and commit it with Git. If not, start with [Chapter 15](/docs/phase-01/developer-tools/git).
+
+## 16.1 The student with exactly 40 marks
+
+A student needs 40 marks to pass. You write a function, try it with two students and send the program to the school.
+
+```python
+def has_passed(mark):
+    return mark > 40
+
+
+print(has_passed(75))
+print(has_passed(25))
+```
+
+```text title="Output"
+True
+False
+```
+
+Both answers are right. The program checks 500 students. Then Amit writes to you. He has exactly 40 marks, and the program says he failed.
+
+You find the mistake quickly. The function uses `>` where it needs `>=`. But why did your check miss it? You tried 75 and 25. Neither of them is near the mark where the answer changes.
+
+You fix the line. Next month you change the function again. Will you remember to try 40? Will you also try every other function that uses it?
+
+### What would you like to have instead?
+
+You want to write each check once, keep it with the program and run all the checks with one command. If an answer changes, you want to see which one.
+
+A piece of code that runs part of your program and checks the result is an **automated test**. You still need to try the program yourself. Only a person will notice that a message is confusing or that a report is hard to read. Leave the repeated checks to the computer.
+
+## 16.2 What does a test look like?
+
+You already know the most important part. In [section 8.13](/docs/phase-01/intermediate-python/errors-and-exceptions#813-checking-your-own-work-with-assert) you used `assert` to check a calculation. If the condition is true, nothing happens. If it is false, Python raises `AssertionError`.
+
+You could put a list of checks at the end of the program.
+
+```python
+def has_passed(mark):
+    return mark > 40
+
+
+assert has_passed(75) == True
+assert has_passed(40) == True
+assert has_passed(25) == False
+print("All the checks passed")
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "error.py", line 6, in <module>
+    assert has_passed(40) == True
+AssertionError
+```
+
+This finds the mistake. It also has three problems.
+
+1. Python stops at the first failure. You do not learn whether the check for 25 passes.
+2. The message does not tell you what `has_passed(40)` returned.
+3. The checks run every time someone uses the program.
+
+**pytest** is a package that solves all three. It finds your tests, runs each one separately and shows you the values behind a failure. You still write plain `assert` statements.
+
+### Setting up a project
+
+Make a new folder outside your other projects. Create a [virtual environment](/docs/phase-01/intermediate-python/modules-and-packages#612-virtual-environments) in it.
+
+```bash
+mkdir student-marks
+cd student-marks
+python -m venv .venv
+```
+
+Activate it, then install pytest.
+
+```bash title="Windows (PowerShell)"
+.venv\Scripts\Activate.ps1
+```
+
+```bash title="macOS and Linux"
+source .venv/bin/activate
+```
+
+```bash
+python -m pip install pytest
+python -m pytest --version
+```
+
+```text title="Example output"
+pytest 9.2.0
+```
+
+You may get a newer version. The wording of the reports in this chapter can then differ a little.
+
+## 16.3 Your first test
+
+Save the function in its own file. Leave the mistake in for now.
+
+```python title="marks.py"
+def has_passed(mark):
+    return mark > 40
+```
+
+Save the test beside it.
+
+```python title="test_marks.py"
+from marks import has_passed
+
+
+def test_high_mark_passes():
+    assert has_passed(75)
+
+
+def test_low_mark_fails():
+    assert not has_passed(25)
+```
+
+Each test is an ordinary function. You import the code you want to check, call it and state what you expect. A function that returns `True` or `False` needs no `==`. Use `assert` for a result that should be true and `assert not` for one that should be false.
+
+Notice what is missing. You never call the two test functions. Run pytest from the `student-marks` folder.
+
+```bash
+python -m pytest
+```
+
+```text title="Example output"
+======================== test session starts ========================
+platform win32 -- Python 3.13.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: C:\Users\priya\student-marks
+collected 2 items
+
+test_marks.py ..                                               [100%]
+
+========================= 2 passed in 0.02s =========================
+```
+
+Read the report from the top.
+
+1. The first lines tell you which versions you have and which folder pytest started in. Yours will differ.
+2. `collected 2 items` means that pytest found two tests.
+3. After the file name there is one dot for each test that passed.
+4. The last line gives the total and the time.
+
+### How did pytest find the tests?
+
+It looked for names. Without any settings, pytest follows these rules.
+
+| What | Name | Example |
+| --- | --- | --- |
+| File | Starts with `test_` or ends with `_test.py` | `test_marks.py` |
+| Function | Starts with `test` | `test_low_mark_fails` |
+
+If you call the function `check_low_mark`, pytest leaves it out without telling you. Look at the number of collected tests when you add one. If the number did not go up, check the name.
+
+Nobody calls a test by its name, so the name can be long. Say what should happen. When `test_low_mark_fails` appears in a report, you know what went wrong before you open the file.
+
+<Callout type="note" title="Why python -m pytest and not just pytest?">
+  Both commands run your tests. With `python -m pytest` you know that pytest uses the same Python as your program. Python also adds the current folder to the places where it looks for modules. That will matter in section 16.11, when you move the tests to a folder of their own.
+</Callout>
+
+## 16.4 Reading a failure
+
+Now add the check you forgot at the start of the chapter.
+
+```python title="Add to test_marks.py"
+def test_exactly_40_passes():
+    assert has_passed(40)
+```
+
+The option `-q` (quiet) gives a shorter report.
+
+```bash
+python -m pytest -q
+```
+
+```text title="Example output"
+..F                                                            [100%]
+============================= FAILURES ==============================
+______________________ test_exactly_40_passes _______________________
+
+    def test_exactly_40_passes():
+>       assert has_passed(40)
+E       assert False
+E        +  where False = has_passed(40)
+
+test_marks.py:13: AssertionError
+====================== short test summary info ======================
+FAILED test_marks.py::test_exactly_40_passes - assert False
+1 failed, 2 passed in 0.02s
+```
+
+Look for these parts.
+
+- `..F` shows two tests that passed and one that failed. pytest carried on after the failure. It would do the same if the first test failed.
+- The line that starts with `>` is the one that failed.
+- The lines that start with `E` explain why. Here `has_passed(40)` returned `False`.
+- `test_marks.py:13` is the file and the line number.
+- The summary at the end names each failed test. In a long report, start there.
+
+### Who is wrong?
+
+A failing test tells you that the program and the test disagree. It cannot tell you which one is right. Go back to the rule: a student needs 40 marks to pass. The test agrees with the rule, so the program is wrong.
+
+```python title="marks.py"
+def has_passed(mark):
+    return mark >= 40
+```
+
+```bash
+python -m pytest -q
+```
+
+```text title="Example output"
+...                                                            [100%]
+3 passed in 0.02s
+```
+
+Sometimes the test is wrong, because you worked out the expected answer badly or the rule has changed. Never change the expected answer just to get a dot. Find out why the two disagree first.
+
+<KeyIdea>A test compares your program with what you expect. Work out the expected answer from the rule, not by copying what the program printed.</KeyIdea>
+
+### The other letters
+
+You will sometimes see an `E` in place of a dot. It means that something broke outside the test itself, for example while pytest prepared its data. If the test file has a mistake such as a wrong import, pytest reports an error for the whole file and runs none of its tests.
+
+## 16.5 Which marks should you try?
+
+There are 101 whole marks from 0 to 100. Testing all of them is possible here, but for most functions it is not. Which few would you choose?
+
+Look for the places where the answer changes. The first such place is 40, so try 39, 40 and 41. A value where the behavior changes is a **boundary**. Many mistakes are at a boundary, because `>` and `>=` give the same answer everywhere else.
+
+| Kind of input | Question to ask | Example |
+| --- | --- | --- |
+| Normal | Does it work on an ordinary day? | 75 and 25 |
+| Boundary | Where does the answer change? | 39, 40 and 41 |
+| Empty | What if there is nothing there? | An empty list |
+| Invalid | What if the input makes no sense? | -5 and 140 |
+
+The last two rows need a decision from you. What is the average of no marks? You could return `None`, return 0 or raise an exception. Zero would be misleading, because it looks like a real result. In this chapter you will raise `ValueError`, for the reasons in [section 8.8](/docs/phase-01/intermediate-python/errors-and-exceptions#88-returning-none-or-raising-an-exception).
+
+Writing the test makes you decide. That is useful even before you run it.
+
+### Three steps in a test
+
+Most tests do three things in the same order.
+
+1. **Arrange:** prepare the input.
+2. **Act:** call the code you are testing.
+3. **Assert:** check the result.
+
+Add a function that calculates an average.
+
+```python title="Add to marks.py"
+def average(marks):
+    if not marks:
+        raise ValueError("No marks")
+    for mark in marks:
+        if not 0 <= mark <= 100:
+            raise ValueError(f"Mark outside 0 to 100: {mark}")
+    return sum(marks) / len(marks)
+```
+
+Start a second test file for it.
+
+```python title="test_average.py"
+from marks import average
+
+
+def test_average_of_two_tests():
+    marks = [78, 85]
+
+    result = average(marks)
+
+    assert result == 81.5
+```
+
+The blank lines separate the three steps. For a short test you can write `assert average([78, 85]) == 81.5` on one line. Use the long form when the preparation takes several lines.
+
+## 16.6 Testing that something goes wrong
+
+An empty list should raise `ValueError`. If you just call `average([])` in a test, the exception ends the test and pytest reports a failure. You need a way to say that you expect the exception.
+
+```python title="test_average.py"
+import pytest
+
+from marks import average
+
+
+def test_average_of_two_tests():
+    assert average([78, 85]) == 81.5
+
+
+def test_no_marks():
+    with pytest.raises(ValueError):
+        average([])
+
+
+def test_mark_above_100():
+    with pytest.raises(ValueError, match="140"):
+        average([78, 140])
+```
+
+```bash
+python -m pytest -q test_average.py
+```
+
+```text title="Example output"
+...                                                            [100%]
+3 passed in 0.02s
+```
+
+You gave pytest one file name, so it ran only the tests in that file.
+
+The code inside `with pytest.raises(ValueError):` must raise `ValueError`. If it does, the test passes. If it raises nothing, the test fails. A different exception also makes it fail.
+
+Why add `match` to the last test? The function can raise `ValueError` for two reasons. With `match="140"`, the message must contain 140, so the test can only pass for the reason you had in mind. The text is a pattern called a regular expression, in which characters such as `.` and `(` have a special meaning. Choose a few plain words or a number from the message.
+
+### What if there is no exception?
+
+Try the block with a list that is fine.
+
+```python title="test_wrong.py"
+import pytest
+
+from marks import average
+
+
+def test_good_marks_raise():
+    with pytest.raises(ValueError):
+        average([78, 85])
+```
+
+```bash
+python -m pytest -q test_wrong.py
+```
+
+```text title="Example output"
+F                                                              [100%]
+============================= FAILURES ==============================
+_______________________ test_good_marks_raise _______________________
+
+    def test_good_marks_raise():
+>       with pytest.raises(ValueError):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ValueError
+
+test_wrong.py:7: Failed
+====================== short test summary info ======================
+FAILED test_wrong.py::test_good_marks_raise - Failed: DID NOT RAISE...
+1 failed in 0.02s
+```
+
+The report says `DID NOT RAISE`. Delete `test_wrong.py` now. It was only an experiment.
+
+<Callout type="warning" title="Keep the block short">
+  Put only the call that should fail inside the `with` block. If you also prepare the data there, a mistake in the preparation could raise the same exception, and the test would pass for the wrong reason. For the same reason, never write `pytest.raises(Exception)`. It accepts almost any mistake.
+</Callout>
+
+## 16.7 When is 0.3 not 0.3?
+
+Two small quizzes are worth 0.1 and 0.2 of the final result. Together they are worth 0.3.
+
+```python title="test_weights.py"
+def test_total_weight():
+    assert 0.1 + 0.2 == 0.3
+```
+
+```bash
+python -m pytest -q test_weights.py
+```
+
+```text title="Example output"
+F                                                              [100%]
+============================= FAILURES ==============================
+_________________________ test_total_weight _________________________
+
+    def test_total_weight():
+>       assert 0.1 + 0.2 == 0.3
+E       assert (0.1 + 0.2) == 0.3
+
+test_weights.py:2: AssertionError
+====================== short test summary info ======================
+FAILED test_weights.py::test_total_weight - assert (0.1 + 0.2) == 0.3
+1 failed in 0.02s
+```
+
+The program is not broken. The computer stores most decimal fractions as very close approximations, as you saw with the [floating-point number](/docs/phase-01/introduction-to-programming/variables-data-types-and-operators#floating-point-number-float) in Chapter 2. Here the last digits differ.
+
+You want to ask whether the two numbers are close enough. Use `pytest.approx`.
+
+```python title="test_weights.py"
+import pytest
+
+
+def test_total_weight():
+    assert 0.1 + 0.2 == pytest.approx(0.3)
+
+
+def test_average_to_two_places():
+    assert 163.33 / 2 == pytest.approx(81.67, abs=0.01)
+```
+
+```bash
+python -m pytest -q test_weights.py
+```
+
+```text title="Example output"
+..                                                             [100%]
+2 passed in 0.02s
+```
+
+Without any option, `approx` accepts a difference of about one part in a million. With `abs=0.01` you choose the largest difference yourself. Choose it from the problem. One hundredth of a mark may be fine in a report. It would be a poor choice for a value that is itself smaller than a hundredth.
+
+Then why did `average([78, 85]) == 81.5` work? The computer can store 81.5 exactly, because the fraction is one half. If you are not sure, use `approx`.
+
+## 16.8 One test, many marks
+
+You now want to check 0, 39, 40, 41 and 100. Five functions that differ only in a number are hard to read. A loop inside one test is shorter, but it stops at the first wrong mark.
+
+Give pytest the list and let it run the test once for each row.
+
+```python title="test_marks.py"
+import pytest
+
+from marks import has_passed
+
+
+@pytest.mark.parametrize(
+    "mark, expected",
+    [
+        (0, False),
+        (39, False),
+        (40, True),
+        (41, True),
+        (100, True),
+    ],
+)
+def test_pass_mark(mark, expected):
+    assert has_passed(mark) == expected
+```
+
+The option `-v` (verbose) shows each test on its own line.
+
+```bash
+python -m pytest -v test_marks.py
+```
+
+```text title="Example output"
+======================== test session starts ========================
+platform win32 -- Python 3.13.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: C:\Users\priya\student-marks
+collecting ... collected 5 items
+
+test_marks.py::test_pass_mark[0-False] PASSED                  [ 20%]
+test_marks.py::test_pass_mark[39-False] PASSED                 [ 40%]
+test_marks.py::test_pass_mark[40-True] PASSED                  [ 60%]
+test_marks.py::test_pass_mark[41-True] PASSED                  [ 80%]
+test_marks.py::test_pass_mark[100-True] PASSED                 [100%]
+
+========================= 5 passed in 0.02s =========================
+```
+
+You wrote one function and got five tests. Each has the values in its name, so you can see at once which mark failed.
+
+You met functions that take a function and change what it does in [Chapter 12](/docs/phase-01/advanced-python/decorators). Here the decorator takes two arguments. The first is a string with the names of the parameters. The second is a list with one tuple for each run. The names in the string must match the parameters of the test.
+
+To add a mark, add one line. Keep the rows about one rule. If a row needs its own `if` inside the test, write a separate test.
+
+<KeyIdea>Put inputs and expected answers in a table when the check is the same each time. Every row is reported as a separate test.</KeyIdea>
+
+## 16.9 Fresh data for every test
+
+Several tests need the same small group of students. You could make one list at the top of the file. Then a test that adds a student would change the list for the tests that run after it. A test could pass or fail depending on what ran before it.
+
+A **fixture** is a function that prepares something for a test. pytest calls it again for each test that asks for it.
+
+```python title="test_students.py"
+import pytest
+
+
+@pytest.fixture
+def students():
+    return {"Rahul": 81, "Priya": 92, "Amit": 40}
+
+
+def test_add_a_student(students):
+    students["Riya"] = 78
+    assert len(students) == 4
+
+
+def test_original_students(students):
+    assert len(students) == 3
+```
+
+```bash
+python -m pytest -q test_students.py
+```
+
+```text title="Example output"
+..                                                             [100%]
+2 passed in 0.02s
+```
+
+How does a test ask for a fixture? It uses the name of the fixture as a parameter. pytest sees `students` in the brackets, calls the fixture and passes in what it returns. You do not import or call it yourself.
+
+The first test added Riya. The second still found three students, because it got a new dictionary.
+
+If several files need the same fixture, put it in a file called `conftest.py` in the same folder. pytest reads that file by itself.
+
+### Testing a function that saves a file
+
+pytest comes with some fixtures of its own. Suppose you have a function that saves a report. You do not want your tests to write over a real report.
+
+```python title="reports.py"
+def save_report(path, students):
+    with open(path, "w", encoding="utf-8") as file:
+        for name, mark in students.items():
+            file.write(f"{name}: {mark}\n")
+
+
+def show_best(students):
+    best = max(students, key=students.get)
+    print(f"Best: {best}")
+```
+
+Ask for `tmp_path`. You get a [Path](/docs/phase-01/intermediate-python/files-and-persistence#77-working-with-files-and-folders) to a new, empty folder outside your project.
+
+```python title="test_reports.py"
+from reports import save_report, show_best
+
+
+def test_save_report(tmp_path):
+    path = tmp_path / "report.txt"
+
+    save_report(path, {"Rahul": 81, "Priya": 92})
+
+    assert path.read_text(encoding="utf-8") == "Rahul: 81\nPriya: 92\n"
+
+
+def test_show_best(capsys):
+    show_best({"Rahul": 81, "Priya": 92})
+
+    assert capsys.readouterr().out == "Best: Priya\n"
+```
+
+```bash
+python -m pytest -q test_reports.py
+```
+
+```text title="Example output"
+..                                                             [100%]
+2 passed in 0.02s
+```
+
+Each test gets its own folder. pytest keeps the folders from the last few runs, so you can look at a file after a failure, and removes older ones.
+
+### Testing what a function prints
+
+The second test uses `capsys`, which collects what the program prints. `readouterr()` returns what was collected so far. Use `.out` for standard output and `.err` for [standard error](/docs/phase-01/developer-tools/the-terminal#147-where-does-the-answer-go). Remember that `print` adds `\n` at the end.
+
+A function that returns a value is easier to test than one that prints it. If you find that you need `capsys` everywhere, let your functions return text and print it in one place.
+
+## 16.10 Testing without calling the model
+
+Suppose your program asks a language model to write a short comment for each student. A test that calls the real model has several problems.
+
+- It is slow, so you will run your tests less often.
+- Every run may cost money.
+- It fails when the network is down, even if your code is right.
+- The model can word its answer differently each time, so you cannot say in advance exactly what to expect.
+
+But much of your code is not the model. You build the prompt, tidy the reply and deal with errors. You can test all of that with a **fake**, a simple stand-in that gives an answer you chose.
+
+<Diagram
+  code={`flowchart TD
+  A["Your function"] -->|"in the program"| B["Real model"]
+  A -->|"in a test"| C["Fake with a fixed answer"]`}
+  caption="The same function, with two different helpers"
+  description="Your function calls the real model when the program runs. In a test it calls a fake that returns a fixed answer."
+/>
+
+### Pass the function in
+
+The simplest way is to let the caller choose the function that asks the model.
+
+```python title="feedback.py"
+def write_feedback(name, mark, ask):
+    if mark < 40:
+        goal = "Suggest one topic to practise."
+    else:
+        goal = "Say what went well."
+    reply = ask(f"{name} got {mark} out of 100. {goal}")
+    return reply.strip()
+```
+
+In the real program, `ask` is the function that sends the prompt to the model. In a test, you write your own.
+
+```python title="test_feedback.py"
+import pytest
+
+from feedback import write_feedback
+
+
+def test_low_mark_asks_for_practice():
+    prompts = []
+
+    def fake_ask(prompt):
+        prompts.append(prompt)
+        return "  Practise fractions.\n"
+
+    result = write_feedback("Amit", 35, fake_ask)
+
+    assert result == "Practise fractions."
+    assert len(prompts) == 1
+    assert "Suggest one topic" in prompts[0]
+
+
+def test_timeout_reaches_the_caller():
+    def broken_ask(prompt):
+        raise TimeoutError("No reply")
+
+    with pytest.raises(TimeoutError):
+        write_feedback("Amit", 35, broken_ask)
+```
+
+```bash
+python -m pytest -q test_feedback.py
+```
+
+```text title="Example output"
+..                                                             [100%]
+2 passed in 0.02s
+```
+
+The fake does two jobs. It returns a reply with extra spaces, so you can check that your code removes them. It also records each prompt, so you can check what you would have sent and how many times. If a loop called the model twice by mistake, the second `assert` would tell you before the bill does.
+
+The second fake lets you see what happens when the service does not answer. That is hard to arrange with a real service.
+
+### When you cannot pass it in
+
+Sometimes the function calls the service directly.
+
+```python title="coach.py"
+def ask_model(prompt):
+    raise RuntimeError("This would call a paid service")
+
+
+def study_tip(name):
+    return ask_model(f"Give {name} one study tip.").strip()
+```
+
+The fixture `monkeypatch` replaces something for one test and puts it back afterwards.
+
+```python title="test_coach.py"
+import coach
+
+
+def test_study_tip(monkeypatch):
+    def fake_ask(prompt):
+        return "Read for ten minutes. "
+
+    monkeypatch.setattr(coach, "ask_model", fake_ask)
+
+    assert coach.study_tip("Riya") == "Read for ten minutes."
+```
+
+```bash
+python -m pytest -q test_coach.py
+```
+
+```text title="Example output"
+.                                                              [100%]
+1 passed in 0.02s
+```
+
+`setattr` takes the module, the name to replace as a string and the replacement. Replace the name in the module that uses it. If `coach.py` had `from service import ask_model`, you would still replace `ask_model` in `coach`, because that is where `study_tip` looks for it.
+
+You can also set an environment variable for one test with `monkeypatch.setenv("HEADING", "Morning")`.
+
+Pass the function in when you can. The reader sees what the function needs, and the test does not depend on where a name is stored.
+
+<Callout type="warning" title="What the fake cannot tell you">
+  These tests check your code. They say nothing about whether the real model gives good answers, or whether the service has changed. You need separate checks for that, and you run them less often. A later phase covers how to evaluate a model.
+</Callout>
+
+## 16.11 Where do the tests go?
+
+With seven test files beside your program, the folder is hard to read. Most projects keep the tests in a folder called `tests`. Make the folder and move all the files that start with `test_` into it.
+
+```bash title="Windows (PowerShell)"
+mkdir tests
+Move-Item test_*.py tests
+```
+
+```bash title="macOS and Linux"
+mkdir tests
+mv test_*.py tests
+```
+
+```text title="The project"
+student-marks/
+├── .venv/
+├── coach.py
+├── feedback.py
+├── marks.py
+├── reports.py
+└── tests/
+    ├── test_average.py
+    ├── test_coach.py
+    ├── test_feedback.py
+    ├── test_marks.py
+    ├── test_reports.py
+    ├── test_students.py
+    └── test_weights.py
+```
+
+Stay in `student-marks` and run everything.
+
+```bash
+python -m pytest -q
+```
+
+```text title="Example output"
+.................                                              [100%]
+17 passed in 0.02s
+```
+
+The tests still say `from marks import has_passed`, and `marks.py` is now one folder up. It works because `python -m pytest` lets Python look in the current folder. If you run just `pytest`, or start in `tests`, you can get `ModuleNotFoundError`.
+
+### Running only some of the tests
+
+| Option | What it does |
+| --- | --- |
+| `tests/test_marks.py` | Runs one file |
+| `-k average` | Runs tests with `average` in the name |
+| `-x` | Stops at the first failure |
+| `--lf` | Runs only the tests that failed last time |
+| `-v` | Shows the name of each test |
+
+```bash
+python -m pytest -q -k average
+```
+
+```text title="Example output"
+....                                                           [100%]
+4 passed, 13 deselected in 0.02s
+```
+
+`deselected` counts the tests that you left out. Why did it choose more than one test? The word is in the name of the file `test_average.py` as well as in one test in `test_weights.py`.
+
+While you fix a mistake, use `--lf` to repeat just the failures. Run all the tests again before you finish. Your fix may have broken something else.
+
+## 16.12 From a bug report to a test
+
+Priya tells you that one report has the wrong best student. Two students have the same highest mark, and the report shows only one of them.
+
+You could change the function straight away. Write a test first.
+
+```python title="Add to tests/test_reports.py"
+def test_show_best_with_a_tie(capsys):
+    show_best({"Rahul": 92, "Priya": 92, "Amit": 40})
+
+    assert capsys.readouterr().out == "Best: Rahul, Priya\n"
+```
+
+```bash
+python -m pytest -q -k tie
+```
+
+```text title="Example output"
+F                                                              [100%]
+============================= FAILURES ==============================
+_____________________ test_show_best_with_a_tie _____________________
+
+capsys = <_pytest.capture.CaptureFixture object at 0x0000027995936270>
+
+    def test_show_best_with_a_tie(capsys):
+        show_best({"Rahul": 92, "Priya": 92, "Amit": 40})
+
+>       assert capsys.readouterr().out == "Best: Rahul, Priya\n"
+E       AssertionError: assert 'Best: Rahul\n' == 'Best: Rahul, Priya\n'
+E
+E         - Best: Rahul, Priya
+E         ?            -------
+E         + Best: Rahul
+
+tests\test_reports.py:21: AssertionError
+====================== short test summary info ======================
+FAILED tests/test_reports.py::test_show_best_with_a_tie - Assertion...
+1 failed, 17 deselected in 0.02s
+```
+
+This failure is good news. You have seen the problem yourself, so you know that the test can find it. If the test had passed, you would have misunderstood the report or tested something else.
+
+Now change the function.
+
+```python title="reports.py"
+def save_report(path, students):
+    with open(path, "w", encoding="utf-8") as file:
+        for name, mark in students.items():
+            file.write(f"{name}: {mark}\n")
+
+
+def show_best(students):
+    highest = max(students.values())
+    best = [name for name, mark in students.items() if mark == highest]
+    print("Best:", ", ".join(best))
+```
+
+```bash
+python -m pytest -q
+```
+
+```text title="Example output"
+..................                                             [100%]
+18 passed in 0.02s
+```
+
+The new test passes. So does the old one for a single best student. Keep the new test. If someone brings the mistake back next year, the test will fail. A mistake that returns, or a change that breaks something that used to work, is called a **regression**.
+
+Some people write the test first for new code too, not only for bugs. They write a failing test, write just enough code to pass it, then tidy the code. This is **test-driven development**. Try it and see whether it suits you.
+
+### Before you commit
+
+In [section 15.5](/docs/phase-01/developer-tools/git#155-finding-the-change-that-cost-half-a-mark) one commit gave Rahul the wrong average, and nobody noticed until later. Run all the tests before each commit. Put the fix and its test in the same commit, so that anyone who reads the history sees both.
+
+pytest gives the shell an [exit code](/docs/phase-01/developer-tools/the-terminal#149-did-the-command-work). It is 0 when all the tests pass and 1 when any test fails. Other programs can use it to decide whether to go on.
+
+Add the folder that pytest makes to your `.gitignore`. Commit the tests themselves.
+
+```text title=".gitignore"
+.venv/
+__pycache__/
+.pytest_cache/
+.coverage
+```
+
+The last name belongs to the tool in the next section.
+
+## 16.13 What can passing tests tell you?
+
+Here is a function with a test that passes.
+
+```python title="bonus.py"
+def add_bonus(mark):
+    if mark > 95:
+        return 100
+    return 45
+```
+
+```python title="tests/test_bonus.py"
+from bonus import add_bonus
+
+
+def test_bonus():
+    assert add_bonus(40) == 45
+```
+
+The function should add five marks, up to a limit of 100. It gives the wrong answer for nearly every mark, and the test is happy. Passing tests show that your program gave the expected answers for the inputs you tried. They cannot show that there are no mistakes.
+
+### Which lines did the tests run?
+
+**Coverage** tells you which lines ran during your tests. Install the package `pytest-cov`.
+
+```bash
+python -m pip install pytest-cov
+```
+
+```bash
+python -m pytest -q tests/test_bonus.py --cov=bonus --cov-report=term-missing
+```
+
+```text title="Example output"
+.                                                              [100%]
+========================== tests coverage ===========================
+
+Name       Stmts   Miss  Cover   Missing
+----------------------------------------
+bonus.py       4      1    75%   3
+----------------------------------------
+TOTAL          4      1    75%
+1 passed in 0.02s
+```
+
+Read the row for `bonus.py`. The file has four statements. One never ran, and it is on line 3. No test has a mark above 95. That is useful to know.
+
+Now think about line 4. It ran, so it counts as covered, and it is wrong. Use coverage to find code that you forgot to test. Do not use it as a grade. You could reach 100% with tests that check almost nothing.
+
+Delete `bonus.py` and `tests/test_bonus.py` before you go on.
+
+## 16.14 Project: results you can trust
+
+The school wants a grade beside each average. You will build a small module with its tests. Start in a new folder called `results-project`, with a virtual environment that has pytest in it.
+
+These are the rules.
+
+- A mark must be from 0 to 100. Anything else is an error.
+- A student without marks is an error.
+- An average of 75 or more is an A, 60 or more is a B, and 40 or more is a C. Anything lower is an F.
+- The report has one line for each student and is saved as a text file.
+
+Before you read on, write down the averages you would test. Where does the grade change?
+
+```python title="results.py"
+def average(marks):
+    if not marks:
+        raise ValueError("No marks")
+    for mark in marks:
+        if not 0 <= mark <= 100:
+            raise ValueError(f"Mark outside 0 to 100: {mark}")
+    return sum(marks) / len(marks)
+
+
+def grade(value):
+    if value >= 75:
+        return "A"
+    if value >= 60:
+        return "B"
+    if value >= 40:
+        return "C"
+    return "F"
+
+
+def report_line(name, marks):
+    value = average(marks)
+    return f"{name}: {value:.1f} {grade(value)}"
+
+
+def save_report(path, students):
+    lines = [report_line(name, marks) for name, marks in students.items()]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+```
+
+### Testing the small parts
+
+Make a folder called `tests` and save this file in it.
+
+```python title="tests/test_results.py"
+import pytest
+
+from results import average, grade, report_line, save_report
+
+
+@pytest.fixture
+def students():
+    return {"Rahul": [78, 85], "Amit": [40, 39]}
+
+
+def test_average():
+    assert average([70, 80, 82]) == pytest.approx(77.33, abs=0.01)
+
+
+def test_no_marks():
+    with pytest.raises(ValueError, match="No marks"):
+        average([])
+
+
+@pytest.mark.parametrize("mark", [-1, 101])
+def test_mark_outside_the_range(mark):
+    with pytest.raises(ValueError, match="outside"):
+        average([50, mark])
+
+
+@pytest.mark.parametrize("mark", [0, 100])
+def test_ends_of_the_range(mark):
+    assert average([mark]) == mark
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        (100, "A"),
+        (75, "A"),
+        (74.9, "B"),
+        (60, "B"),
+        (59.9, "C"),
+        (40, "C"),
+        (39.9, "F"),
+        (0, "F"),
+    ],
+)
+def test_grade(value, expected):
+    assert grade(value) == expected
+
+
+def test_report_line():
+    assert report_line("Rahul", [78, 85]) == "Rahul: 81.5 A"
+
+
+def test_save_report(tmp_path, students):
+    path = tmp_path / "report.txt"
+
+    save_report(path, students)
+
+    assert path.read_text(encoding="utf-8") == "Rahul: 81.5 A\nAmit: 39.5 F\n"
+
+
+def test_bad_mark_leaves_no_file(tmp_path, students):
+    path = tmp_path / "report.txt"
+    students["Riya"] = [120]
+
+    with pytest.raises(ValueError):
+        save_report(path, students)
+
+    assert not path.exists()
+```
+
+```bash
+python -m pytest -q
+```
+
+```text title="Example output"
+.................                                              [100%]
+17 passed in 0.02s
+```
+
+Follow the choices.
+
+1. The table for `grade` has both sides of each boundary. If you wrote `>` in place of `>=` in any line, one row would fail.
+2. The tests for `average` use the lowest and highest marks that are allowed and the nearest whole marks that are not.
+3. `test_save_report` uses two fixtures. One comes from pytest and one from you.
+4. The last test checks something easy to forget. A bad mark must not leave half a report behind. It works because `save_report` prepares all the lines before it opens the file.
+
+A test for one small function, such as `test_grade`, is a **unit test**. A test for several parts working together, such as `test_save_report`, is an **integration test**. You need both. A unit test tells you exactly where the mistake is. An integration test finds mistakes in how the parts fit together.
+
+### Can the tests catch a mistake?
+
+You have only seen these tests pass. Break the program on purpose. In `grade`, change `value >= 60` to `value > 60` and run the tests again.
+
+```bash title="Run the tests"
+python -m pytest -q
+```
+
+One test should fail, and its name should contain `60-B`. Put `>=` back and check that everything passes. If you can break a rule and every test still passes, you have found a missing test.
+
+## 16.15 Common errors and debugging
+
+| Symptom | What to check |
+| --- | --- |
+| `No module named pytest` | Is the virtual environment active? |
+| `no tests ran` | Do the file and function names start with `test`? |
+| `ModuleNotFoundError` for your own file | Are you in the project folder, and did you use `python -m pytest`? |
+| `fixture 'x' not found` | Does the parameter match the name of the fixture? |
+| Two numbers that look equal are not | Do you need `pytest.approx`? |
+| A test passes alone and fails with the others | Do two tests change the same data? |
+| A printed text does not match | Did you forget the `\n` at the end? |
+
+### A test that cannot fail
+
+This test passes. What is wrong with it?
+
+```python title="tests/test_careless.py"
+from results import grade
+
+
+def test_grade_of_low_mark():
+    assert grade
+```
+
+```bash
+python -m pytest -q tests/test_careless.py
+```
+
+```text title="Example output"
+.                                                              [100%]
+1 passed in 0.02s
+```
+
+The brackets are missing, so the test never calls `grade`. It checks the function object, and an object like that counts as true. Python has no reason to complain. Write `assert grade(10) == "F"` and it becomes a real test.
+
+A similar mistake is to write `return grade(10) == "F"` with no `assert`. pytest ignores the answer and shows a warning. Read the warnings, and see each new test fail at least once.
+
+### Looking inside a failing test
+
+pytest hides what your program prints when a test passes and shows it when the test fails. To see it every time, add `-s`. To stop at the point of the failure and look at the variables, add `--pdb`. Enter `q` to leave.
+
+## 16.16 Practical exercises
+
+Use the folder from the project for these exercises. Put each new function in its own file and its tests in `tests`.
+
+### Choosing cases
+
+**Exercise 1.** Write `is_even(number)` and test it with 2, 7, 0, -4 and -9. Use one test with a table.
+
+<Question ask="Solution for exercise 1">
+
+```python title="even.py"
+def is_even(number):
+    return number % 2 == 0
+```
+
+```python title="tests/test_even.py"
+import pytest
+
+from even import is_even
+
+
+@pytest.mark.parametrize(
+    "number, expected",
+    [(2, True), (7, False), (0, True), (-4, True), (-9, False)],
+)
+def test_is_even(number, expected):
+    assert is_even(number) == expected
+```
+
+</Question>
+
+**Exercise 2.** A shop takes 10% off when you spend 1000 or more. Write `final_price(amount)`. Choose the cases yourself. Which amounts are on each side of the boundary?
+
+**Exercise 3.** This function should return the larger number. Write tests for a larger first number, a larger second number, two equal numbers and two negative numbers. Run them before you fix the function. Which one passes even with the mistake?
+
+```python title="larger.py"
+def larger(a, b):
+    if a > b:
+        return b
+    return a
+```
+
+<Question ask="Solution for exercise 3">
+
+```python title="tests/test_larger.py"
+import pytest
+
+from larger import larger
+
+
+@pytest.mark.parametrize(
+    "a, b, expected",
+    [(9, 4, 9), (4, 9, 9), (5, 5, 5), (-8, -3, -3)],
+)
+def test_larger(a, b, expected):
+    assert larger(a, b) == expected
+```
+
+Only the test with two equal numbers passes, because either answer is right there. Change `>` to `<` to fix the function. If you had tried only equal numbers, you would have missed the mistake.
+
+</Question>
+
+### Exceptions and files
+
+**Exercise 4.** Write `divide(a, b)`. Test an ordinary division, 1 divided by 3, and a division by zero.
+
+**Exercise 5.** Write `save_notes(path, text)`. Test that the saved text is right, that empty text works and that saving twice leaves only the second text.
+
+<Question ask="Solution for exercise 5">
+
+```python title="notes.py"
+def save_notes(path, text):
+    path.write_text(text, encoding="utf-8")
+```
+
+```python title="tests/test_notes.py"
+import pytest
+
+from notes import save_notes
+
+
+@pytest.mark.parametrize("text", ["Revise fractions", ""])
+def test_saved_text(tmp_path, text):
+    path = tmp_path / "notes.txt"
+    save_notes(path, text)
+    assert path.read_text(encoding="utf-8") == text
+
+
+def test_second_text_replaces_the_first(tmp_path):
+    path = tmp_path / "notes.txt"
+    save_notes(path, "Old")
+    save_notes(path, "New")
+    assert path.read_text(encoding="utf-8") == "New"
+```
+
+</Question>
+
+**Exercise 6.** Write `welcome(name)` that prints `Welcome, Riya!` for Riya. Test the exact output. Then change the function to return the text, and test it without `capsys`. Which test is easier to read?
+
+### Fakes
+
+**Exercise 7.** Write `summarise(text, ask)`. If the text is empty, return an empty string and do not call `ask`. Otherwise send the text and return the reply without extra spaces. How can a test show that the model was not called?
+
+<Question ask="Solution for exercise 7">
+
+```python title="summary.py"
+def summarise(text, ask):
+    if not text.strip():
+        return ""
+    return ask(f"Summarise in one sentence: {text}").strip()
+```
+
+```python title="tests/test_summary.py"
+from summary import summarise
+
+
+def test_empty_text_makes_no_call():
+    prompts = []
+
+    def fake_ask(prompt):
+        prompts.append(prompt)
+        return "A reply"
+
+    assert summarise("  ", fake_ask) == ""
+    assert prompts == []
+
+
+def test_reply_has_no_extra_spaces():
+    def fake_ask(prompt):
+        return " A short summary.\n"
+
+    assert summarise("A long text", fake_ask) == "A short summary."
+```
+
+The list of prompts is still empty at the end, so the fake was never called.
+
+</Question>
+
+**Exercise 8.** Write `ask_twice(prompt, ask)` that calls `ask` once more if the first call raises `TimeoutError`. Test three cases: it works the first time, it works the second time, and it fails both times. Count the calls in each case.
+
+## 16.17 Challenge: a library you can change safely
+
+Write a class called `Library` by writing the tests first. Add one rule at a time. See the test fail, then write the code.
+
+1. A new library has no books.
+2. `add(title)` adds a book. An empty title or a title that is already there raises `ValueError`.
+3. `borrow(title)` marks a book as borrowed. Borrowing a book that is not there, or that someone has already borrowed, raises `ValueError`.
+4. `give_back(title)` makes the book available again. Giving back a book that nobody borrowed raises `ValueError`.
+5. `available()` returns the titles that nobody has borrowed, in alphabetical order.
+
+When all the tests pass, change how the class stores the books, for example from two lists to one dictionary. Do not change the tests. If they still pass, they check what the class does and not how it does it.
+
+<Question ask="Hint: how can you keep the tests short?">
+  Make a fixture that returns a library with two books already in it. Every test that needs books can ask for it. Use a table for the empty title and the repeated title.
+</Question>
+
+## 16.18 Further reading
+
+- [Get started with pytest](https://docs.pytest.org/en/stable/getting-started.html), for installing it and running a first test.
+- [Writing and reporting assertions](https://docs.pytest.org/en/stable/how-to/assert.html), for `pytest.raises` and the details in a report.
+- [Parametrizing tests](https://docs.pytest.org/en/stable/how-to/parametrize.html), for running a test with many inputs.
+- [How to use fixtures](https://docs.pytest.org/en/stable/how-to/fixtures.html), for sharing data and cleaning up after a test.
+- [How to monkeypatch](https://docs.pytest.org/en/stable/how-to/monkeypatch.html), for replacing functions and environment variables.
+- [pytest-cov](https://pytest-cov.readthedocs.io/en/latest/), for coverage reports.
+- [Floating-point arithmetic](https://docs.python.org/3.13/tutorial/floatingpoint.html), for the reason that 0.1 + 0.2 is not exactly 0.3.
+
+## 16.19 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="Why did trying 75 and 25 miss the mistake with Amit's mark?">
+  `>` and `>=` give the same answer for both. They differ only at 40, the boundary.
+</Question>
+<Question ask="You added a test and the number of collected tests stayed the same. What do you check?">
+  Check the names. The file should start with `test_` and the function with `test`. Two functions with the same name in one file also count as one, because the second replaces the first.
+</Question>
+<Question ask="A test fails. Does that mean the program is wrong?">
+  No. It means that the program and the test disagree. Go back to the rule to decide which one to change.
+</Question>
+<Question ask="When does a test with pytest.raises fail?">
+  It fails when the block raises nothing or raises a different exception. With `match` it also fails when the message does not fit.
+</Question>
+<Question ask="Why use a table of inputs and not a loop inside one test?">
+  A loop stops at the first wrong answer. With `parametrize` each row is a separate test, so you see every failure and which input caused it.
+</Question>
+<Question ask="Why is a fixture safer than one list at the top of the file?">
+  Each test gets fresh data. A change made by one test cannot affect another.
+</Question>
+<Question ask="How can you test a function that writes a file without touching your real files?">
+  Ask for `tmp_path` and give the function a path inside that folder.
+</Question>
+<Question ask="Name three things you can check with a fake model.">
+  You can check the prompt you would send, the number of calls, how you tidy the reply and what happens after an error. You cannot check whether the real answers are good.
+</Question>
+<Question ask="Where should you replace a function with monkeypatch?">
+  Replace it in the module that uses the name, because that is where the code looks for it.
+</Question>
+<Question ask="Why write the test before you fix a reported bug?">
+  Seeing it fail shows that the test can find the bug. When it passes after the fix, you know that your change made the difference.
+</Question>
+<Question ask="Your tests cover 100% of the lines. Is the program correct?">
+  Not necessarily. Every line ran, but a line can run and give a wrong answer that no test checks.
+</Question>
+
+The next chapter looks at packaging.

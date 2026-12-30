@@ -73,6 +73,15 @@ const chapters = await getChapters();
                 ))}
               </ul>
 
+              <dl class="mt-4 grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[7rem_1fr]">
+                <dt class="text-muted">Prerequisites</dt>
+                <dd class="font-semibold">{phase.prerequisites}</dd>
+                <dt class="text-muted">Technologies</dt>
+                <dd class="font-semibold">{phase.technologies.join(', ')}</dd>
+                <dt class="text-muted">Project</dt>
+                <dd class="font-semibold">{phase.project}</dd>
+              </dl>
+
               <ol class="mt-5 border-t border-border">
                 {phase.modules.map((module) => {
                   const items = available.filter((chapter) => chapter.module === module);
@@ -102,15 +111,6 @@ const chapters = await getChapters();
                   );
                 })}
               </ol>
-
-              <dl class="mt-4 grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[7rem_1fr]">
-                <dt class="text-muted">Prerequisites</dt>
-                <dd class="font-semibold">{phase.prerequisites}</dd>
-                <dt class="text-muted">Technologies</dt>
-                <dd class="font-semibold">{phase.technologies.join(', ')}</dd>
-                <dt class="text-muted">Project</dt>
-                <dd class="font-semibold">{phase.project}</dd>
-              </dl>
             </div>
           </section>
         );

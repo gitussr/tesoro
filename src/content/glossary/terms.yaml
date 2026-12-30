@@ -563,6 +563,54 @@ version-control:
   learn: phase-01/developer-tools/git#151-where-did-the-half-mark-go
   related: [repository, commit]
 
+automated-test:
+  term: Automated test
+  definition: "A piece of code that runs part of a program and checks the result, so that you can repeat the check with one command."
+  learn: phase-01/developer-tools/testing-with-pytest#161-the-student-with-exactly-40-marks
+  related: [unit-test, software-regression]
+
+boundary:
+  term: Boundary
+  definition: "A value at which the behavior of a program changes, such as a pass mark of 40. Mistakes are common there, so test the values on both sides."
+  learn: phase-01/developer-tools/testing-with-pytest#165-which-marks-should-you-try
+  related: [automated-test, condition]
+
+code-coverage:
+  term: Code coverage
+  definition: "A measure of which lines of a program ran during its tests. It shows what you did not test, but not whether the tested lines are right."
+  learn: phase-01/developer-tools/testing-with-pytest#1613-what-can-passing-tests-tell-you
+  related: [automated-test]
+
+fake:
+  term: Fake
+  definition: "A simple stand-in for something slow, paid or unpredictable, such as a language model. It lets a test check your own code without calling the real service."
+  learn: phase-01/developer-tools/testing-with-pytest#1610-testing-without-calling-the-model
+  related: [automated-test, api]
+
+fixture:
+  term: Fixture
+  definition: "In pytest, a function that prepares data or resources for a test. By default, each test that asks for it gets a fresh copy."
+  learn: phase-01/developer-tools/testing-with-pytest#169-fresh-data-for-every-test
+  related: [automated-test, decorator]
+
+integration-test:
+  term: Integration test
+  definition: "A test that checks several parts of a program working together."
+  learn: phase-01/developer-tools/testing-with-pytest#1614-project-results-you-can-trust
+  related: [unit-test]
+
+software-regression:
+  term: Regression (in software)
+  definition: "A change that breaks something that used to work, or a mistake that comes back after it was fixed."
+  learn: phase-01/developer-tools/testing-with-pytest#1612-from-a-bug-report-to-a-test
+  related: [automated-test]
+
+unit-test:
+  term: Unit test
+  definition: "A test that checks one small part of a program, such as a single function."
+  learn: phase-01/developer-tools/testing-with-pytest#1614-project-results-you-can-trust
+  related: [integration-test, automated-test]
+
 # ---------- Mathematics, data and machine learning ----------
 
 classification:
