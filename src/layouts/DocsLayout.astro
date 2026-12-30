@@ -23,7 +23,7 @@ const toc = headings.filter(({ depth }) => depth === 2 || depth === 3);
 ---
 
 <BaseLayout title={title} description={description} noindex={status === 'draft'}>
-  <MobileNav slot="menu"><Sidebar current={chapter} /></MobileNav>
+  <MobileNav slot="menu" curriculum><Sidebar current={chapter} /></MobileNav>
   <div slot="progress" class="reading-progress" data-phase={phase.number} aria-hidden="true"></div>
 
   <div data-phase={phase.number} class="mx-auto flex max-w-page px-4 sm:px-6">

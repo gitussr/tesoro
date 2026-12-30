@@ -9,5 +9,6 @@ export const site = {
     { label: 'Roadmap', href: '/roadmap' },
     { label: 'Projects', href: '/projects' },
     { label: 'Glossary', href: '/glossary' },
+    { label: 'Resources', href: '/resources' },
   ],
 } as const;

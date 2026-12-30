@@ -1,12 +1,20 @@
 ---
 import { Menu, X } from '@lucide/astro';
 import { site } from '@/config/site';
+
+interface Props {
+  /** The slot holds the curriculum, which also needs the menu on tablets. */
+  curriculum?: boolean;
+}
+
+const { curriculum = false } = Astro.props;
+const name = curriculum ? 'curriculum menu' : 'menu';
 ---
 
 <button
   type="button"
-  class="icon-button -ml-2 lg:hidden"
-  aria-label="Open curriculum menu"
+  class:list={['icon-button -ml-2', curriculum ? 'lg:hidden' : 'md:hidden']}
+  aria-label={`Open ${name}`}
   aria-haspopup="dialog"
   data-nav-open
 >
@@ -15,15 +23,19 @@ import { site } from '@/config/site';
 
 <dialog
   data-nav-dialog
-  aria-label="Curriculum menu"
+  data-close-at={curriculum ? '64rem' : '48rem'}
+  aria-label={curriculum ? 'Curriculum menu' : 'Menu'}
   class="m-0 h-dvh max-h-none w-80 max-w-[85vw] overflow-y-auto border-r border-border bg-bg p-4 text-text backdrop:bg-black/40"
 >
   <form method="dialog" class="mb-2 flex justify-end">
-    <button class="icon-button" aria-label="Close curriculum menu">
+    <button class="icon-button" aria-label={`Close ${name}`}>
       <X size={18} aria-hidden="true" />
     </button>
   </form>
-  <nav aria-label="Site" class="mb-3 border-b border-border pb-3 font-semibold sm:hidden">
+  <nav
+    aria-label="Site"
+    class:list={['font-semibold md:hidden', curriculum && 'mb-3 border-b border-border pb-3']}
+  >
     {
       site.navigation.map(({ label, href }) => (
         <a href={href} class="flex min-h-11 items-center rounded-md px-2 hover:bg-surface">
@@ -47,5 +59,5 @@ import { site } from '@/config/site';
     }
   });
   // Do not leave a modal open over the desktop layout after a resize.
-  matchMedia('(min-width: 64rem)').addEventListener('change', () => dialog.close());
+  matchMedia(`(min-width: ${dialog.dataset.closeAt})`).addEventListener('change', () => dialog.close());
 </script>
