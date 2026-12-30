@@ -7,7 +7,7 @@
 /* The faces of the buttons. */
 :root {
   /* The two kinds of button. */
-  --cta: #294fe8; --on-cta: #ffffff; --quiet: #ffffff; --on-quiet: #27304f;
+  --cta: #294fe8; --on-cta: #ffffff; --quiet: #cfdeff; --on-quiet: #14307f;
 }
 
 :root {
@@ -146,63 +146,40 @@
   }
   .icon-button:hover { background: var(--surface); color: var(--text); }
 
-  .button {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 2.75rem;
-    padding: 0.5rem 1rem;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--card);
-    font-weight: 700;
-  }
-  .button:hover { border-color: var(--text); }
-  .button-primary { border-color: var(--text); background: var(--text); color: var(--bg); }
-  .button-primary:hover { border-color: var(--accent); background: var(--accent); }
-
   /*
-   * A living button: a solid capsule that rests in a shallow socket and sinks into it when pressed.
+   * One kind of button everywhere, like the keys in the garage: a cap of solid color on a darker edge.
+   * Pressed, the cap goes down onto its edge. No outlines, no transparent rings.
    */
-  .game-key, .key {
+  .button, .game-key, .key {
     --key: var(--cta); --key-text: var(--on-cta);
-    --shade: color-mix(in srgb, var(--key) 62%, #0a1030);
-    --socket: 0 0 0 4px color-mix(in srgb, var(--text) 8%, transparent);
+    --edge: color-mix(in srgb, var(--key) 68%, #0b1f63);
     position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
-    min-height: 3rem;
     min-width: 44px;
+    min-height: 2.875rem;
     max-width: 100%;
-    padding-inline: 1rem;
-    border-radius: 1.5rem;
-    background: linear-gradient(color-mix(in srgb, var(--key) 90%, white), var(--key) 45%, color-mix(in srgb, var(--key) 92%, var(--shade)));
-    box-shadow: var(--socket),
-                inset 0 1px 1px rgb(255 255 255 / 0.55),
-                inset 0 -5px 8px -3px color-mix(in srgb, var(--shade) 70%, transparent),
-                0 7px 12px -4px color-mix(in srgb, var(--shade) 55%, transparent);
+    margin-bottom: 4px;
+    padding: 0.375rem 1.125rem;
+    border-radius: 14px;
+    background: linear-gradient(color-mix(in srgb, var(--key) 86%, white), var(--key) 55%);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), 0 4px 0 var(--edge);
     color: var(--key-text);
     font-weight: 800;
     line-height: 1.25;
     overflow-wrap: anywhere;
   }
   .game-key { min-width: 6rem; padding-inline: 1.5rem; }
-  .game-key.quiet, .key { --key: var(--quiet); --key-text: var(--on-quiet); --shade: color-mix(in srgb, var(--key) 72%, #0a1030); }
+  .button:not(.button-primary), .game-key.quiet, .key { --key: var(--quiet); --key-text: var(--on-quiet); }
   .game-key[hidden] { display: none; }
-  :is(.game-key, .key):focus-visible {
-    outline: 3px solid var(--accent);
-    outline-offset: 5px;
-  }
-  :is(.game-key, .key):active {
-    box-shadow: var(--socket), inset 0 4px 8px color-mix(in srgb, var(--shade) 75%, transparent);
-  }
+  :is(.button, .game-key, .key):focus-visible { outline: 3px solid var(--accent); outline-offset: 6px; border-radius: 14px; }
+  :is(.button, .game-key, .key):hover { background: linear-gradient(color-mix(in srgb, var(--key) 74%, white), color-mix(in srgb, var(--key) 92%, white) 55%); }
+  :is(.button, .game-key, .key):active { transform: translateY(3px); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 1px 0 var(--edge); }
 
   @media (prefers-reduced-motion: no-preference) {
-    .game-key, .key { transition: transform 0.35s cubic-bezier(.3, 2.2, .5, 1), box-shadow 0.2s; }
-    :is(.game-key, .key):hover { transform: translateY(-2px); }
-    :is(.game-key, .key):active { transform: translateY(2px) scale(0.98); transition-duration: 0.08s; }
+    .button, .game-key, .key { transition: transform 0.12s ease-out, box-shadow 0.12s ease-out; }
     .game-key.right { animation: key-joy 0.5s; }
     .game-key.wrong { animation: key-no 0.35s; }
   }

@@ -321,14 +321,24 @@ const toolIcons = { calculator: Calculator, web: Globe, calendar: Calendar };
   .chat { display: grid; gap: 0.75rem; min-width: 0; padding: 1rem; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
   /* The shape of a key is in global.css. */
   .key { padding-inline: 0.25rem; white-space: nowrap; }
-  .passed .key:not([aria-current]) { --key: #ffefcf; --key-text: #6b3f05; }
-  .key[aria-pressed='true'] { --key: var(--cta); --key-text: #ffffff; }
+  /* Every topic has its own color, as the stations in the garage do. */
+  .kinds .key { --key-text: #14203f; }
+  .kinds .key:nth-child(1) { --key: #ff9ec4; }
+  .kinds .key:nth-child(2) { --key: #ffb066; }
+  .kinds .key:nth-child(3) { --key: #7fdc9f; }
+  .kinds .key:nth-child(4) { --key: #c4a5ff; }
+  .kinds .key:nth-child(5) { --key: #ffd257; }
+  .kinds .key:nth-child(6) { --key: #6ad6ea; }
+  .kinds .key:nth-child(7) { --key: #ff9a8b; }
+  .kinds .key:nth-child(8) { --key: #a9c4ff; }
+  .passed .key:not([aria-current]) { --key: #ffe1a3; --key-text: #5a3503; }
+  .kinds .key[aria-pressed='true'] { --key: var(--cta); --key-text: #ffffff; }
   .key[aria-current] { --key: #ffc04d; --key-text: #3d2400; }
   .kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; margin-top: 0.75rem; }
   @media (width >= 48rem) { .kinds { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
   @media (width < 23rem) { .kinds { gap: 0.25rem; font-size: var(--text-sm); } }
-  /* Played to the end: the key turns into a green gem. */
-  .kinds .won:not([aria-pressed='true']) { --key: #d3f7de; --key-text: #14532d; }
+  /* Played to the end: the key gets a mark. */
+  .kinds .won::after { content: '✓'; position: absolute; top: -7px; right: -5px; display: grid; place-items: center; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: #16703c; color: #ffffff; font-size: 0.75rem; }
   [data-replay] { padding-inline: 1rem; }
   /* The question floats over the robot and travels with it. */
   .sky { overflow: hidden; border-radius: 8px; background: var(--sky); }

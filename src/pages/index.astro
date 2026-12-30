@@ -1,122 +1,668 @@
 ---
-import { ArrowRight } from '@lucide/astro';
-import PhaseGem from '@/components/home/PhaseGem.astro';
-import { pad, phases } from '@/config/curriculum';
+/** The home page: drive SORO to a chapter, play in the garage, or be SORO's brain. */
+import { ArrowRight, BookOpen, ChevronDown, Gamepad2, Lock } from '@lucide/astro';
+import BehindTheChat from '@/components/home/BehindTheChat.astro';
+import ChapterTrail from '@/components/home/ChapterTrail.astro';
+import LivingTitle from '@/components/home/LivingTitle.astro';
+import World from '@/components/quest/World.astro';
+import PhaseBot from '@/components/quest/PhaseBot.astro';
+import { phases } from '@/config/curriculum';
 import BaseLayout from '@/layouts/BaseLayout.astro';
 import { getChapters } from '@/lib/docs';
 
 const chapters = await getChapters();
-const first = chapters[0];
+const isReady = (phase: (typeof phases)[number]) => chapters.some((chapter) => chapter.phase === phase);
 
-const ready = phases.filter((phase) => chapters.some((chapter) => chapter.phase === phase));
-const planned = phases.filter((phase) => !ready.includes(phase));
-
-const count = (total: number) => `${total} ${total === 1 ? 'chapter' : 'chapters'}`;
-const ids = (items: typeof chapters) => items.map(({ entry }) => entry.id).join(' ');
+const grounds = ['#8fd6a8', '#8fe0ec', '#cfaaf5', '#f9a9cd', '#fbbd8a', '#fbe08a', '#a4e0b4', '#f7a39f', '#b9c6d6'];
+const islands = phases.map((phase, index) => {
+  const available = chapters.filter((chapter) => chapter.phase === phase);
+  return {
+    color: grounds[index]!,
+    stops: [
+      ...available.map(({ entry, href }) => ({
+        id: entry.id, mark: String(entry.data.chapter), title: entry.data.title, label: `Chapter ${entry.data.chapter}`, href, action: 'Enter',
+      })),
+      ...(available.length ? [] : [{
+        id: phase.slug, mark: '', bot: phase.number, title: phase.title, label: `World ${phase.number}, not built yet`, href: `/roadmap#${phase.slug}`, action: 'Peek',
+      }]),
+    ],
+  };
+});
 ---
 
 <BaseLayout>
-  <main id="main" tabindex="-1" class="mx-auto max-w-page px-4 pb-12 outline-none sm:px-6">
-    <section class="grid grid-cols-1 items-center gap-6 py-8 lg:grid-cols-2 lg:gap-12">
-      <div class="max-w-reading">
-        <h1 class="text-3xl font-extrabold lg:text-4xl">
-          Learn to engineer with LLMs, from your first line of Python.
-        </h1>
-        <p class="mt-3 text-lg text-muted">
-          Nine phases take you from <code class="whitespace-nowrap font-mono text-[0.9em] text-text">print("Hello, World!")</code> to
-          AI systems you can test, secure and run in production. Every idea is explained before the
-          framework that hides it.
-        </p>
-        <div class="mt-5 flex flex-wrap gap-2">
-          {
-            first && (
-              <a href={first.href} class="button button-primary">
-                Start with Chapter {first.entry.data.chapter}
-                <ArrowRight size={16} aria-hidden="true" />
-              </a>
-            )
-          }
-          <a href="/roadmap" class="button">See the roadmap</a>
-        </div>
-        <p class="mt-3 text-muted">
-          New to programming? <a href="/getting-started" class="text-link">Read the getting started guide</a>
-        </p>
+  <main id="main" tabindex="-1" class="home mx-auto max-w-page outline-none">
+    <div class="hero">
+      <header class="intro">
+        <LivingTitle />
+        <p>Learn LLM engineering by playing with SORO.</p>
+      </header>
+
+      <div class="world-stage">
+        <World
+          islands={islands}
+          progress="chapters"
+          label="3D world with nine islands, one for each phase. Use the arrow keys to drive SORO the robot, and Enter to open a chapter. The same chapters are in the list below."
+          class="mt-4"
+        />
       </div>
-      <PhaseGem ready={ready.map(({ number }) => number)} />
+
+      <div class="actions">
+        <div class="garage-door">
+          <div class="garage-bot" aria-hidden="true">
+            <PhaseBot phase={5} class="w-24 flex-none sm:w-32" />
+          </div>
+
+          <div class="garage-copy">
+            <span class="garage-title">SORO’s AI Garage</span>
+            <span class="garage-description">Eight jobs inside a computer. You decide what the AI does next.</span>
+          </div>
+
+          <a class="play-key" href="/garage" aria-label="Play SORO’s AI Garage">
+            <Gamepad2 size={23} stroke-width={2.5} aria-hidden="true" />
+            Play
+            <ArrowRight size={19} stroke-width={2.7} aria-hidden="true" />
+          </a>
+        </div>
+
+        <a class="chapter-key game-key quiet" href={chapters[0]!.href}>
+          <BookOpen size={20} stroke-width={2.3} aria-hidden="true" />
+          Start Chapter 1
+          <ArrowRight size={18} stroke-width={2.5} aria-hidden="true" />
+        </a>
+      </div>
+
+      <details class="group chapter-picker" data-world-list>
+        <summary class="chapter-list">
+          All chapters
+          <ChevronDown size={17} stroke-width={2.5} class="group-open:rotate-180" aria-hidden="true" />
+        </summary>
+        <ChapterTrail chapters={chapters} />
+      </details>
+    </div>
+
+    <section aria-label="Arcade" id="arcade" class="arcade mx-auto max-w-reading">
+      <BehindTheChat firstChapter={chapters[0]!.href} />
     </section>
 
-    {
-      ready.map((phase) => {
-        const available = chapters.filter((chapter) => chapter.phase === phase);
-        return (
-          <section
-            aria-labelledby={phase.slug}
-            data-phase={phase.number}
-            class="mt-4 rounded-lg p-4 sm:p-6"
-            style="background: var(--tint); color: var(--ink)"
-          >
-            <div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-              <div>
-                <h2 id={phase.slug} class="text-2xl font-extrabold">
-                  Phase {pad(phase.number)}: {phase.title}
-                </h2>
-                <p class="mt-1">{phase.summary}</p>
-              </div>
-              <p class="text-sm font-bold" data-progress-for={ids(available)}>
-                {count(available.length)} available
-              </p>
-            </div>
-            <ol class="mt-4 grid sm:grid-cols-2 sm:gap-x-6 lg:grid-cols-4">
-              {phase.modules.map((module) => {
-                const items = available.filter((chapter) => chapter.module === module);
-                const start = items[0];
-                const range = [...new Set([start, items.at(-1)].map((item) => item?.entry.data.chapter))];
-                return (
-                  <li class="border-t border-[color-mix(in_srgb,var(--ink)_30%,transparent)]">
-                    <a href={start?.href ?? `/roadmap#${module.slug}`} class="group block h-full py-3">
-                      <h3 class="font-bold group-hover:underline">{module.title}</h3>
-                      <p class="text-sm">{module.topics}</p>
-                      <p class="mt-1 text-sm font-bold">
-                        {start ? `${range.length > 1 ? 'Chapters' : 'Chapter'} ${range.join(' to ')}` : 'Planned'}
-                      </p>
-                    </a>
-                  </li>
-                );
-              })}
-            </ol>
-          </section>
-        );
-      })
-    }
-
-    <section aria-labelledby="planned" class="mt-10">
-      <h2 id="planned" class="text-2xl font-extrabold">Planned phases</h2>
-      <p class="mt-1 text-muted">
-        Each phase ends in one larger project. Until these are written, the chapters have{" "}
-        <a href="/projects" class="text-link">smaller projects you can build now</a>.
-      </p>
-      <ol class="mt-4 border-t border-border">
+    <section aria-labelledby="worlds" class="worlds-section">
+      <h2 id="worlds">Nine worlds, nine robots</h2>
+      <ul class="worlds-list">
         {
-          planned.map((phase) => (
-            <li class="border-b border-border" data-phase={phase.number}>
-              <a
-                href={`/roadmap#${phase.slug}`}
-                class="group grid grid-cols-[1.625rem_1fr] gap-x-3 py-3 lg:grid-cols-[1.625rem_1.3fr_1fr] lg:gap-x-6"
-              >
-                <span class="phase-badge">{pad(phase.number)}</span>
-                <div>
-                  <h3 class="font-bold group-hover:underline">{phase.title}</h3>
-                  <p class="text-sm text-muted">{phase.summary}</p>
-                </div>
-                <p class="col-start-2 text-sm lg:col-start-3">
-                  <span class="text-muted">Project: </span>
-                  {phase.project}
-                </p>
+          phases.map((phase) => (
+            <li>
+              <a href={`/roadmap#${phase.slug}`} data-phase={phase.number} class:list={['world', { ready: isReady(phase) }]}>
+                <PhaseBot phase={phase.number} class="w-24 sm:w-28" />
+                <span class="font-extrabold leading-snug">{phase.title}</span>
+                <span class="flex items-center gap-1 text-sm font-bold">
+                  {isReady(phase) ? 'Ready to play' : <><Lock size={12} aria-hidden="true" />Planned</>}
+                </span>
               </a>
             </li>
           ))
         }
-      </ol>
+      </ul>
     </section>
+
+    <nav aria-label="More" class="more">
+      <a href="/projects" class="button">Build a project</a>
+      <a href="/getting-started" class="button">New to code?</a>
+    </nav>
   </main>
 </BaseLayout>
+
+<style>
+  .home {
+    --gutter: clamp(12px, 4vw, 24px);
+    min-width: 0;
+    padding: 0 var(--gutter) clamp(40px, 7vw, 80px);
+  }
+
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'intro'
+      'stage'
+      'actions'
+      'chapters';
+    align-items: center;
+    padding-top: clamp(22px, 4vw, 44px);
+  }
+
+  .intro {
+    grid-area: intro;
+    min-width: 0;
+    text-align: center;
+  }
+
+  .intro :global(.title) {
+    justify-content: center;
+    align-items: center;
+    gap: 0.36em 0.24em;
+    font-size: clamp(2.125rem, 10vw, 3.625rem);
+    line-height: 1.07;
+    letter-spacing: -0.05em;
+  }
+
+  .intro :global(.words) {
+    justify-items: center;
+  }
+
+  .intro p {
+    margin: 14px auto 0;
+    color: var(--muted);
+    font-size: clamp(0.875rem, 2.4vw, 1.0625rem);
+    font-weight: 650;
+    line-height: 1.45;
+    text-wrap: balance;
+  }
+
+  .world-stage {
+    grid-area: stage;
+    position: relative;
+    isolation: isolate;
+    min-width: 0;
+    margin-top: 16px;
+    padding: 5px 5px 7px;
+    border-radius: 26px;
+    background:
+      linear-gradient(120deg, transparent 68%, rgb(255 255 255 / 0.13) 68% 76%, transparent 76%),
+      linear-gradient(#6c9bff, #2f6bff 15%, #2456d4 82%, #153a9e);
+    box-shadow:
+      inset 0 2px 1px rgb(255 255 255 / 0.55),
+      0 4px 0 #12348c,
+      0 13px 22px -11px rgb(21 58 158 / 0.45);
+  }
+
+  .world-stage > :global(:first-child) {
+    min-width: 0;
+    max-width: 100%;
+    margin-top: 0;
+    border-radius: 21px;
+  }
+
+  .world-stage :global(canvas) {
+    max-width: 100%;
+  }
+
+  .actions {
+    grid-area: actions;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 17px;
+    min-width: 0;
+    margin-top: 20px;
+  }
+
+  .garage-door {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 13px 16px 17px 12px;
+    border-radius: 24px;
+    background:
+      linear-gradient(118deg, transparent 61%, rgb(255 255 255 / 0.08) 61% 74%, transparent 74%),
+      linear-gradient(155deg, #2f6bff, #2456d4 48%, #153a9e);
+    box-shadow:
+      inset 0 3px 1px rgb(255 255 255 / 0.35),
+      inset 0 -3px 2px rgb(18 52 140 / 0.25),
+      0 5px 0 #12348c,
+      0 12px 20px -10px rgb(21 58 158 / 0.55);
+    color: #fff;
+  }
+
+  .garage-bot {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: clamp(64px, 18vw, 104px);
+    pointer-events: none;
+  }
+
+  .garage-bot::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 5%;
+    border: 5px solid rgb(255 255 255 / 0.11);
+    border-radius: 50%;
+    background: rgb(255 255 255 / 0.12);
+  }
+
+  .garage-bot > :global(*) {
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    filter: drop-shadow(0 4px 2px rgb(18 52 140 / 0.32));
+  }
+
+  .garage-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .garage-title {
+    font-size: clamp(1.0625rem, 4.5vw, 1.5rem);
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+
+  .garage-description {
+    max-width: 36ch;
+    color: #fff;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.4;
+    text-wrap: pretty;
+  }
+
+  .play-key {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 50px;
+    padding: 10px 18px;
+    border-radius: 18px;
+    background: linear-gradient(#fef9c3, #fbe08a 55%, #fbe08a);
+    box-shadow:
+      inset 0 2px 1px rgb(255 255 255 / 0.85),
+      inset 0 -3px 3px rgb(133 77 14 / 0.1),
+      0 5px color-mix(in srgb, #fbe08a 55%, #854d0e),
+      0 8px 10px -3px rgb(18 52 140 / 0.5);
+    color: #27304f;
+    font-size: 1.0625rem;
+    font-weight: 800;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .play-key:focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: 6px;
+  }
+
+  .chapter-key {
+    align-self: center;
+    width: min(100%, 23rem);
+    min-height: 48px;
+    padding-inline: 18px;
+    font-size: 0.9375rem;
+  }
+
+  .chapter-key :global(svg:first-child) {
+    color: var(--blue-ink);
+  }
+
+  .chapter-picker {
+    grid-area: chapters;
+    min-width: 0;
+    margin-top: 10px;
+  }
+
+  .chapter-list {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    width: fit-content;
+    min-height: 44px;
+    margin-inline: auto;
+    padding-inline: 16px;
+    border-radius: 22px;
+    color: var(--muted);
+    font-size: 0.875rem;
+    font-weight: 750;
+  }
+
+  .chapter-list:hover,
+  .chapter-picker[open] .chapter-list {
+    background: var(--surface);
+    color: var(--text);
+  }
+
+  .chapter-picker[open] .chapter-list {
+    margin-bottom: 16px;
+  }
+
+  .arcade {
+    margin-top: clamp(32px, 6vw, 72px);
+    scroll-margin-top: 16px;
+  }
+
+  .worlds-section {
+    max-width: 64rem;
+    margin: clamp(48px, 8vw, 96px) auto 0;
+  }
+
+  .worlds-section h2 {
+    margin-bottom: clamp(20px, 3vw, 32px);
+    font-size: clamp(1.5rem, 4vw, 2.25rem);
+    font-weight: 800;
+    line-height: 1.16;
+    letter-spacing: -0.045em;
+    text-align: center;
+  }
+
+  .worlds-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 12px;
+  }
+
+  .worlds-list li {
+    min-width: 0;
+  }
+
+  .world {
+    --edge: color-mix(in srgb, var(--ink) 18%, var(--tint));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.375rem;
+    height: 100%;
+    min-width: 0;
+    padding: 1rem 0.625rem 0.875rem;
+    border: 1px solid var(--edge);
+    border-radius: 20px;
+    background: color-mix(in srgb, var(--tint) 65%, var(--card));
+    box-shadow: 0 8px 18px -10px var(--edge);
+    color: var(--ink);
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  .world > span:first-of-type {
+    font-size: clamp(0.875rem, 2.8vw, 1rem);
+  }
+
+  .world > span:last-of-type {
+    margin-top: auto;
+    padding-top: 0.25rem;
+    font-size: 0.875rem;
+  }
+
+  .world.ready {
+    border-color: var(--ink);
+    background: var(--tint);
+    box-shadow: 0 10px 22px -10px var(--ink);
+  }
+
+  .world.ready > span:last-of-type {
+    padding: 0.25rem 0.625rem;
+    border-radius: 99px;
+    background: var(--card);
+  }
+
+  .more {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+    margin-top: clamp(32px, 5vw, 56px);
+  }
+
+  .more .button {
+    min-height: 44px;
+    border-radius: 16px;
+  }
+
+  .world:focus-visible,
+  .chapter-list:focus-visible,
+  .more a:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 4px;
+  }
+
+  @media (width < 40rem) {
+    .intro :global(.title) {
+      flex-direction: column;
+    }
+
+    .garage-door {
+      grid-template-columns: 64px minmax(0, 1fr) auto;
+      gap: 10px;
+      padding: 12px 13px 15px 9px;
+    }
+
+    .garage-bot { width: 64px; }
+
+    .garage-description {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .play-key {
+      gap: 6px;
+      min-height: 46px;
+      padding-inline: 14px;
+      border-radius: 16px;
+      font-size: 1rem;
+    }
+
+    .play-key :global(svg:last-child) {
+      display: none;
+    }
+  }
+
+  @media (width < 23rem) {
+    .hero { padding-top: 18px; }
+
+    .intro :global(.title) {
+      font-size: clamp(1.875rem, 10vw, 2.125rem);
+    }
+
+    .intro p { margin-top: 12px; }
+
+    .world-stage {
+      margin-top: 14px;
+      padding: 4px 4px 6px;
+      border-radius: 21px;
+    }
+
+    .world-stage > :global(:first-child) {
+      border-radius: 17px;
+    }
+
+    .garage-door {
+      grid-template-columns: 52px minmax(0, 1fr) auto;
+      gap: 7px;
+      padding-inline: 8px 11px;
+    }
+
+    .garage-bot { width: 52px; }
+    .garage-title { font-size: 1rem; }
+    .play-key { padding-inline: 11px; }
+    .play-key :global(svg) { width: 20px; }
+
+    .worlds-list { gap: 12px 10px; }
+    .world { padding-inline: 6px; }
+    .world > :global(svg) { max-width: 100%; }
+  }
+
+  @media (width >= 40rem) {
+    .intro :global(.title) {
+      font-size: clamp(2.25rem, 5.4vw, 3.625rem);
+    }
+
+    .intro :global(.words) {
+      justify-items: start;
+    }
+
+    .world-stage {
+      margin-top: 24px;
+      padding: 7px 7px 9px;
+      border-radius: 30px;
+    }
+
+    .world-stage > :global(:first-child) {
+      border-radius: 23px;
+    }
+
+    .actions {
+      width: min(100%, 50rem);
+      margin: 26px auto 0;
+    }
+
+    .garage-door {
+      gap: 18px;
+      padding: 16px 24px 20px 16px;
+    }
+
+    .worlds-list {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    .world { padding: 22px 16px 18px; }
+  }
+
+  @media (width >= 64rem) {
+    .hero {
+      grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.4fr);
+      grid-template-areas:
+        'intro stage'
+        'actions stage'
+        'chapters chapters';
+      grid-template-rows: auto auto auto;
+      column-gap: clamp(28px, 4vw, 60px);
+      padding-top: clamp(44px, 6vw, 76px);
+    }
+
+    .intro {
+      align-self: end;
+      text-align: left;
+    }
+
+    .intro :global(.title) {
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: flex-start;
+      gap: 0.38em;
+      font-size: clamp(2.75rem, 4.3vw, 3.75rem);
+    }
+
+    .intro p {
+      margin: 22px 0 0;
+      font-size: clamp(1rem, 1.35vw, 1.125rem);
+      text-wrap: pretty;
+    }
+
+    .world-stage {
+      align-self: center;
+      margin-top: 0;
+    }
+
+    .actions {
+      align-self: start;
+      gap: 22px;
+      margin: 28px 0 0;
+    }
+
+    .garage-door {
+      grid-template-columns: 76px minmax(0, 1fr);
+      gap: 14px 16px;
+      padding: 18px 20px 23px 16px;
+    }
+
+    .garage-bot {
+      grid-row: 1 / 3;
+      width: 76px;
+    }
+
+    .garage-title {
+      font-size: clamp(1.1875rem, 1.8vw, 1.4375rem);
+    }
+
+    .garage-description {
+      max-width: 30ch;
+      font-size: 0.875rem;
+    }
+
+    .play-key {
+      grid-column: 2;
+      justify-self: start;
+      min-width: 142px;
+      min-height: 46px;
+      font-size: 1rem;
+    }
+
+    .chapter-key {
+      align-self: flex-start;
+      width: fit-content;
+      min-width: 214px;
+    }
+
+    .chapter-picker {
+      margin-top: 24px;
+    }
+
+    .arcade {
+      margin-top: clamp(56px, 7vw, 88px);
+    }
+  }
+
+  @media (width >= 76rem) {
+    .garage-door {
+      grid-template-columns: 94px minmax(0, 1fr);
+      padding: 20px 24px 25px 18px;
+    }
+
+    .garage-bot { width: 94px; }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .play-key,
+    .world {
+      transition: transform 160ms cubic-bezier(.2, .8, .3, 1.25), box-shadow 160ms ease-out;
+    }
+
+    .garage-bot {
+      transition: transform 240ms cubic-bezier(.2, .8, .3, 1.4);
+    }
+
+    .chapter-list :global(svg) {
+      transition: rotate 180ms ease-out;
+    }
+
+    @media (hover: hover) {
+      .play-key:hover { transform: translateY(-3px); }
+      .garage-door:has(.play-key:hover) .garage-bot {
+        transform: translateY(-4px) rotate(-4deg);
+      }
+
+      .world:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 14px 26px -12px var(--ink);
+      }
+    }
+
+    .play-key:active {
+      transform: translateY(3px) scale(0.98);
+      box-shadow:
+        inset 0 3px 5px rgb(133 77 14 / 0.2),
+        0 2px color-mix(in srgb, #fbe08a 55%, #854d0e);
+      transition-duration: 70ms;
+    }
+
+    .world:active {
+      transform: translateY(2px);
+      box-shadow: none;
+    }
+  }
+</style>

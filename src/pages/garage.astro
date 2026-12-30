@@ -12,7 +12,7 @@ const icons = { ask: MessageCircleQuestionMark, memory: Database, search: Search
 <GameLayout title="SORO’s AI Garage" description="Be the AI. Drive SORO through the inside of a computer and decide what to do next to solve eight real jobs.">
   <main id="main" tabindex="-1" class="outline-none">
     <section class="garage" data-garage data-state="intro" aria-labelledby="garage-title" data-pagefind-ignore>
-      <div class="scene" data-scene></div>
+      <div class="scene" data-scene><p class="starting" role="status" data-starting><span aria-hidden="true"></span>Starting the computer…</p></div>
 
       <a href="/" class="round leave" aria-label="Leave the game"><ArrowLeft size={20} aria-hidden="true" /></a>
       <header class="top" data-top>
@@ -109,6 +109,11 @@ const icons = { ask: MessageCircleQuestionMark, memory: Database, search: Search
   .garage canvas { touch-action: none; cursor: pointer; outline: none; }
   .garage .scene:has(canvas:focus-visible)::after { box-shadow: inset 0 0 0 4px var(--cream); }
   /* Darker corners, like through a lens: the eye goes to the middle of the board. */
+  .garage .starting { position: absolute; inset: 0 0 25%; display: grid; place-content: center; justify-items: center; gap: 1rem; color: #ffffff; font-size: 1.0625rem; font-weight: 700; }
+  .garage .starting span { width: 11rem; height: 0.625rem; overflow: hidden; border-radius: 99px; background: rgb(255 255 255 / 0.22); }
+  .garage .starting span::before { content: ''; display: block; width: 45%; height: 100%; border-radius: inherit; background: #ffd03d; }
+  @media (prefers-reduced-motion: no-preference) { .garage .starting span::before { animation: starting 1s ease-in-out infinite alternate; } }
+  @keyframes starting { to { transform: translateX(122%); } }
   .garage .scene::after { content: ''; position: absolute; inset: 0; pointer-events: none; }
 
   /* ---------- The console: one material for everything on top of the board ---------- */
@@ -736,6 +741,7 @@ const icons = { ask: MessageCircleQuestionMark, memory: Database, search: Search
     garage.canvas.tabIndex = 0;
     garage.canvas.setAttribute('role', 'application');
     garage.canvas.setAttribute('aria-label', 'The garage in 3D. Drive SORO with the arrow keys and press Enter beside a station. Plus and minus zoom, 0 shows everything. The buttons do the same.');
+    find('starting').remove();
     find('scene').append(garage.canvas);
     // The scene keeps clear of the controls. On a wide screen the top ones stand beside it.
     const panels = [find('top'), dock, repair, result, find('intro')];
@@ -750,5 +756,6 @@ const icons = { ask: MessageCircleQuestionMark, memory: Database, search: Search
     showUnits();
   } catch (error) {
     console.warn('The 3D garage could not start', error);
+    root.querySelector('[data-starting]')?.remove();
   }
 </script>

@@ -1,12 +1,10 @@
 /** The film look of the garage: a soft glow on real light sources, film contrast, cool shadows, warm highlights, a lens vignette and fine grain. */
-import { HalfFloatType, Vector2, WebGLRenderTarget, type Camera, type Scene, type WebGLRenderer } from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { HalfFloatType, ShaderMaterial, Vector2, WebGLRenderTarget, type Camera, type Scene, type Texture, type WebGLRenderer } from 'three';
+import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 const grade = {
-  uniforms: { tDiffuse: { value: null }, exposure: { value: 0.98 }, alarm: { value: 0 } },
+  uniforms: { tDiffuse: { value: null as Texture | null }, glow: { value: null as Texture | null }, glowing: { value: 1 }, exposure: { value: 0.98 }, alarm: { value: 0 } },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
     void main() {
@@ -16,6 +14,8 @@ const grade = {
   `,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
+    uniform sampler2D glow;
+    uniform float glowing;
     uniform float exposure;
     uniform float alarm;
     varying vec2 vUv;
@@ -38,7 +38,7 @@ const grade = {
       // The colours part a little at the edge of the lens.
       vec2 split = off * edge * 0.0025;
       vec3 color = vec3(texture2D(tDiffuse, vUv + split).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - split).b);
-      color = film(max(color, 0.0));
+      color = film(max(color + texture2D(glow, vUv).rgb * glowing, 0.0));
       color = mix(color * 12.92, 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, color));
 
       // The green of the board leans towards teal.
@@ -66,35 +66,63 @@ export interface Film {
   size(width: number, height: number, ratio: number): void;
   /** `alarm` is 0 to 1. */
   shoot(alarm: number): void;
-  /** For slow machines: without the glow. */
-  lighten(): void;
+  /** For slow machines: 0 is everything, 1 has softer edges, 2 is also without the glow. */
+  lighten(level: 0 | 1 | 2): void;
 }
 
+/** The passes are drawn by hand: only the scene itself needs smooth edges, and those are what costs time. */
 export function createFilm(renderer: WebGLRenderer, scene: Scene, camera: Camera): Film {
-  const composer = new EffectComposer(renderer, new WebGLRenderTarget(4, 4, { type: HalfFloatType, samples: 4 }));
+  const shot = new WebGLRenderTarget(4, 4, { type: HalfFloatType, samples: 4 });
+  // The glow is so soft that it is made from a quarter of the pixels.
+  const small = new WebGLRenderTarget(4, 4, { type: HalfFloatType, depthBuffer: false });
+  // A lamp mirrored in metal is hundreds of times brighter than paper. Without a limit, one such spot flares and flickers.
+  const shrink = new FullScreenQuad(new ShaderMaterial({
+    uniforms: { tDiffuse: { value: shot.texture } },
+    vertexShader: grade.vertexShader,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tDiffuse;
+      varying vec2 vUv;
+      void main() {
+        gl_FragColor = min(texture2D(tDiffuse, vUv), vec4(2.2));
+      }
+    `,
+    depthTest: false,
+    depthWrite: false,
+  }));
   // Only what is brighter than white paper glows.
   const bloom = new UnrealBloomPass(new Vector2(4, 4), 0.09, 0.45, 1.5);
-  // A quarter of the pixels is enough for something this soft.
-  const full = bloom.setSize.bind(bloom);
-  bloom.setSize = (width, height) => full(Math.ceil(width / 2), Math.ceil(height / 2));
-  // A lamp mirrored in metal is hundreds of times brighter than paper. Without a limit, one such spot flares and flickers.
-  const sieve = bloom.materialHighPassFilter;
-  sieve.fragmentShader = sieve.fragmentShader.replace('texture2D( tDiffuse, vUv )', 'min(texture2D( tDiffuse, vUv ), vec4(2.2))');
-  const look = new ShaderPass(grade);
-  composer.addPass(new RenderPass(scene, camera));
-  composer.addPass(bloom);
-  composer.addPass(look);
+  const look = new ShaderMaterial({ ...grade, depthTest: false, depthWrite: false });
+  look.uniforms.tDiffuse!.value = shot.texture;
+  look.uniforms.glow!.value = bloom.renderTargetsHorizontal[0]!.texture;
+  const print = new FullScreenQuad(look);
+  let glowing = true;
   return {
     size(width, height, ratio) {
-      composer.setPixelRatio(ratio);
-      composer.setSize(width, height);
+      const [w, h] = [Math.floor(width * ratio), Math.floor(height * ratio)];
+      shot.setSize(w, h);
+      small.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
+      bloom.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
     },
     shoot(alarm) {
       look.uniforms.alarm!.value = alarm;
-      composer.render();
+      renderer.setRenderTarget(shot);
+      renderer.render(scene, camera);
+      if (glowing) {
+        renderer.setRenderTarget(small);
+        shrink.render(renderer);
+        bloom.render(renderer, small, small, 0, false);
+      }
+      renderer.setRenderTarget(null);
+      print.render(renderer);
     },
-    lighten() {
-      bloom.enabled = false;
+    lighten(level) {
+      glowing = level < 2;
+      look.uniforms.glowing!.value = glowing ? 1 : 0;
+      const samples = level ? 2 : 4;
+      if (shot.samples !== samples) {
+        shot.samples = samples;
+        shot.dispose();
+      }
     },
   };
 }

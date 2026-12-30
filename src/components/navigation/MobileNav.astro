@@ -1,75 +1,567 @@
 ---
-import { Menu, X } from '@lucide/astro';
+/** The menu for phones and tablets. In the docs it also holds the list of chapters. */
+import {
+  ArrowRight,
+  BookOpen,
+  ChevronRight,
+  Compass,
+  FolderCode,
+  Gamepad2,
+  LibraryBig,
+  Menu,
+  Route,
+  X,
+} from '@lucide/astro';
 import Logo from '@/components/common/Logo.astro';
+import Buddy from '@/components/quest/Buddy.astro';
 import { site } from '@/config/site';
 
 interface Props {
-  /** The slot holds the curriculum, which also needs the menu on tablets. */
   curriculum?: boolean;
 }
 
 const { curriculum = false } = Astro.props;
 const isCurrent = (href: string) => Astro.url.pathname.replace(/\/$/, '') === href;
 const name = curriculum ? 'curriculum menu' : 'menu';
+const id = curriculum ? 'curriculum-menu' : 'site-menu';
+
+const destinations = {
+  '/getting-started': { icon: Compass, tone: 'green' },
+  '/roadmap': { icon: Route, tone: 'blue' },
+  '/projects': { icon: FolderCode, tone: 'orange' },
+  '/glossary': { icon: BookOpen, tone: 'purple' },
+  '/resources': { icon: LibraryBig, tone: 'cyan' },
+} as const;
 ---
 
 <button
   type="button"
-  class:list={['icon-button -ml-2', curriculum ? 'lg:hidden' : 'md:hidden']}
+  class="menu-trigger"
   aria-label={`Open ${name}`}
   aria-haspopup="dialog"
+  aria-controls={id}
+  aria-expanded="false"
   data-nav-open
 >
-  <Menu size={18} aria-hidden="true" />
+  <Menu size={23} stroke-width={2.7} aria-hidden="true" />
 </button>
 
 <dialog
+  id={id}
   data-nav-dialog
-  tabindex="-1"
-  data-close-at={curriculum ? '64rem' : '48rem'}
+  data-close-at="64rem"
   aria-label={curriculum ? 'Curriculum menu' : 'Menu'}
-  class="m-0 h-dvh max-h-none w-80 max-w-[85vw] overflow-y-auto border-r border-border bg-card text-text outline-none backdrop:bg-black/40"
+  class="drawer"
 >
-  <div class="sticky top-0 z-10 flex h-12 items-center justify-between border-b border-border bg-card pl-4 pr-2">
-    <Logo />
-    <form method="dialog" class="flex">
-      <button class="icon-button" aria-label={`Close ${name}`}>
-        <X size={18} aria-hidden="true" />
-      </button>
-    </form>
+  <div class="drawer-shell">
+    <div class="drawer-head">
+      <Logo />
+      <form method="dialog">
+        <button type="submit" class="close-key" aria-label={`Close ${name}`} autofocus>
+          <X size={22} stroke-width={2.5} aria-hidden="true" />
+        </button>
+      </form>
+    </div>
+
+    <div class="drawer-scroll" data-nav-scroll>
+      <nav aria-label="Site" class="destinations">
+        <div class="garage-bay">
+          <div class="mascot" aria-hidden="true">
+            <Buddy tasks={['fix']} mood="happy" class="w-full" />
+          </div>
+          <div class="garage-copy">
+            <span class="garage-name">SORO’s Garage</span>
+            <a
+              class="play-key"
+              href="/garage"
+              aria-label="Play SORO’s Garage"
+              aria-current={isCurrent('/garage') ? 'page' : undefined}
+            >
+              <Gamepad2 size={21} stroke-width={2.5} aria-hidden="true" />
+              Play
+              <ArrowRight size={17} stroke-width={2.7} aria-hidden="true" />
+            </a>
+          </div>
+        </div>
+
+        <ul class="routes">
+          {
+            site.navigation.map(({ label, href }) => {
+              const { icon: Icon, tone } = destinations[href];
+              return (
+                <li>
+                  <a
+                    class="route"
+                    data-tone={tone}
+                    href={href}
+                    aria-current={isCurrent(href) ? 'page' : undefined}
+                  >
+                    <span class="route-icon">
+                      <Icon size={22} stroke-width={2.3} aria-hidden="true" />
+                    </span>
+                    <span>{label}</span>
+                    <ChevronRight class="route-arrow" size={19} stroke-width={2.5} aria-hidden="true" />
+                  </a>
+                </li>
+              );
+            })
+          }
+        </ul>
+      </nav>
+
+      {
+        curriculum && (
+          <div class="chapter-heading">
+            <BookOpen size={19} stroke-width={2.4} aria-hidden="true" />
+            Chapters
+          </div>
+        )
+      }
+      <slot />
+    </div>
   </div>
-  <nav
-    aria-label="Site"
-    class:list={['grid grid-cols-2 gap-x-4 px-4 py-1 font-semibold md:hidden', curriculum && 'border-b border-border']}
-  >
-    {
-      site.navigation.map(({ label, href }) => (
-        <a
-          href={href}
-          aria-current={isCurrent(href) ? 'page' : undefined}
-          class="flex min-h-11 items-center text-muted hover:text-text aria-[current=page]:text-text aria-[current=page]:underline aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-8"
-        >
-          {label}
-        </a>
-      ))
-    }
-  </nav>
-  <slot />
 </dialog>
 
-<script>
-  const dialog = document.querySelector<HTMLDialogElement>('[data-nav-dialog]')!;
-  document.querySelector('[data-nav-open]')!.addEventListener('click', () => {
-    dialog.showModal();
-    // Start at the top of the menu, not on a link with a focus ring.
-    dialog.focus();
-  });
-  // A click whose target is the dialog itself landed on the backdrop or its padding.
-  dialog.addEventListener('click', (event) => {
-    if (event.target === dialog && event.clientX > dialog.getBoundingClientRect().right) {
-      dialog.close();
+<style>
+  .menu-trigger,
+  .close-key {
+    position: relative;
+    isolation: isolate;
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 15px;
+  }
+
+  .menu-trigger {
+    color: #fff;
+  }
+
+  .menu-trigger::before,
+  .close-key::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 1px 1px 4px;
+    border-radius: 14px;
+  }
+
+  .menu-trigger::before {
+    background:
+      linear-gradient(125deg, transparent 66%, rgb(255 255 255 / 0.12) 66% 80%, transparent 80%),
+      linear-gradient(#3f78f7, #2456d4 55%, #1d4ed8);
+    box-shadow:
+      inset 0 2px 1px rgb(255 255 255 / 0.46),
+      inset 0 -2px 3px rgb(21 58 158 / 0.35),
+      0 3px #153a9e,
+      0 5px 8px -3px rgb(21 58 158 / 0.4);
+  }
+
+  .menu-trigger :global(svg),
+  .close-key :global(svg) {
+    translate: 0 -1px;
+  }
+
+  .close-key {
+    color: var(--on-quiet);
+  }
+
+  .close-key::before {
+    border: 1px solid var(--border);
+    background: var(--quiet);
+    box-shadow:
+      inset 0 2px 1px rgb(255 255 255 / 0.3),
+      0 3px var(--border);
+  }
+
+  .menu-trigger:focus-visible,
+  .close-key:focus-visible,
+  .route:focus-visible,
+  .drawer-head :global(a:focus-visible) {
+    outline: 3px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  .drawer {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(23rem, calc(100vw - 24px));
+    max-width: none;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 0 27px 27px 0;
+    background: var(--card);
+    color: var(--text);
+    box-shadow:
+      4px 0 0 color-mix(in srgb, var(--border) 65%, transparent),
+      12px 0 36px rgb(13 20 37 / 0.22);
+  }
+
+  .drawer::backdrop {
+    background: rgb(13 20 37 / 0.48);
+  }
+
+  :global(html:has([data-nav-dialog][open])) {
+    overflow: hidden;
+  }
+
+  .drawer-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .drawer-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 62px;
+    padding: max(8px, env(safe-area-inset-top)) 14px 8px 18px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .drawer-head :global(a) {
+    gap: 7px;
+    border-radius: 12px;
+    font-size: 1.1875rem;
+    letter-spacing: -0.055em;
+  }
+
+  .drawer-head :global(a svg) {
+    width: 32px;
+    height: 32px;
+  }
+
+  .drawer-head form {
+    display: flex;
+  }
+
+  .drawer-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+    scroll-padding-block: 12px;
+  }
+
+  .destinations {
+    padding: 16px;
+  }
+
+  .garage-bay {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 126px;
+    padding: 14px 14px 16px;
+    overflow: hidden;
+    border-radius: 23px;
+    background:
+      linear-gradient(120deg, transparent 58%, rgb(255 255 255 / 0.08) 58% 75%, transparent 75%),
+      linear-gradient(155deg, #2f6bff, #2456d4 53%, #153a9e);
+    box-shadow:
+      inset 0 3px 1px rgb(255 255 255 / 0.32),
+      inset 0 -5px 0 #12348c,
+      0 5px 10px -5px rgb(21 58 158 / 0.45);
+    color: #fff;
+  }
+
+  .garage-bay::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    left: -25px;
+    bottom: -36px;
+    width: 160px;
+    height: 160px;
+    border: 13px solid rgb(255 255 255 / 0.1);
+    border-radius: 50%;
+    background: rgb(255 255 255 / 0.09);
+  }
+
+  .mascot {
+    flex: 0 0 35%;
+    max-width: 104px;
+    pointer-events: none;
+    filter: drop-shadow(0 5px 2px rgb(18 52 140 / 0.3));
+  }
+
+  .mascot :global(svg) {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+
+  .garage-copy {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 11px;
+    min-width: 0;
+  }
+
+  .garage-name {
+    font-size: clamp(1.0625rem, 5vw, 1.3125rem);
+    font-weight: 800;
+    line-height: 1.12;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+
+  .play-key {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-width: 112px;
+    min-height: 44px;
+    padding: 8px 15px;
+    border-radius: 16px;
+    background: linear-gradient(#fef9c3, #fbe08a 55%, #fbe08a);
+    box-shadow:
+      inset 0 2px 1px rgb(255 255 255 / 0.8),
+      0 4px color-mix(in srgb, #fbe08a 55%, #854d0e),
+      0 7px 7px -3px rgb(18 52 140 / 0.5);
+    color: #27304f;
+    font-size: 1rem;
+    font-weight: 800;
+    line-height: 1;
+  }
+
+  .play-key:focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: 5px;
+  }
+
+  .play-key[aria-current] {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .routes {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 18px;
+  }
+
+  [data-tone='green'] { --wash: var(--green-tint); --tone: var(--green-ink); }
+  [data-tone='blue'] { --wash: var(--blue-tint); --tone: var(--blue-ink); }
+  [data-tone='orange'] { --wash: var(--orange-tint); --tone: var(--orange-ink); }
+  [data-tone='purple'] { --wash: var(--purple-tint); --tone: var(--purple-ink); }
+  [data-tone='cyan'] { --wash: var(--cyan-tint); --tone: var(--cyan-ink); }
+
+  .route {
+    --rim: color-mix(in srgb, var(--tone) 22%, var(--wash));
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    min-height: 57px;
+    padding: 7px 14px 7px 8px;
+    border: 1px solid color-mix(in srgb, var(--tone) 12%, var(--wash));
+    border-radius: 19px;
+    background: var(--wash);
+    box-shadow:
+      inset 0 2px 1px rgb(255 255 255 / 0.2),
+      0 3px var(--rim);
+    color: var(--tone);
+    font-size: 1rem;
+    font-weight: 800;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+  }
+
+  .route-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+    background: color-mix(in srgb, var(--card) 72%, var(--wash));
+    box-shadow:
+      inset 0 1px 1px rgb(255 255 255 / 0.3),
+      0 2px 0 var(--rim);
+  }
+
+  .route :global(.route-arrow) {
+    flex: none;
+    margin-left: auto;
+  }
+
+  .route[aria-current] {
+    border-color: var(--tone);
+    box-shadow: inset 0 0 0 1px var(--tone), 0 3px var(--rim);
+  }
+
+  .route[aria-current] > span:nth-child(2) {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    text-decoration-thickness: 2px;
+  }
+
+  .chapter-heading {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 8px 16px 0;
+    padding-top: 18px;
+    border-top: 2px solid var(--border);
+    font-size: 1.0625rem;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+  }
+
+  .drawer-scroll :global(nav[aria-label='Curriculum']) {
+    overflow-wrap: anywhere;
+  }
+
+  .drawer-scroll :global(nav[aria-label='Curriculum'] :is(a, summary)) {
+    min-height: 44px;
+    align-content: center;
+  }
+
+  @media (width < 22rem) {
+    .destinations { padding: 12px; }
+    .garage-bay { gap: 8px; padding-inline: 10px; }
+    .garage-name { font-size: 1rem; }
+    .route { gap: 10px; }
+  }
+
+  @media (width >= 64rem) {
+    .menu-trigger { display: none; }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .drawer[open] {
+      transition: translate 210ms cubic-bezier(.18, .8, .24, 1);
+      @starting-style { translate: -100% 0; }
     }
+
+    .drawer[open]::backdrop {
+      animation: shade-in 180ms ease-out;
+    }
+
+    .drawer[open] .garage-bay {
+      animation: settle 260ms cubic-bezier(.2, .8, .3, 1.15) 45ms backwards;
+    }
+
+    .menu-trigger,
+    .close-key,
+    .route,
+    .play-key {
+      transition: transform 145ms cubic-bezier(.2, .8, .3, 1.3);
+    }
+
+    @media (hover: hover) {
+      .route:hover { transform: translateX(3px); }
+      .menu-trigger:hover,
+      .close-key:hover,
+      .play-key:hover { transform: translateY(-2px); }
+    }
+
+    .menu-trigger:active,
+    .close-key:active,
+    .route:active,
+    .play-key:active {
+      transform: translateY(2px) scale(0.985);
+      transition-duration: 70ms;
+    }
+  }
+
+  @keyframes shade-in {
+    from { opacity: 0; }
+  }
+
+  @keyframes settle {
+    from { opacity: 0; transform: translateY(7px) scale(0.97); }
+  }
+</style>
+
+<script>
+  document.querySelectorAll<HTMLButtonElement>('[data-nav-open]').forEach((trigger) => {
+    const dialog = document.getElementById(trigger.getAttribute('aria-controls')!);
+    if (!(dialog instanceof HTMLDialogElement)) return;
+
+    const scroll = dialog.querySelector<HTMLElement>('[data-nav-scroll]')!;
+    const desktop = matchMedia(`(min-width: ${dialog.dataset.closeAt})`);
+    let restoreFocus = true;
+
+    trigger.addEventListener('click', () => {
+      if (dialog.open || desktop.matches) return;
+
+      restoreFocus = true;
+      scroll.scrollTop = 0;
+      dialog.showModal();
+      trigger.setAttribute('aria-expanded', 'true');
+    });
+
+    dialog.addEventListener('close', () => {
+      trigger.setAttribute('aria-expanded', 'false');
+      if (restoreFocus && !desktop.matches) {
+        trigger.focus({ preventScroll: true });
+      }
+    });
+
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) {
+        const bounds = dialog.getBoundingClientRect();
+        if (
+          event.clientX < bounds.left ||
+          event.clientX >= bounds.right ||
+          event.clientY < bounds.top ||
+          event.clientY >= bounds.bottom
+        ) {
+          dialog.close();
+        }
+        return;
+      }
+
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) return;
+
+      const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+      if (!(link instanceof HTMLAnchorElement)) return;
+      if (link.hasAttribute('download') || (link.target && link.target !== '_self')) return;
+
+      restoreFocus = false;
+      dialog.close();
+    });
+
+    desktop.addEventListener('change', () => {
+      if (!desktop.matches || !dialog.open) return;
+      restoreFocus = false;
+      dialog.close();
+    });
+
+    window.addEventListener('pageshow', () => {
+      if (dialog.open) {
+        restoreFocus = false;
+        dialog.close();
+      }
+      trigger.setAttribute('aria-expanded', 'false');
+    });
   });
-  // Do not leave a modal open over the desktop layout after a resize.
-  matchMedia(`(min-width: ${dialog.dataset.closeAt})`).addEventListener('change', () => dialog.close());
 </script>

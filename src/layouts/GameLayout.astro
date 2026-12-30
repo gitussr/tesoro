@@ -4,6 +4,7 @@ import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
 import '@/styles/global.css';
 import '@/styles/game.css';
+import PageLoader from '@/components/common/PageLoader.astro';
 import Arrival from '@/components/game/Arrival.astro';
 import { site } from '@/config/site';
 
@@ -33,6 +34,7 @@ const { title, description } = Astro.props;
   </head>
   <body class="machine">
     <div class="page"><slot /></div>
+    <PageLoader />
     <Arrival />
   </body>
 </html>

@@ -1,0 +1,269 @@
+---
+/** Shows at once that the next page is on its way: a bar at the top, and after a moment the logo that builds itself. */
+---
+
+<div class="page-loader" data-page-loader aria-hidden="true" hidden>
+  <div class="track">
+    <div class="fill"></div>
+  </div>
+
+  <div class="loading-card" data-loading-card hidden>
+    <svg viewBox="0 0 32 32" width="42" height="42" aria-hidden="true" focusable="false">
+      <path class="silhouette" d="M7 3h18l6 9-15 18L1 12z" />
+
+      <g class="facet" style="--step: 0">
+        <path fill="#2456d4" d="M1 12l15 18v-5.5L5.5 12z" />
+      </g>
+      <g class="facet" style="--step: 1">
+        <path fill="#153a9e" d="M31 12 16 30v-5.5L26.5 12z" />
+      </g>
+      <g class="facet" style="--step: 2">
+        <path fill="#6c9bff" d="M7 3 1 12h4.5l4-5.5z" />
+      </g>
+      <g class="facet" style="--step: 3">
+        <path fill="#3f78f7" d="m25 3 6 9h-4.5l-4-5.5z" />
+      </g>
+      <g class="facet" style="--step: 4">
+        <path fill="#9dbdff" d="M7 3h18l-2.5 3.5h-13z" />
+      </g>
+      <g class="facet" style="--step: 5">
+        <path fill="#2f6bff" d="M9.5 6.5h13l4 5.5L16 24.5 5.5 12z" />
+      </g>
+      <g class="facet letter" style="--step: 6">
+        <path fill="#12348c" d="M10.9 9.3h12v3.2h-4.4v8.3l-1.6 2-1.6-2v-8.3h-4.4z" />
+        <path fill="#fff" d="M10 8.5h12v3.2h-4.4V20L16 22l-1.6-2v-8.3H10z" />
+      </g>
+    </svg>
+    <span>Loading…</span>
+  </div>
+</div>
+
+<span class="loading-status" data-loading-status role="status" aria-live="polite" aria-atomic="true"></span>
+
+<style>
+  .page-loader {
+    --loader-card: #fff;
+    --loader-ink: #27304f;
+    --loader-edge: #dbeafe;
+    --loader-ghost: #dbeafe;
+    position: fixed;
+    z-index: 2147483647;
+    inset: 0;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  :global([data-theme='dark']) .page-loader {
+    --loader-card: #18233a;
+    --loader-ink: #f1f5ff;
+    --loader-edge: #344563;
+    --loader-ghost: #344563;
+  }
+
+  .page-loader[hidden],
+  .loading-card[hidden] {
+    display: none;
+  }
+
+  .track {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 5px;
+    overflow: hidden;
+    background: rgb(47 107 255 / 0.15);
+  }
+
+  .fill {
+    width: 100%;
+    height: 100%;
+    border-radius: 0 6px 6px 0;
+    background: linear-gradient(90deg, #2456d4, #2f6bff 76%, #6c9bff);
+    box-shadow: inset 0 1px rgb(255 255 255 / 0.52);
+    transform: scaleX(0.32);
+    transform-origin: left;
+  }
+
+  .loading-card {
+    position: absolute;
+    top: max(72px, calc(env(safe-area-inset-top) + 16px));
+    left: 50%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    box-sizing: border-box;
+    max-width: calc(100% - 24px);
+    padding: 9px 19px 9px 12px;
+    border: 1px solid var(--loader-edge);
+    border-radius: 21px;
+    background: var(--loader-card);
+    box-shadow:
+      inset 0 2px 1px rgb(255 255 255 / 0.18),
+      0 4px var(--loader-edge),
+      0 12px 28px -8px rgb(13 20 37 / 0.32);
+    color: var(--loader-ink);
+    font-family: 'Manrope Variable', Manrope, system-ui, sans-serif;
+    font-size: 14px;
+    font-weight: 800;
+    line-height: 1.35;
+    white-space: nowrap;
+    translate: -50% 0;
+  }
+
+  .loading-card svg {
+    display: block;
+    flex: none;
+    overflow: visible;
+  }
+
+  .silhouette {
+    fill: var(--loader-ghost);
+  }
+
+  .facet {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  .loading-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .fill {
+      animation: advance 9.8s cubic-bezier(.08, .7, .18, 1) forwards;
+    }
+
+    .loading-card {
+      animation: arrive 180ms cubic-bezier(.2, .8, .3, 1.2) both;
+    }
+
+    .facet {
+      animation: assemble 1.65s cubic-bezier(.2, .8, .3, 1.2) infinite backwards;
+      animation-delay: calc(var(--step) * 95ms);
+    }
+
+    .letter {
+      animation-name: stamp;
+    }
+  }
+
+  @keyframes advance {
+    0% { transform: scaleX(0.16); }
+    12% { transform: scaleX(0.54); }
+    38% { transform: scaleX(0.77); }
+    100% { transform: scaleX(0.94); }
+  }
+
+  @keyframes arrive {
+    from { opacity: 0; transform: translateY(-8px) scale(0.94); }
+    to { opacity: 1; transform: none; }
+  }
+
+  @keyframes assemble {
+    0% { opacity: 0; transform: translateY(-4px) scale(0.65); }
+    13% { opacity: 1; transform: none; }
+    78% { opacity: 1; transform: none; }
+    88%, 100% { opacity: 0; transform: scale(0.85); }
+  }
+
+  @keyframes stamp {
+    0% { opacity: 0; transform: scale(1.55); }
+    10% { opacity: 1; transform: scale(0.9); }
+    16%, 58% { opacity: 1; transform: none; }
+    70%, 100% { opacity: 0; transform: scale(0.85); }
+  }
+</style>
+
+<script>
+  const loader = document.querySelector<HTMLElement>('[data-page-loader]');
+  const status = document.querySelector<HTMLElement>('[data-loading-status]');
+
+  if (loader && status) {
+    const card = loader.querySelector<HTMLElement>('[data-loading-card]')!;
+    let cardTimer: number | undefined;
+    let resetTimer: number | undefined;
+    let generation = 0;
+
+    function reset() {
+      generation++;
+      window.clearTimeout(cardTimer);
+      window.clearTimeout(resetTimer);
+      loader!.hidden = true;
+      card.hidden = true;
+      status!.textContent = '';
+    }
+
+    function start() {
+      reset();
+      loader!.hidden = false;
+
+      cardTimer = window.setTimeout(() => {
+        card.hidden = false;
+        status!.textContent = 'Loading page';
+      }, 350);
+
+      resetTimer = window.setTimeout(reset, 10_000);
+    }
+
+    document.addEventListener('click', (event) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        event.altKey
+      ) return;
+
+      const link = event.composedPath().find(
+        (node): node is HTMLAnchorElement =>
+          node instanceof HTMLAnchorElement && node.hasAttribute('href'),
+      );
+
+      if (!link || link.hasAttribute('download')) return;
+
+      const target = (
+        link.getAttribute('target') ??
+        document.querySelector('base[target]')?.getAttribute('target') ??
+        '_self'
+      ).trim().toLowerCase();
+
+      if (target && target !== '_self') return;
+
+      const href = link.getAttribute('href')?.trim();
+      if (!href || href.startsWith('#')) return;
+
+      let destination: URL;
+      try {
+        destination = new URL(href, document.baseURI);
+      } catch {
+        return;
+      }
+
+      if (
+        !['http:', 'https:'].includes(destination.protocol) ||
+        destination.origin !== location.origin ||
+        (destination.pathname === location.pathname &&
+          destination.search === location.search)
+      ) return;
+
+      // A later click handler can still cancel the browser's navigation.
+      const current = ++generation;
+      window.setTimeout(() => {
+        if (current === generation && !event.defaultPrevented) start();
+      }, 0);
+    }, { capture: true });
+
+    window.addEventListener('pageshow', reset);
+    window.addEventListener('pagehide', reset);
+  }
+</script>

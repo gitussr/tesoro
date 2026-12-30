@@ -19,6 +19,8 @@ const site = process.env.SITE_URL || (vercelHost ? `https://${vercelHost}` : und
 export default defineConfig({
   site,
   trailingSlash: 'ignore',
+  // The home page was tried out here first.
+  redirects: { '/play': '/' },
   integrations: [mdx(), ...(site ? [sitemap()] : [])],
   markdown: {
     shikiConfig: {

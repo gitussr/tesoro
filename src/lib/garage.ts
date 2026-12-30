@@ -123,6 +123,7 @@ export function createGarage(stations: Station[], events: GarageEvents): Garage 
   const renderer = new WebGLRenderer({ powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
   const canvas = renderer.domElement;
   const scene = new Scene();
   const air = new Color();
@@ -853,7 +854,9 @@ export function createGarage(stations: Station[], events: GarageEvents): Garage 
   let busy = false;
   let climb = 0;
   let slow = 0;
+  let level = 0;
   let ratio = 1.5;
+  let round = 0;
   function draw(time: number) {
     // Idle movement is slow, so half of the frames are enough.
     if (last && !busy && time - last < 28) {
@@ -861,13 +864,18 @@ export function createGarage(stations: Station[], events: GarageEvents): Garage 
       return;
     }
     const delta = Math.min(0.05, (time - last) / 1000 || 0.016);
-    // A machine that cannot keep up gets fewer pixels and no glow, never a slow game.
-    if (busy && ratio > 1 && last) {
-      slow = Math.max(0, slow + (time - last > 42 && time - last < 400 ? 1 : -1));
-      if (slow > 40) {
-        ratio = 1;
-        film.lighten();
-        fit();
+    // A machine that cannot keep up gets a simpler picture, in three steps, never a slow game. Sharpness goes last.
+    if (busy && level < 3 && last) {
+      const took = time - last;
+      slow = took < 400 ? MathUtils.clamp(slow + (took > (level < 2 ? 24 : 34) ? 1 : -1), 0, 30) : slow;
+      if (slow === 30) {
+        slow = 0;
+        level++;
+        film.lighten(level === 1 ? 1 : 2);
+        if (level === 3) {
+          ratio = 1;
+          fit();
+        }
       }
     }
     last = time;
@@ -883,6 +891,8 @@ export function createGarage(stations: Station[], events: GarageEvents): Garage 
     if (!calm.matches) events.drive(Math.min(1, Math.hypot(robot.position.x - fromX, robot.position.z - fromZ) / delta / SPEED));
     lamp.position.set(x - 2.4, 8.5, z + 4.2);
     lamp.target.position.set(x, 0.9, z);
+    // Shadows of slow things: every second frame is enough.
+    renderer.shadowMap.needsUpdate = ++round % 2 === 0;
     film.shoot(Math.min(1, shock * 1.4));
     // A drive or a delivery always ends, also when the reader has scrolled away.
     frame = busy || (onScreen && !calm.matches) ? requestAnimationFrame(draw) : 0;
@@ -901,6 +911,7 @@ export function createGarage(stations: Station[], events: GarageEvents): Garage 
     renderer.setSize(clientWidth, clientHeight, false);
     film.size(clientWidth, clientHeight, Math.min(Math.max(devicePixelRatio, 1.25), ratio));
     aim(1);
+    renderer.shadowMap.needsUpdate = true;
     film.shoot(0);
     wake();
   }

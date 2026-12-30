@@ -1,30 +1,281 @@
 ---
+/** The header of the light site: brand, search and theme on a phone; all destinations on a wide screen. */
+import { Gamepad2 } from '@lucide/astro';
 import { site } from '@/config/site';
 import Search from '@/components/navigation/Search.astro';
 import Logo from './Logo.astro';
 import ThemeToggle from './ThemeToggle.astro';
+import PageLoader from './PageLoader.astro';
 
 const isCurrent = (href: string) => Astro.url.pathname.replace(/\/$/, '') === href;
 ---
 
-<header class="sticky top-0 z-20 border-b border-border bg-card">
-  <div class="mx-auto flex h-12 max-w-page items-center gap-2 px-4 sm:px-6 md:h-14">
+<header class="masthead">
+  <div class="bar">
     <slot name="menu" />
-    <Logo />
-    <nav aria-label="Main" class="ml-auto mr-1 hidden gap-1 font-semibold md:flex">
+
+    <div class="brand">
+      <Logo />
+    </div>
+
+    <nav aria-label="Main">
       {
         site.navigation.map(({ label, href }) => (
-          <a
-            href={href}
-            aria-current={isCurrent(href) ? 'page' : undefined}
-            class="rounded-md px-3 py-1.5 text-muted hover:text-text aria-[current=page]:text-text aria-[current=page]:underline aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-8"
-          >
+          <a class="destination" href={href} aria-current={isCurrent(href) ? 'page' : undefined}>
             {label}
           </a>
         ))
       }
+      <a class="garage" href="/garage" aria-current={isCurrent('/garage') ? 'page' : undefined}>
+        <Gamepad2 size={21} stroke-width={2.4} aria-hidden="true" />
+        Garage
+      </a>
     </nav>
-    <div class="ml-auto flex items-center gap-1 md:ml-0"><Search /><ThemeToggle /></div>
+
+    <div class="controls">
+      <Search />
+      <ThemeToggle />
+    </div>
   </div>
   <slot name="progress" />
 </header>
+
+<PageLoader />
+
+<style>
+  .masthead {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--card);
+    box-shadow:
+      inset 0 -1px var(--border),
+      0 3px 0 color-mix(in srgb, var(--border) 38%, transparent),
+      0 7px 16px -12px color-mix(in srgb, #153a9e 36%, transparent);
+  }
+
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 80rem;
+    height: 56px;
+    margin-inline: auto;
+    padding-inline: clamp(10px, 3.5vw, 24px);
+  }
+
+  .brand {
+    flex: none;
+  }
+
+  .brand :global(a) {
+    gap: 6px;
+    color: var(--text);
+    font-size: 1.1875rem;
+    font-weight: 800;
+    letter-spacing: -0.055em;
+    border-radius: 12px;
+  }
+
+  .brand :global(svg) {
+    width: 32px;
+    height: 32px;
+    filter: drop-shadow(0 3px 1px rgb(21 58 158 / 0.16));
+  }
+
+  nav {
+    display: none;
+    align-items: center;
+    gap: 2px;
+    margin-left: auto;
+  }
+
+  .destination,
+  .garage {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    white-space: nowrap;
+    font-weight: 750;
+    line-height: 1.2;
+  }
+
+  .destination {
+    padding-inline: clamp(8px, 0.8vw, 14px);
+    border-radius: 14px;
+    color: var(--muted);
+  }
+
+  .destination:hover {
+    background: var(--surface);
+    color: var(--text);
+  }
+
+  .destination[aria-current] {
+    color: var(--blue-ink);
+    font-weight: 800;
+  }
+
+  .destination[aria-current]::after {
+    content: '';
+    position: absolute;
+    bottom: 3px;
+    left: 50%;
+    width: 18px;
+    height: 4px;
+    border-radius: 4px;
+    background: var(--blue-ink);
+    translate: -50% 0;
+  }
+
+  .garage {
+    isolation: isolate;
+    gap: 7px;
+    margin-inline: 8px 4px;
+    padding-inline: 17px;
+    border-radius: 22px;
+    color: #fff;
+    font-weight: 800;
+  }
+
+  .garage::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 2px 0 5px;
+    border-radius: inherit;
+    background:
+      linear-gradient(118deg, transparent 65%, rgb(255 255 255 / 0.09) 65% 76%, transparent 76%),
+      linear-gradient(#3f78f7, #2456d4 56%, #1d4ed8);
+    box-shadow:
+      inset 0 2px 1px rgb(255 255 255 / 0.42),
+      inset 0 -2px 2px rgb(21 58 158 / 0.25),
+      0 3px #153a9e,
+      0 5px 8px -3px rgb(21 58 158 / 0.42);
+  }
+
+  .garage[aria-current] {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    text-decoration-thickness: 2px;
+  }
+
+  .controls {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    margin-left: auto;
+    padding: 2px;
+    border-radius: 24px;
+    background: var(--surface);
+    box-shadow: inset 0 2px 3px color-mix(in srgb, var(--border) 75%, transparent);
+  }
+
+  .controls :global([data-search-open]),
+  .controls :global([data-theme-toggle]) {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border: 0;
+    border-radius: 50%;
+    color: var(--on-quiet);
+  }
+
+  .controls :global([data-search-open]) {
+    background: var(--quiet);
+    box-shadow:
+      inset 0 1px 1px rgb(255 255 255 / 0.4),
+      0 2px 0 var(--border),
+      0 3px 6px rgb(21 58 158 / 0.09);
+  }
+
+  .controls :global([data-search-open] svg),
+  .controls :global([data-theme-toggle] svg) {
+    width: 20px;
+    height: 20px;
+    stroke-width: 2.25;
+  }
+
+  .controls :global([data-theme-toggle]:hover) {
+    background: var(--card);
+  }
+
+  .controls :global([data-search-open]:hover) {
+    color: var(--blue-ink);
+  }
+
+  .bar :global([data-nav-open]:focus-visible),
+  .controls :global([data-search-open]:focus-visible),
+  .controls :global([data-theme-toggle]:focus-visible),
+  .brand :global(a:focus-visible),
+  nav a:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  @media (width < 22rem) {
+    .bar { gap: 6px; padding-inline: 8px; }
+    .brand :global(a) { gap: 4px; font-size: 1.0625rem; }
+    .brand :global(svg) { width: 28px; height: 28px; }
+    .controls { gap: 0; }
+  }
+
+  @media (width >= 64rem) {
+    nav { display: flex; }
+    .bar { gap: 12px; }
+    .controls { margin-left: 0; }
+    .controls :global([data-search-open]) {
+      width: clamp(9rem, 16vw, 14rem);
+      border-radius: 22px;
+      padding-inline: 14px 9px;
+      font-weight: 650;
+    }
+    .controls :global([data-search-open] svg) {
+      width: 17px;
+      height: 17px;
+    }
+    .controls :global(kbd) {
+      padding: 2px 7px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: var(--surface);
+      color: var(--muted);
+      font-weight: 700;
+      line-height: 1.35;
+      box-shadow: 0 1px var(--border);
+    }
+  }
+
+  @media (64rem <= width < 70rem) {
+    .bar { gap: 8px; padding-inline: 16px; }
+    .destination { padding-inline: 7px; }
+    .garage { margin-inline: 5px 2px; padding-inline: 13px; }
+    .controls :global([data-search-open]) { width: 9rem; }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .garage,
+    .brand :global(svg),
+    .controls :global([data-search-open]),
+    .controls :global([data-theme-toggle]) {
+      transition: transform 160ms cubic-bezier(.2, .8, .3, 1.3);
+    }
+
+    @media (hover: hover) {
+      .garage:hover { transform: translateY(-2px); }
+      .brand :global(a:hover svg) { transform: rotate(-7deg) scale(1.08); }
+      .controls :global([data-theme-toggle]:hover) { transform: rotate(-12deg); }
+    }
+
+    .garage:active,
+    .controls :global([data-search-open]:active),
+    .controls :global([data-theme-toggle]:active) {
+      transform: translateY(2px) scale(0.97);
+    }
+  }
+</style>
