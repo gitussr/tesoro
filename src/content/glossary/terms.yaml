@@ -611,6 +611,61 @@ unit-test:
   learn: phase-01/developer-tools/testing-with-pytest#1614-project-results-you-can-trust
   related: [integration-test, automated-test]
 
+build-backend:
+  term: Build backend
+  definition: "The tool that turns a project folder into something that can be installed. Hatchling and setuptools are examples."
+  learn: phase-01/developer-tools/packaging-a-python-project#174-telling-pip-about-the-project
+  related: [wheel, distribution-package]
+
+distribution-package:
+  term: Distribution package
+  definition: "What you install with pip: code together with its name, its version and a list of what it needs. Its name can differ from the name you import."
+  learn: phase-01/developer-tools/packaging-a-python-project#172-one-word-two-meanings
+  related: [package, pip, wheel]
+
+editable-install:
+  term: Editable install
+  definition: "An installation that points to your project folder and does not copy the code, so that your edits take effect the next time you run Python."
+  learn: phase-01/developer-tools/packaging-a-python-project#175-installing-your-own-project
+  related: [pip, virtual-environment]
+
+entry-point:
+  term: Entry point
+  definition: "A line in the settings of a project that connects a name to a function. pip uses it to create a terminal command."
+  learn: phase-01/developer-tools/packaging-a-python-project#177-a-command-of-your-own
+  related: [distribution-package]
+
+lock-file:
+  term: Lock file
+  definition: "A file, written by a tool, with the exact version of every package in an environment. It lets another computer install the same versions."
+  learn: phase-01/developer-tools/packaging-a-python-project#why-not-ask-for-one-exact-version
+  related: [dependency, virtual-environment]
+
+semantic-versioning:
+  term: Semantic versioning
+  definition: "A way to number versions as major, minor and patch. The number that goes up tells you whether the change breaks old code, adds something or only corrects a mistake."
+  learn: phase-01/developer-tools/packaging-a-python-project#178-which-version-do-you-have
+  related: [dependency]
+
+software-license:
+  term: Software license
+  definition: "A text that says what other people may do with a piece of software, such as using, changing or sharing it."
+  learn: phase-01/developer-tools/packaging-a-python-project#may-they-use-it
+  related: [distribution-package]
+
+source-distribution:
+  term: Source distribution
+  aka: sdist
+  definition: "A file with the source code and settings of a project, from which a wheel can be built. It often holds more than the wheel, such as the tests."
+  learn: phase-01/developer-tools/packaging-a-python-project#1710-making-a-file-you-can-send
+  related: [wheel, build-backend]
+
+wheel:
+  term: Wheel
+  definition: "A file that holds a Python package ready to be installed. It is a ZIP file with the ending .whl."
+  learn: phase-01/developer-tools/packaging-a-python-project#1710-making-a-file-you-can-send
+  related: [source-distribution, distribution-package]
+
 # ---------- Mathematics, data and machine learning ----------
 
 classification:

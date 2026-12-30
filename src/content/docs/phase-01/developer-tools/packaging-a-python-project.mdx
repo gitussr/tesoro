@@ -1,0 +1,1084 @@
+---
+title: Packaging a Python Project
+description: How to turn a folder of code into something another person can install, give it a command of its own and check that it works on a computer that is not yours.
+chapter: 17
+difficulty: beginner
+studyTime: 5–7 hours
+prerequisites: [Chapter 16]
+tags: [packaging, pyproject, pip, wheel, uv]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Explain why an import works in one folder and fails in another.
+- Arrange a project so that its code, tests and settings are easy to find.
+- Describe a project in `pyproject.toml`.
+- Install your own project and keep editing it.
+- List what a project needs without blocking the people who use it.
+- Give a program a terminal command.
+- Choose a new version number after a change.
+- Send a text file along with your code and read it from any folder.
+- Build a wheel, look inside it and try it in a clean environment.
+- Check that a package holds no secrets before you share it.
+
+You should already be able to write and run tests. If not, start with [Chapter 16](/docs/phase-01/developer-tools/testing-with-pytest).
+
+## 17.1 The function that Riya could not import
+
+You have a file with two functions that you trust, because you tested them.
+
+```python title="old/marks.py"
+def has_passed(mark):
+    return mark >= 40
+
+
+def average(marks):
+    return sum(marks) / len(marks)
+```
+
+From the folder that holds `marks.py`, the import works.
+
+```bash
+python -c "from marks import average; print(average([78, 85]))"
+```
+
+```text title="Output"
+81.5
+```
+
+The option `-c` runs the text after it as a small program. Riya wants to use `average` in her own project. She runs the same command in another folder.
+
+```bash
+python -c "from marks import average; print(average([78, 85]))"
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    from marks import average; print(average([78, 85]))
+ModuleNotFoundError: No module named 'marks'
+```
+
+Nothing is wrong with your function. Python looks in the current folder and in the places where packages are installed. `marks.py` is in neither of them.
+
+Riya could copy the file. Then she has her own version. If you fix a mistake next week, her copy keeps it. If ten people have copies, who tells all of them?
+
+### What would you like to have instead?
+
+You already know something better, because you have used it many times. You never copied a file from pytest. You typed one command, and after that `import pytest` worked in every folder.
+
+Preparing your own code so that it can be installed like that is called **packaging**. By the end of this chapter, Riya will be able to install your project from one file and type this in any folder:
+
+```bash title="The goal"
+student-marks 78 85
+```
+
+Not every program needs it. A script that only you run, in one folder, is fine as it is. Package your code when a second project or a second person needs it.
+
+## 17.2 One word, two meanings
+
+The word "package" causes confusion because people use it for two things.
+
+| Name | What it is | Example |
+| --- | --- | --- |
+| Module | One Python file | `calculations.py` |
+| Import package | A folder of modules that you import | `student_marks` |
+| **Distribution package** | What you install with pip | `student-marks` |
+
+You met the first two in [section 6.9](/docs/phase-01/intermediate-python/modules-and-packages#69-packages). The third one is new. A distribution package holds your code and also some facts about it: its name, its version and what else it needs.
+
+Look at the two names in the table. A name for pip can have a hyphen. A name in an `import` statement cannot, because Python would read `student-marks` as `student` minus `marks`. Most projects therefore use a hyphen in one place and an underscore in the other.
+
+The two names can even be completely different. You install `beautifulsoup4` and then write `import bs4`. If an import fails after an installation that worked, check the project's documentation for the right name.
+
+## 17.3 A place for everything
+
+Make a new folder with a [virtual environment](/docs/phase-01/intermediate-python/modules-and-packages#612-virtual-environments) in it.
+
+```bash
+mkdir student-marks
+cd student-marks
+python -m venv .venv
+```
+
+```bash title="Windows (PowerShell)"
+.venv\Scripts\Activate.ps1
+```
+
+```bash title="macOS and Linux"
+source .venv/bin/activate
+```
+
+Now create these folders and files. The next pages show you what goes in each one.
+
+```text title="The project"
+student-marks/
+├── .venv/
+├── src/
+│   └── student_marks/
+│       ├── __init__.py
+│       └── calculations.py
+├── tests/
+│   └── test_calculations.py
+├── .gitignore
+├── README.md
+└── pyproject.toml
+```
+
+The code goes in `src`, short for source. This arrangement is called the **src layout**. The outer folder, `student-marks`, is the project folder. Run the commands in this chapter from there unless the text says something else.
+
+```python title="src/student_marks/calculations.py"
+def has_passed(mark):
+    return mark >= 40
+
+
+def average(marks):
+    if not marks:
+        raise ValueError("No marks")
+    for mark in marks:
+        if not 0 <= mark <= 100:
+            raise ValueError(f"Mark outside 0 to 100: {mark}")
+    return sum(marks) / len(marks)
+```
+
+The next file lets people write `from student_marks import average` without knowing which module the function is in.
+
+```python title="src/student_marks/__init__.py"
+from .calculations import average, has_passed
+```
+
+```python title="tests/test_calculations.py"
+import pytest
+
+from student_marks import average, has_passed
+
+
+def test_average():
+    assert average([78, 85]) == 81.5
+
+
+def test_no_marks():
+    with pytest.raises(ValueError):
+        average([])
+
+
+@pytest.mark.parametrize("mark, expected", [(39, False), (40, True), (41, True)])
+def test_pass_mark(mark, expected):
+    assert has_passed(mark) == expected
+```
+
+```text title=".gitignore"
+.venv/
+__pycache__/
+.pytest_cache/
+dist/
+.env
+```
+
+```md title="README.md"
+# Student marks
+
+Calculates an average and tells you whether the student has passed.
+```
+
+### Why is the code one folder deeper?
+
+Try the import from the project folder.
+
+```bash
+python -c "from student_marks import average"
+```
+
+```text title="Error"
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    from student_marks import average
+ModuleNotFoundError: No module named 'student_marks'
+```
+
+
+Python looks in the current folder, but the package is inside `src`. That looks like a disadvantage. In fact, it protects you. With the package directly in the project folder, the import would work for you by luck, just as it did in section 17.1. You would find out that it was not installable only when Riya wrote to you.
+
+With `src`, you have to install the project before you can use it. You then test it in the same way that other people will use it.
+
+## 17.4 Telling pip about the project
+
+pip needs to know what the project is called and how to prepare it. You write that in **pyproject.toml**. [Section 6.13](/docs/phase-01/intermediate-python/modules-and-packages#613-recording-what-a-project-needs) showed you one briefly. This time you will write your own.
+
+```toml title="pyproject.toml"
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "student-marks"
+version = "0.1.0"
+description = "Calculate a student's average and check the pass mark"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = []
+```
+
+TOML is a format for settings. A name in square brackets starts a section, which TOML calls a table. Below it, each line has a name, an equals sign and a value. Text needs quotation marks.
+
+| Line | What it says |
+| --- | --- |
+| `requires` | The tools that pip needs to prepare the project |
+| `build-backend` | The tool that does the work |
+| `name` | The name to install |
+| `version` | The version of your project |
+| `description` | One line about what it does |
+| `readme` | The file with the longer explanation |
+| `requires-python` | The Python versions that can use it |
+| `dependencies` | The packages it needs in order to run |
+
+A **build backend** is the tool that turns your folder into something that can be installed. This chapter uses Hatchling. In Chapter 6 you saw setuptools, which does the same job. You do not have to install Hatchling yourself. pip downloads it when it is needed, uses it in a temporary environment and removes it.
+
+How does Hatchling find your code? It looks for a folder in `src` with the name of the project, and an underscore in place of the hyphen. If the names do not match, you have to tell it where to look.
+
+<Callout type="note" title="Which Python version should you write?">
+  Write the oldest version that you have tried. This chapter was tested with Python 3.13, so it says `>=3.13`. If your version is older, change the line to match it. pip refuses to install a project on a Python version that is too old for it.
+</Callout>
+
+## 17.5 Installing your own project
+
+Install the project from its own folder.
+
+```bash
+python -m pip install -e .
+```
+
+```text title="Last line of the output"
+Successfully installed student-marks-0.1.0
+```
+
+The dot means the current folder. The option `-e` stands for editable. In an **editable install**, Python does not get a copy of your code. It gets a note that says where your folder is.
+
+Try the import that failed. Then try it from a completely different folder.
+
+```bash
+python -c "from student_marks import average; print(average([78, 85]))"
+cd ..
+python -c "from student_marks import average; print(average([78, 85]))"
+cd student-marks
+```
+
+```text title="Output"
+81.5
+81.5
+```
+
+It works in both places, as long as the same virtual environment is active. The package belongs to that environment and not to a folder.
+
+### The tests can find it too
+
+```bash
+python -m pip install pytest
+python -m pytest -q
+```
+
+```text title="Example output"
+.....                                                          [100%]
+5 passed in 0.02s
+```
+
+In Chapter 16, the tests found your code only because you started pytest in the right folder. Now they import an installed package. Running just `pytest` works as well.
+
+### When do you need to install again?
+
+Change something in `calculations.py`, and the next run of Python uses the new code. The note still points to the same folder.
+
+The facts in `pyproject.toml` are different. pip copied them when you installed the project. After you change the version, the dependencies or the commands, run `python -m pip install -e .` again.
+
+<KeyIdea>An editable install points to your folder. Edits to the code count at once, but edits to `pyproject.toml` need another install.</KeyIdea>
+
+## 17.6 What does your project need?
+
+`student-marks` uses only Python itself, so its list of dependencies is empty. Suppose a later version fetched marks from a website with `requests`. You would add it to the list.
+
+```toml title="For example"
+dependencies = ["requests>=2.32,<3"]
+```
+
+pip would then install `requests` for everyone who installs your project. They would not need to know that you use it.
+
+### Why not ask for one exact version?
+
+Imagine that your project asks for `requests==2.32.5`, and another package that Riya uses asks for `requests==2.32.4`. One environment can hold only one version of `requests`. pip cannot please both and stops with an error.
+
+With ranges, pip can look for a version that suits everyone. So is it wrong to write an exact version? It depends on who will read the list.
+
+| | `pyproject.toml` | `requirements.txt` |
+| --- | --- | --- |
+| Question | What can this project work with? | What exactly did I install here? |
+| Usual form | Ranges | Exact versions |
+| Useful for | People who install your project | Making the same environment again |
+
+An application on a server should get the same versions every time. Write those in `requirements.txt`, or use a **lock file**. That is a file, written by a tool, with the exact version of every package, including the ones that your dependencies need.
+
+### Tools that only you need
+
+Riya does not need pytest to calculate an average. Put tools like that in a separate list. Add this to the end of `pyproject.toml`.
+
+```toml title="Add to pyproject.toml"
+[project.optional-dependencies]
+dev = ["pytest>=9", "build>=1"]
+```
+
+You chose the name `dev`. Ask for the list by putting its name in square brackets.
+
+```bash
+python -m pip install -e ".[dev]"
+```
+
+This installs the project, pytest and `build`, which you will use in section 17.10. Someone who leaves out `[dev]` gets only the project. The quotation marks matter in zsh, the usual shell on a Mac, because square brackets have a special meaning there.
+
+<Callout type="note" title="You may also see [dependency-groups]">
+  This is a newer way to list tools for developers. Unlike the list above, a dependency group is not included in the package that you share. Install one with `python -m pip install --group dev`. Both ways are in use, and one of them is enough for a project.
+</Callout>
+
+## 17.7 A command of your own
+
+You type `pytest` and a program starts. Where does that command come from? The project asks for it in its `pyproject.toml`, and pip creates it. Yours can do the same.
+
+First write a function that reads the arguments. You used `argparse` in [section 14.12](/docs/phase-01/developer-tools/the-terminal#1412-who-checks-the-arguments).
+
+```python title="src/student_marks/cli.py"
+import argparse
+
+from .calculations import average, has_passed
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Calculate a student's average.")
+    parser.add_argument("marks", type=int, nargs="+", help="one or more marks")
+    args = parser.parse_args()
+
+    try:
+        value = average(args.marks)
+    except ValueError as error:
+        parser.error(str(error))
+
+    print(f"Average: {value:.1f}")
+    print("Result:", "Pass" if has_passed(value) else "Fail")
+```
+
+Two details may be new.
+
+- `nargs="+"` accepts one value or more and gives you a list.
+- `parser.error` prints your message in the same style as the messages from `argparse` and ends the program with exit code 2.
+
+The file is called `cli.py` for command-line interface. Any name would work. Now connect a command to the function.
+
+```toml title="Add to pyproject.toml"
+[project.scripts]
+student-marks = "student_marks.cli:main"
+```
+
+The name on the left is the command. On the right is the module, then a colon, then the function to call. A connection like this is called an **entry point**. You changed `pyproject.toml`, so install again.
+
+```bash
+python -m pip install -e ".[dev]"
+student-marks 78 85
+```
+
+```text title="Output"
+Average: 81.5
+Result: Pass
+```
+
+There is no `python` and no file name, and it works in every folder. Try some input that is wrong.
+
+```bash
+student-marks 78 140
+```
+
+```text title="Example output"
+usage: student-marks [-h] marks [marks ...]
+student-marks: error: Mark outside 0 to 100: 140
+```
+
+### Did it fail, or did the student fail?
+
+```bash
+student-marks 30 45
+```
+
+```text title="Output"
+Average: 37.5
+Result: Fail
+```
+
+Check the [exit code](/docs/phase-01/developer-tools/the-terminal#149-did-the-command-work) with `echo $LASTEXITCODE` in PowerShell or `echo $?` in bash and zsh. It is 0. The student did not pass, but the program did its job. After `student-marks 78 140` the code is 2, because the program could not give an answer.
+
+
+## 17.8 Which version do you have?
+
+Riya writes that the average is wrong. You fixed something like that last week. Does she have the fix? A version number answers the question, if you change it every time you share something new.
+
+Many projects use three numbers with fixed meanings. This is called **semantic versioning**.
+
+| You changed | Next version after 1.4.2 | Example |
+| --- | --- | --- |
+| A mistake, and nothing else | 1.4.3 | An average was rounded badly |
+| Something new, and old code still works | 1.5.0 | There is a new function `highest` |
+| Something that breaks old code | 2.0.0 | `average` has a new name |
+
+The numbers are called major, minor and patch, from left to right. When one goes up, those to the right of it go back to 0. A project that starts with 0, like yours, is still changing, and its users should expect surprises.
+
+Now you can see why people write `requests>=2.32,<3`. They accept fixes and new features but not a version 3 that may break their code. It is a promise made by people, so it can go wrong. Run your tests after an update.
+
+### Asking for the version
+
+The version is in `pyproject.toml`. Do not write it a second time in your code, because one day you will change only one of them. Ask for the installed version.
+
+```bash
+python -c "from importlib.metadata import version; print(version('student-marks'))"
+```
+
+```text title="Output"
+0.1.0
+```
+
+This needs the name that you install, with the hyphen. It also works for the packages of other people, for example `version('pytest')`.
+
+## 17.9 Taking a file along
+
+When a student fails, the program should explain the rule. You want to keep the sentence in a text file, so that a teacher can edit it without touching the code.
+
+```text title="src/student_marks/rule.txt"
+A student needs an average of 40 or more to pass.
+```
+
+How would you open it? With `open("rule.txt")`, Python looks in the folder where the user happens to be, as you saw in [section 7.2](/docs/phase-01/intermediate-python/files-and-persistence#72-paths-and-the-current-folder). Riya will not be in your `src` folder. She will not even have one.
+
+Ask Python where the package is. The standard library has `importlib.resources` for this.
+
+```python title="src/student_marks/rules.py"
+from importlib.resources import files
+
+
+def read_rule():
+    path = files("student_marks").joinpath("rule.txt")
+    return path.read_text(encoding="utf-8").strip()
+```
+
+`files` takes the name of the import package and gives you its folder. From there you go to the file and read it. Use the function in the command.
+
+```python title="src/student_marks/cli.py"
+import argparse
+
+from .calculations import average, has_passed
+from .rules import read_rule
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Calculate a student's average.")
+    parser.add_argument("marks", type=int, nargs="+", help="one or more marks")
+    args = parser.parse_args()
+
+    try:
+        value = average(args.marks)
+    except ValueError as error:
+        parser.error(str(error))
+
+    print(f"Average: {value:.1f}")
+    if has_passed(value):
+        print("Result: Pass")
+    else:
+        print("Result: Fail")
+        print(read_rule())
+```
+
+```bash
+cd ..
+student-marks 30 45
+cd student-marks
+```
+
+```text title="Output"
+Average: 37.5
+Result: Fail
+A student needs an average of 40 or more to pass.
+```
+
+You ran it from outside the project, and it found the file.
+
+Use this only for files that belong to the program and stay the same. Anything that the user creates, such as saved marks, belongs in a folder that the user chooses. An update or an uninstall can remove what is inside the package.
+
+## 17.10 Making a file you can send
+
+Riya does not have your project folder, so an editable install is no use to her. She needs one file with everything in it.
+
+```bash
+python -m build
+```
+
+```text title="Last line of the output"
+Successfully built student_marks-0.1.0.tar.gz and student_marks-0.1.0-py3-none-any.whl
+```
+
+The two files are in a new folder called `dist`.
+
+| File | What is in it |
+| --- | --- |
+| **Wheel**, ends in `.whl` | Your package, ready to be installed |
+| **Source distribution** or sdist, ends in `.tar.gz` | The project as you wrote it, from which a wheel can be built |
+
+pip prefers the wheel, because there is nothing left to prepare. The name of the wheel tells pip where it fits. In `py3-none-any`, `py3` means Python 3, `none` means that it does not depend on a special build of Python and `any` means any operating system. A package with parts written in C needs a different wheel for each system.
+
+<Diagram
+  code={`flowchart TD
+  A["Your project folder"] -->|"pip install -e ."| B["Your environment"]
+  A -->|"python -m build"| C["Wheel in dist"]
+  C -->|"pip install"| D["Riya's environment"]`}
+  caption="Two ways from the same folder"
+  description="An editable install connects your environment to your project folder. Building makes a wheel in the dist folder. Riya installs the wheel in an environment of her own and does not need your folder."
+/>
+
+### What is inside?
+
+A wheel is a ZIP file with another ending. Python can list its contents.
+
+```bash
+python -m zipfile -l dist/student_marks-0.1.0-py3-none-any.whl
+```
+
+```text title="Example output, names only"
+student_marks/__init__.py
+student_marks/calculations.py
+student_marks/cli.py
+student_marks/rule.txt
+student_marks/rules.py
+student_marks-0.1.0.dist-info/METADATA
+student_marks-0.1.0.dist-info/WHEEL
+student_marks-0.1.0.dist-info/entry_points.txt
+student_marks-0.1.0.dist-info/RECORD
+```
+
+Your four modules and `rule.txt` are there. The folder that ends in `dist-info` holds the facts from `pyproject.toml`. The tests are not in the wheel, because Riya does not need them.
+
+Now look at the source distribution.
+
+```bash
+python -m tarfile -l dist/student_marks-0.1.0.tar.gz
+```
+
+```text title="Example output"
+student_marks-0.1.0/src/student_marks/__init__.py
+student_marks-0.1.0/src/student_marks/calculations.py
+student_marks-0.1.0/src/student_marks/cli.py
+student_marks-0.1.0/src/student_marks/rule.txt
+student_marks-0.1.0/src/student_marks/rules.py
+student_marks-0.1.0/tests/test_calculations.py
+student_marks-0.1.0/.gitignore
+student_marks-0.1.0/README.md
+student_marks-0.1.0/pyproject.toml
+student_marks-0.1.0/PKG-INFO
+```
+
+This one holds almost the whole project. That matters, as you will see in section 17.12.
+
+## 17.11 Trying it like a stranger
+
+Everything works for you. But your environment has your folder connected to it. Would you notice if a file were missing from the wheel?
+
+Find out by being Riya. Make a new folder outside the project with a fresh environment.
+
+```bash
+cd ..
+mkdir riya-test
+cd riya-test
+python -m venv .venv
+```
+
+Activate this environment in place of the other one, with the same command as in section 17.3. Then install the wheel.
+
+```bash
+python -m pip install ../student-marks/dist/student_marks-0.1.0-py3-none-any.whl
+student-marks 78 85
+student-marks 30 45
+```
+
+```text title="Last lines of the output"
+Successfully installed student-marks-0.1.0
+Average: 81.5
+Result: Pass
+Average: 37.5
+Result: Fail
+A student needs an average of 40 or more to pass.
+```
+
+The command works, and the second answer shows that `rule.txt` came along. Nothing here depends on your project folder.
+
+### A file that goes missing
+
+This check finds real mistakes. Suppose your `.gitignore` had the line `*.txt`, because you did not want your notes in Git. Hatchling reads `.gitignore` and leaves out the files that it lists. The wheel would have no `rule.txt`.
+
+You would see nothing wrong. Your editable install reads the file from your folder. Your tests pass. Riya gets a `FileNotFoundError` the first time a student fails.
+
+<KeyIdea>Your own computer is the worst place to test a package, because everything is already there. Install the wheel in a new environment and use it before you send it.</KeyIdea>
+
+### After a change
+
+A wheel does not change when you edit your code. For a new release, take these steps in this order.
+
+1. Run the tests.
+2. Change the version in `pyproject.toml`.
+3. Delete the old files in `dist` and run `python -m build`.
+4. Install the new wheel in a fresh environment and try it.
+5. Commit the change with Git.
+
+Never share two different files with the same version number. If Riya has 0.1.0 already, pip sees the same version and leaves her old copy in place.
+
+Go back to the project and activate its own environment again.
+
+
+## 17.12 Sharing it
+
+| Way | Good for | What the other person does |
+| --- | --- | --- |
+| Send the wheel | One friend or one server | `python -m pip install` with the file name |
+| Git repository | People who want to read or change the code | Clones it, then `python -m pip install -e ".[dev]"` |
+| PyPI | Everyone | `python -m pip install` with the project name |
+
+**PyPI** is the Python Package Index, the public website from which pip downloads packages. Anyone can publish there, so names are taken quickly. There is also TestPyPI, a separate copy of the site for practice. You do not need either of them for this chapter. If you want to publish one day, follow the [official tutorial](https://packaging.python.org/en/latest/tutorials/packaging-projects/) and begin with TestPyPI. After you publish a version on PyPI, you can never upload a different file for it.
+
+### What did you put in the file?
+
+Suppose you keep an API key in a file called `.env`, and you forgot to list it in `.gitignore`. What happens when you build?
+
+Hatchling puts it in the source distribution. You saw in section 17.10 how much of the project goes in there. Anyone who gets the file can read the key.
+
+So look at the lists from `zipfile` and `tarfile` each time before you share. Keep keys [outside the program](/docs/phase-01/developer-tools/the-terminal#a-value-you-must-keep-private), and do not write one in `pyproject.toml` either. If a key gets out, deleting the file does not help. Cancel the key and make a new one, as in [section 15.8](/docs/phase-01/developer-tools/git#158-can-someone-still-read-a-key-you-removed).
+
+### May they use it?
+
+People can read code that you put on a public website, but in general that does not give them permission to use it or change it. A **license** does. It is a text that says what others may do with your work, and it usually goes in a file called `LICENSE`. The website [Choose a License](https://choosealicense.com/) compares the common ones in simple words. The MIT License is short and allows almost everything. For work that belongs to a company or a school, ask them first.
+
+### Is it safe to install?
+
+The same questions apply the other way round, when you install a package from a stranger. Installing a package can run its code, and importing it certainly does. That code can do anything that you can do on your computer. A virtual environment does not stop it.
+
+- Is the name spelled exactly right? Some people publish harmful packages with names that are one letter away from a popular one.
+- Does the project's own website or repository send you to this package?
+- Is anyone looking after it? Look at the date of the last release and at the reported problems.
+- Do you need it? Every dependency is code that you have to trust.
+
+A language model that writes code for you can suggest a package that does not exist. Someone else may have published something harmful under that name. Look it up before you install it.
+
+## 17.13 Another tool: uv
+
+You have now used `venv`, `pip` and `build`. A newer tool called **uv** does all of these jobs with one command, and it is much faster. You will see it in many projects.
+
+| Job | What you have used | With uv |
+| --- | --- | --- |
+| Make an environment | `python -m venv .venv` | `uv venv` |
+| Install the project | `python -m pip install -e ".[dev]"` | `uv sync --extra dev` |
+| Run the tests | `python -m pytest` | `uv run --extra dev pytest` |
+| Add a dependency | Edit `pyproject.toml`, then install | `uv add requests` |
+| Build | `python -m build` | `uv build` |
+
+uv reads the same `pyproject.toml`, so your project does not have to change. It also writes a lock file called `uv.lock`. Commit that file, and the next person gets the same versions as you.
+
+You do not need uv for this course. What you have learned about names, versions, dependencies and wheels stays the same whichever tool you choose.
+
+## 17.14 Why this matters for language models
+
+A program that uses a language model is often several programs. A notebook tries out prompts. A website answers questions. A script runs every night and checks the quality of the answers. All three need the same function that prepares the text and the same prompts.
+
+If each has a copy, they drift apart. You improve a prompt in the notebook, and the website keeps the old one. Your check then measures something that nobody uses. With a package, all three install the same version, and you can say which one.
+
+Packaging also helps with three later topics.
+
+- **Servers.** A server installs your wheel and the exact versions in your lock file, so it runs what you tested.
+- **Changing libraries.** Libraries for language models change often. A range with an upper limit keeps a big change from surprising you.
+- **Containers.** A container holds a program together with everything it needs. Building one is simple when the program is installed with one command.
+
+## 17.15 Project: a shelf of prompts
+
+You will package a small tool that keeps prompts in text files. Another program can import it, and a person can use it in the terminal. It does not call a model.
+
+These are the rules.
+
+- Each prompt is a text file with the marker `{text}` in it.
+- `names()` returns the names of the prompts in alphabetical order.
+- `fill(name, text)` returns the prompt with the text in place of the marker.
+- An unknown name is an error.
+- The command `prompt-shelf` prints a filled prompt.
+
+Start in a new folder called `prompt-shelf`, with a virtual environment. Before you read on, try to write `pyproject.toml` yourself. Which three names do you need?
+
+```text title="The project"
+prompt-shelf/
+├── .venv/
+├── src/
+│   └── prompt_shelf/
+│       ├── __init__.py
+│       ├── cli.py
+│       ├── shelf.py
+│       └── prompts/
+│           ├── quiz.txt
+│           └── summary.txt
+├── tests/
+│   └── test_shelf.py
+├── .gitignore
+├── README.md
+└── pyproject.toml
+```
+
+```toml title="pyproject.toml"
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "prompt-shelf"
+version = "0.1.0"
+description = "Keep prompts in text files and fill them in"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=9", "build>=1"]
+
+[project.scripts]
+prompt-shelf = "prompt_shelf.cli:main"
+```
+
+Use the same `.gitignore` as before, and write two lines about the project in `README.md`.
+
+```text title="src/prompt_shelf/prompts/summary.txt"
+Summarise this text in one sentence for a school student.
+
+Text: {text}
+```
+
+```text title="src/prompt_shelf/prompts/quiz.txt"
+Write three questions that check whether a student understood this text.
+
+Text: {text}
+```
+
+### The code
+
+```python title="src/prompt_shelf/shelf.py"
+from importlib.resources import files
+
+FOLDER = files("prompt_shelf").joinpath("prompts")
+
+
+def names():
+    return sorted(item.name.removesuffix(".txt") for item in FOLDER.iterdir())
+
+
+def fill(name, text):
+    if name not in names():
+        raise ValueError(f"Unknown prompt: {name}")
+    prompt = FOLDER.joinpath(f"{name}.txt").read_text(encoding="utf-8")
+    return prompt.replace("{text}", text).strip()
+```
+
+`names` looks in the folder, so you can add a prompt without changing the code. `fill` checks the name against that list before it opens a file. A name such as `../secret` is therefore refused.
+
+Why `replace` and not `format`? A prompt may contain other curly brackets, for example when it asks for JSON. `format` would try to fill those in too and fail.
+
+```python title="src/prompt_shelf/__init__.py"
+from .shelf import fill, names
+```
+
+```python title="src/prompt_shelf/cli.py"
+import argparse
+
+from .shelf import fill, names
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Print a prompt with your text in it.")
+    parser.add_argument("name", choices=names(), help="the prompt to use")
+    parser.add_argument("text", help="the text to put in the prompt")
+    args = parser.parse_args()
+    print(fill(args.name, args.text))
+```
+
+With `choices`, `argparse` refuses an unknown name and shows the ones that exist.
+
+### The tests
+
+```python title="tests/test_shelf.py"
+import pytest
+
+from prompt_shelf import fill, names
+
+
+def test_names():
+    assert names() == ["quiz", "summary"]
+
+
+@pytest.mark.parametrize("name", ["quiz", "summary"])
+def test_text_is_in_the_prompt(name):
+    prompt = fill(name, "Plants need light.")
+    assert "Plants need light." in prompt
+    assert "{text}" not in prompt
+
+
+def test_curly_brackets_in_the_text():
+    assert '{"mark": 78}' in fill("summary", '{"mark": 78}')
+
+
+@pytest.mark.parametrize("name", ["poem", "", "../shelf"])
+def test_unknown_name(name):
+    with pytest.raises(ValueError, match="Unknown prompt"):
+        fill(name, "Any text")
+```
+
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest -q
+```
+
+```text title="Example output"
+.......                                                        [100%]
+7 passed in 0.02s
+```
+
+### From folder to wheel
+
+```bash
+python -m build
+python -m zipfile -l dist/prompt_shelf-0.1.0-py3-none-any.whl
+```
+
+```text title="Example output, names only"
+prompt_shelf/__init__.py
+prompt_shelf/cli.py
+prompt_shelf/shelf.py
+prompt_shelf/prompts/quiz.txt
+prompt_shelf/prompts/summary.txt
+prompt_shelf-0.1.0.dist-info/METADATA
+prompt_shelf-0.1.0.dist-info/WHEEL
+prompt_shelf-0.1.0.dist-info/entry_points.txt
+prompt_shelf-0.1.0.dist-info/RECORD
+```
+
+Both prompts are in the wheel. Now make a folder called `reader` beside the project, with its own environment. Activate it and install the wheel.
+
+```bash
+python -m pip install ../prompt-shelf/dist/prompt_shelf-0.1.0-py3-none-any.whl
+```
+
+```bash
+prompt-shelf summary "Plants use light to make food."
+```
+
+```text title="Output"
+Summarise this text in one sentence for a school student.
+
+Text: Plants use light to make food.
+```
+
+Finally, use it from another program. The function `fake_ask` stands in for a model, as in [section 16.10](/docs/phase-01/developer-tools/testing-with-pytest#1610-testing-without-calling-the-model).
+
+```python title="reader.py"
+from prompt_shelf import fill
+
+
+def fake_ask(prompt):
+    return f"(a reply to {len(prompt)} characters)"
+
+
+print(fake_ask(fill("quiz", "Plants use light to make food.")))
+```
+
+```bash
+python reader.py
+```
+
+```text title="Output"
+(a reply to 110 characters)
+```
+
+`reader.py` does not know where the prompts are stored. When you improve a prompt, build version 0.1.1 and install it here, and this program will use the new text without a single edit.
+
+## 17.16 Common errors and debugging
+
+| Symptom | What to check |
+| --- | --- |
+| `ModuleNotFoundError` for your package | Is the right environment active, and did you install the project in it? |
+| `SyntaxError` at `import student-marks` | Use the underscore in Python code. |
+| `Unable to determine which files to ship` | Does the folder in `src` have the name of the project, with an underscore? |
+| `does not appear to be a Python project` | Are you in the folder with `pyproject.toml`? |
+| The terminal cannot find your command | Did you install again after adding `[project.scripts]`? |
+| The version is still the old one | Did you install again after changing it? |
+| `FileNotFoundError` only for other people | Is the file in the wheel, and do you use `importlib.resources`? |
+| The wheel has the old code | Did you build again? |
+
+### Which copy are you running?
+
+Sometimes a change seems to have no effect. You may have two environments, and the one you use has an older copy. Ask Python where it found the package.
+
+```bash
+python -c "import student_marks; print(student_marks.__file__)"
+```
+
+```text title="Example output"
+C:\Users\priya\student-marks\src\student_marks\__init__.py
+```
+
+If the path goes to your `src` folder, you have the editable install. If it goes to a folder called `site-packages`, you have a copy from a wheel.
+
+## 17.17 Practical exercises
+
+Use `student-marks` for these exercises unless the text says something else.
+
+### Names and versions
+
+**Exercise 1.** You run `python -m pip install beautifulsoup4` and then write `from bs4 import BeautifulSoup`. Which name belongs to the distribution package and which to the import package? Which one would you put in `dependencies`?
+
+<Question ask="Solution for exercise 1">
+
+`beautifulsoup4` is the distribution package, and `bs4` is the import package. `BeautifulSoup` is a class inside it. In `dependencies` you write `beautifulsoup4`, because pip reads that list and pip knows only the names of distribution packages.
+
+</Question>
+
+**Exercise 2.** The version is 0.3.1 today. A teacher's script uses `average` and `has_passed`. Choose the kind of change (major, minor or patch) for each of these, as if the project were already past version 1.
+
+1. You add a function `highest`.
+2. `has_passed` now needs a second argument.
+3. You correct a spelling mistake in an error message.
+
+<Question ask="Solution for exercise 2">
+
+1. Minor. There is something new, and the script still works.
+2. Major. The script calls `has_passed` with one argument, which would now fail. If you give the second argument a default value, the script still works and the change is minor.
+3. Patch, in most cases. If you know that other programs compare the text of the message, treat it as a change that can break them.
+
+</Question>
+
+**Exercise 3.** A library that other people install has `dependencies = ["requests==2.32.5"]`. Explain to its author what can go wrong, and suggest a better line. Where would the exact version be useful?
+
+### Adding to the package
+
+**Exercise 4.** Write `highest(marks)` and make it available with `from student_marks import highest`. Test it with an ordinary list, one mark and an empty list. Do you have to install the project again?
+
+**Exercise 5.** Add an option `--version` to the command. It should print the name and the installed version.
+
+<Question ask="Solution for exercise 5">
+
+Import `version` at the top of `cli.py`.
+
+```python title="At the top of cli.py"
+from importlib.metadata import version
+```
+
+Add the option before the line with `parse_args`.
+
+```python title="Inside main"
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {version('student-marks')}",
+    )
+```
+
+`argparse` puts the name of the command in place of `%(prog)s`. With `action="version"` it prints the text and stops, so it does not ask for marks. You changed only Python code, so you do not have to install again.
+
+```bash
+student-marks --version
+```
+
+```text title="Output"
+student-marks 0.1.0
+```
+
+</Question>
+
+**Exercise 6.** Add an option `--pass-mark` with 40 as its default. Change `has_passed` so that it accepts the pass mark, without breaking programs that call it with one argument. What exit code do you get for `--pass-mark ten`?
+
+### Building
+
+**Exercise 7.** Add the line `*.txt` to `.gitignore` and build again. Which file is missing from the wheel? Does `student-marks 30 45` still work for you? Correct `.gitignore` so that other text files are ignored and this one is kept.
+
+<Question ask="Solution for exercise 7">
+
+`rule.txt` is missing from the wheel. The command still works for you, because the editable install reads the file from your folder. In an environment with the wheel it would fail.
+
+Add an exception below the line. An exclamation mark keeps a file that an earlier line ignored.
+
+```text title="At the end of .gitignore"
+*.txt
+!src/student_marks/rule.txt
+```
+
+Build once more and look at the list of files to check it.
+
+</Question>
+
+**Exercise 8.** Package a program from an earlier chapter, such as the contact book. Give it a command, build a wheel and try it in a clean environment. Where should the contacts be saved, and why not inside the package?
+
+## 17.18 Challenge: version 0.2.0
+
+Riya likes the prompt shelf and wants to use her own prompts as well. Make version 0.2.0.
+
+1. The command has an option `--folder` with the path of a folder of text files.
+2. If a name is in her folder, use that prompt. If it is not, use the one in the package.
+3. `prompt-shelf --list` prints all the names. It does not ask for a name or a text.
+4. A prompt without the marker `{text}` is an error with a clear message.
+5. A program written for version 0.1.0 still works without any changes.
+
+Write the tests first. Then build the wheel, install it in the `reader` environment and run `reader.py` again without editing it. Why is this version 0.2.0 and not 0.1.1?
+
+<Question ask="Hint: how can fill() stay the same for old programs?">
+  Give it a third parameter with a default value, such as `folder=None`. Old programs do not pass it, so they get the prompts in the package. Use `tmp_path` in the tests to make a folder for Riya.
+</Question>
+
+## 17.19 Further reading
+
+- [Packaging Python projects](https://packaging.python.org/en/latest/tutorials/packaging-projects/), the official tutorial, which ends with an upload to TestPyPI.
+- [Writing your pyproject.toml](https://packaging.python.org/en/latest/guides/writing-pyproject-toml/), for every field in the `[project]` section.
+- [src layout and flat layout](https://packaging.python.org/en/latest/discussions/src-layout-vs-flat-layout/), for the arguments on both sides.
+- [Local project installs](https://pip.pypa.io/en/stable/topics/local-project-installs/), for how pip handles an editable install.
+- [importlib.resources](https://docs.python.org/3.13/library/importlib.resources.html), for reading files inside a package.
+- [Semantic Versioning](https://semver.org/), for the exact rules.
+- [uv](https://docs.astral.sh/uv/), for installing and using it.
+
+## 17.20 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="Why did the import work for you and fail for Riya?">
+  Python looks in the current folder and in the places where packages are installed. You were in the folder with the file. Riya was somewhere else, and nothing was installed.
+</Question>
+<Question ask="What is the difference between student-marks and student_marks?">
+  The first is the distribution package, the name that pip uses. The second is the import package, the name that you write in Python code.
+</Question>
+<Question ask="Why is it useful that you cannot import from src straight away?">
+  You have to install the project first. You then test it in the same way that other people use it, and a mistake in the packaging shows up early.
+</Question>
+<Question ask="You add a command to pyproject.toml, and the terminal cannot find it. Why?">
+  pip creates the command when it installs the project. Run `python -m pip install -e .` again.
+</Question>
+<Question ask="Why are ranges better than exact versions in pyproject.toml?">
+  Other packages in the same environment may need the same dependency. A range lets pip find a version that suits all of them. Exact versions belong in a requirements or lock file.
+</Question>
+<Question ask="A program reads its file with open('rule.txt'). When does that fail?">
+  It fails whenever the user is in a folder that does not contain the file. Use `importlib.resources` to find the file inside the package.
+</Question>
+<Question ask="What is in a wheel, and what else is in a source distribution?">
+  The wheel has the package and the facts about it, ready to be installed. The source distribution also has the rest of the project, such as the tests and `pyproject.toml`.
+</Question>
+<Question ask="All your tests pass. Why try the wheel in a new environment?">
+  Your tests use the files in your folder. A file can be missing from the wheel, or you may have forgotten to list a dependency that you happen to have installed.
+</Question>
+<Question ask="How can an API key end up in a file that you share?">
+  A build can put any file in the project folder that is not ignored into the source distribution. Keep keys out of the project and look at the list of files before you share.
+</Question>
+<Question ask="A model suggests a package that you have never heard of. What do you do?">
+  Check that it exists, that the spelling is right and that the project's own website points to it. Look at who maintains it. Installing or importing it lets its code run with your permissions.
+</Question>
+
+This is the end of Phase 01. You can write a program, find its mistakes, test it, keep its history and give it to someone else. The next phase, Mathematics, Data Science and Machine Learning, uses all of that to work with data.
