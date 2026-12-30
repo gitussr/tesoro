@@ -33,6 +33,8 @@ export interface WorldEvents {
   arrive(stop: Stop): void;
   leave(): void;
   collect(found: number, total: number): void;
+  /** The reader has moved the view away from the robot, or it is back. */
+  look(away: boolean): void;
 }
 export interface World {
   canvas: HTMLCanvasElement;
@@ -40,6 +42,8 @@ export interface World {
   update(done: Set<string>, place?: boolean): void;
   /** Drives to a stop by itself. */
   goTo(id: string): void;
+  /** Closer, further away, or back to the robot. */
+  zoom(way: -1 | 0 | 1): void;
 }
 
 interface Land { x: number; z: number; width: number; depth: number }
@@ -51,6 +55,8 @@ const SPEED = 7;
 const LANDING = 1.5;
 /** The robot parks in front of a stop, so that it does not hide it. */
 const FRONT = 1.5;
+/** How close and how far the view can go. */
+const [NEAREST, FURTHEST] = [0.42, 2.2];
 
 function markTexture(text: string, color: string) {
   const canvas = document.createElement('canvas');
@@ -79,7 +85,7 @@ export function createWorld(islands: Island[], events: WorldEvents): World {
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.radius = 4;
-  Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, far: 40 });
+  Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, far: 90 });
   scene.add(sky, sun, sun.target);
 
   /* ---------- Land ---------- */
@@ -209,6 +215,13 @@ export function createWorld(islands: Island[], events: WorldEvents): World {
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const keys = new Set<string>();
   const view = new Vector3();
+  /** The place on the ground that the camera looks at, and its distance. Both glide to where they should be. */
+  const focus = new Vector3();
+  let reach = 1;
+  let gliding = false;
+  /** What the reader chose: how far from the robot, and how close. */
+  const pan = new Vector2();
+  let zoom = 1;
   let path: { x: number; z: number }[] = [];
   let near: Placed | undefined;
   let next: Placed | undefined;
@@ -220,6 +233,9 @@ export function createWorld(islands: Island[], events: WorldEvents): World {
   /** Seconds left of the landing, when the robot falls out of the sky. */
   let landing = calm.matches ? 0 : LANDING;
   let found = 0;
+  /** The fingers, or the mouse, on the world. */
+  const fingers = new Map<number, { x: number; y: number }>();
+  let dragging = false;
   const expression: Face = { ...calmFace };
 
   const inside = ({ x, z, width, depth }: Land, px: number, pz: number, margin: number, reach = -margin) =>
@@ -254,6 +270,7 @@ export function createWorld(islands: Island[], events: WorldEvents): World {
       here += forward ? 1 : -1;
     }
     path.push(target);
+    recentre();
     if (calm.matches) {
       robot.position.set(target.x, 0, target.z);
       path = [];
@@ -270,16 +287,86 @@ export function createWorld(islands: Island[], events: WorldEvents): World {
   function aim(snap = false) {
     const wide = camera.aspect > 1.3;
     // Starts close to the ground and pulls back while the robot lands.
-    const zoom = 1 - MathUtils.smootherstep(landing / LANDING, 0, 1) * 0.45;
-    const distance = (wide ? 1 : 1.12) * zoom;
+    const fall = 1 - MathUtils.smootherstep(landing / LANDING, 0, 1) * 0.45;
     view.set(robot.position.x * (wide ? 0.4 : 1), 0, robot.position.z - 1);
-    const rate = snap || calm.matches ? 1 : 0.09;
-    camera.position.x += (view.x - camera.position.x) * rate;
-    camera.position.y = 9.6 * distance;
-    camera.position.z += (view.z + 10.5 * distance - camera.position.z) * rate;
-    camera.lookAt(camera.position.x, 0, camera.position.z - 10.5 * distance);
-    sun.position.set(camera.position.x - 6, 14, camera.position.z);
-    sun.target.position.set(camera.position.x, 0, camera.position.z - 10);
+    const [baseX, baseZ] = [view.x, view.z];
+    view.x = MathUtils.clamp(baseX + pan.x, bounds.left, bounds.right);
+    view.z = MathUtils.clamp(baseZ + pan.y, bounds.back, bounds.front);
+    if (pan.x || pan.y) pan.set(view.x - baseX, view.z - baseZ);
+    const rate = snap || calm.matches ? 1 : pan.x || pan.y || Math.abs(zoom - reach) > 0.01 ? 0.2 : 0.09;
+    focus.lerp(view, rate);
+    reach += (zoom - reach) * rate;
+    gliding = focus.distanceTo(view) > 0.01 || Math.abs(zoom - reach) > 0.002;
+    const distance = (wide ? 1 : 1.12) * fall * reach;
+    camera.position.set(focus.x, 9.6 * distance, focus.z + 10.5 * distance);
+    camera.lookAt(focus);
+    camera.updateMatrixWorld();
+    // The shadows cover what is in view.
+    const cover = Math.max(1, reach);
+    sun.target.position.copy(focus);
+    sun.position.set(focus.x - 6 * cover, 14 * cover, focus.z + 10 * cover);
+    if (Math.abs(sun.shadow.camera.right - 13 * cover) > 0.1) {
+      Object.assign(sun.shadow.camera, { left: -13 * cover, right: 13 * cover, top: 13 * cover, bottom: -13 * cover });
+      sun.shadow.camera.updateProjectionMatrix();
+    }
+  }
+
+  /* ---------- The view of the reader ---------- */
+
+  const bounds = {
+    left: Math.min(...lands.map(({ x, width }) => x - width / 2)),
+    right: Math.max(...lands.map(({ x, width }) => x + width / 2)),
+    back: edge,
+    front: 0,
+  };
+  function recentre() {
+    pan.set(0, 0);
+    events.look(false);
+  }
+  const ray = new Raycaster();
+  function point(clientX: number, clientY: number) {
+    const { left, top, width, height } = canvas.getBoundingClientRect();
+    ray.setFromCamera(new Vector2(((clientX - left) / width) * 2 - 1, 1 - ((clientY - top) / height) * 2), camera);
+  }
+  /** The place on the ground below the pointer. */
+  function ground(clientX: number, clientY: number) {
+    point(clientX, clientY);
+    const { origin, direction } = ray.ray;
+    return origin.clone().addScaledVector(direction, -origin.y / direction.y);
+  }
+  /** The ground stays below the finger. */
+  function moveView(fromX: number, fromY: number, toX: number, toY: number) {
+    const shift = ground(fromX, fromY).sub(ground(toX, toY));
+    const [x, z] = [MathUtils.clamp(view.x + shift.x, bounds.left, bounds.right) - view.x, MathUtils.clamp(view.z + shift.z, bounds.back, bounds.front) - view.z];
+    pan.x += x;
+    pan.y += z;
+    focus.x += x;
+    focus.z += z;
+    aim();
+    events.look(true);
+    wake();
+  }
+  /** Goes closer to a place, which stays where it is on the screen. Says whether anything changed. */
+  function zoomTo(factor: number, place = focus.clone()) {
+    const wanted = MathUtils.clamp(zoom * factor, NEAREST, FURTHEST);
+    if (Math.abs(wanted - zoom) < 0.001) return false;
+    zoom = wanted;
+    const target = place.clone().lerp(focus, zoom / reach);
+    // On the robot itself, the view keeps following it.
+    if (pan.x || pan.y || target.distanceTo(focus) > 0.01) {
+      pan.x += target.x - view.x;
+      pan.y += target.z - view.z;
+      view.copy(target);
+      events.look(true);
+    }
+    wake();
+    return true;
+  }
+  function zoomBy(way: -1 | 0 | 1) {
+    if (way) return void zoomTo(way > 0 ? 0.72 : 1 / 0.72);
+    zoom = 1;
+    recentre();
+    wake();
   }
 
   function step(delta: number, time: number) {
@@ -354,7 +441,7 @@ export function createWorld(islands: Island[], events: WorldEvents): World {
     face.draw(expression, live && live % 3.4 < 0.13 ? 0.1 : 1);
 
     for (const { bot, gem, group } of stops) {
-      if (bot && Math.abs(group.position.z - robot.position.z) < 22) {
+      if (bot && Math.abs(group.position.z - focus.z) < 22 * Math.max(1, reach)) {
         bot.move(live);
         // Everyone turns to the visitor.
         group.rotation.y = MathUtils.damp(group.rotation.y, MathUtils.clamp(Math.atan2(robot.position.x - group.position.x, robot.position.z - group.position.z), -0.9, 0.9), 4, delta);
@@ -368,7 +455,7 @@ export function createWorld(islands: Island[], events: WorldEvents): World {
       token.rotation.y = live * 2.5 + index;
       token.position.y = 0.55 + Math.sin(live * 3 + index) * 0.09;
     });
-    for (const item of nature) if (Math.abs(item.group.position.z - robot.position.z) < 26) item.move(live);
+    for (const item of nature) if (Math.abs(item.group.position.z - focus.z) < 26 * Math.max(1, reach)) item.move(live);
     clouds.forEach((cloud, index) => (cloud.position.y += Math.sin(live * 0.6 + index) * 0.002));
     arrow.visible = !!next && next !== near;
     if (next) {
@@ -379,7 +466,7 @@ export function createWorld(islands: Island[], events: WorldEvents): World {
   }
 
   function draw(time: number) {
-    const busy = path.length > 0 || keys.size > 0 || hop > 0 || landing > 0;
+    const busy = path.length > 0 || keys.size > 0 || hop > 0 || landing > 0 || gliding || fingers.size > 0;
     // Idle movement is slow, so half of the frames are enough.
     if (last && !busy && time - last < 28) {
       frame = requestAnimationFrame(draw);
@@ -390,7 +477,7 @@ export function createWorld(islands: Island[], events: WorldEvents): World {
     const moving = step(delta, time / 1000);
     aim();
     renderer.render(scene, camera);
-    frame = onScreen && (moving || !calm.matches) ? requestAnimationFrame(draw) : 0;
+    frame = onScreen && (moving || gliding || !calm.matches) ? requestAnimationFrame(draw) : 0;
   }
   function wake() {
     if (frame || !onScreen) return;
@@ -429,10 +516,53 @@ export function createWorld(islands: Island[], events: WorldEvents): World {
 
   /* ---------- Controls ---------- */
 
-  const ray = new Raycaster();
+  // The mouse moves the view, and so does a finger that starts sideways: up and down scrolls the page.
+  // Two fingers move and zoom.
+  canvas.addEventListener('pointerdown', ({ pointerId, clientX, clientY, button }) => {
+    if (button) return;
+    if (!fingers.size) dragging = false;
+    fingers.set(pointerId, { x: clientX, y: clientY });
+  });
+  canvas.addEventListener('pointermove', ({ pointerId, pointerType, clientX, clientY }) => {
+    const finger = fingers.get(pointerId);
+    if (!finger) return;
+    const other = [...fingers].find(([id]) => id !== pointerId)?.[1];
+    if (!dragging) {
+      const [x, y] = [Math.abs(clientX - finger.x), Math.abs(clientY - finger.y)];
+      if (!other && (Math.hypot(x, y) < 7 || (pointerType === 'touch' && y > x))) return;
+      dragging = true;
+      canvas.dataset.dragging = '';
+    }
+    canvas.setPointerCapture(pointerId);
+    if (other) {
+      const [x, y] = [(clientX + other.x) / 2, (clientY + other.y) / 2];
+      moveView((finger.x + other.x) / 2, (finger.y + other.y) / 2, x, y);
+      const [before, after] = [Math.hypot(finger.x - other.x, finger.y - other.y), Math.hypot(clientX - other.x, clientY - other.y)];
+      if (before > 10 && after > 10) zoomTo(before / after, ground(x, y));
+    } else moveView(finger.x, finger.y, clientX, clientY);
+    fingers.set(pointerId, { x: clientX, y: clientY });
+  });
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+    canvas.addEventListener(name, ({ pointerId }) => {
+      fingers.delete(pointerId);
+      if (!fingers.size) delete canvas.dataset.dragging;
+    });
+  }
+  canvas.addEventListener('pointerleave', ({ pointerId }) => fingers.delete(pointerId));
+  for (const name of ['touchstart', 'touchmove'] as const) {
+    canvas.addEventListener(name, (event) => event.touches.length > 1 && event.cancelable && event.preventDefault(), { passive: false });
+  }
+  // The wheel belongs to the page until the reader has clicked the world, and again at the ends of the zoom.
+  canvas.addEventListener('wheel', (event) => {
+    if (!event.ctrlKey && document.activeElement !== canvas) return;
+    const turn = MathUtils.clamp(event.deltaY * (event.deltaMode ? 30 : 1), -240, 240);
+    if (zoomTo(Math.exp(turn * (event.ctrlKey ? 0.006 : 0.0016)), ground(event.clientX, event.clientY)) || event.ctrlKey) event.preventDefault();
+  }, { passive: false });
+
   canvas.addEventListener('click', ({ clientX, clientY }) => {
-    const { left, top, width, height } = canvas.getBoundingClientRect();
-    ray.setFromCamera(new Vector2(((clientX - left) / width) * 2 - 1, 1 - ((clientY - top) / height) * 2), camera);
+    // The end of a drag is not a tap.
+    if (dragging) return void (dragging = false);
+    point(clientX, clientY);
     const hit = ray.intersectObjects(stops.map(({ group }) => group))[0];
     if (hit) {
       const placed = stops.find(({ group }) => {
@@ -446,15 +576,18 @@ export function createWorld(islands: Island[], events: WorldEvents): World {
       hop = 0.6;
       return wake();
     }
-    const { origin, direction } = ray.ray;
-    const far = -origin.y / direction.y;
-    drive(origin.x + direction.x * far, origin.z + direction.z * far);
+    const { x, z } = ground(clientX, clientY);
+    drive(x, z);
   });
 
   const names: Record<string, string> = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
   canvas.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const way = ({ '+': 1, '=': 1, '-': -1, '0': 0 } as const)[event.key];
+    if (way !== undefined) return zoomBy(way);
     const key = names[event.code];
-    if (!key || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!key) return;
+    if (pan.x || pan.y) recentre();
     // Only while the world has the focus. Elsewhere the arrows scroll the page.
     event.preventDefault();
     keys.add(key);
@@ -465,6 +598,7 @@ export function createWorld(islands: Island[], events: WorldEvents): World {
 
   return {
     canvas,
+    zoom: zoomBy,
     update(done, place = false) {
       for (const { stop, gem } of stops) if (gem) gem.visible = done.has(stop.id);
       next = stops.find(({ stop }) => !stop.bot && !done.has(stop.id));

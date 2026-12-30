@@ -1,22 +1,126 @@
 ---
+/** The end of every page: SORO sweeps the last meadow, and below it lies everything one needs next. */
+import { ArrowRight, Gamepad2 } from '@lucide/astro';
+import Buddy from '@/components/quest/Buddy.astro';
 import { site } from '@/config/site';
+import Logo from './Logo.astro';
+
+const links = [...site.navigation, { label: 'GitHub', href: site.repository }];
 ---
 
-<footer class="bg-[var(--lilac)]">
-  <div
-    class="mx-auto max-w-page items-center justify-between gap-x-8 px-4 py-4 text-sm text-muted sm:px-6 lg:flex"
-  >
-    <p>{site.name}. LLM engineering from first principles.</p>
-    <nav aria-label="Footer" class="mt-1 grid grid-cols-2 gap-x-6 sm:flex sm:flex-wrap lg:mt-0">
-      {
-        [...site.navigation, { label: 'Source on GitHub', href: site.repository }].map(
-          ({ label, href }) => (
-            <a href={href} class="flex min-h-11 items-center hover:text-text hover:underline">
-              {label}
-            </a>
-          ),
-        )
-      }
-    </nav>
+<footer>
+  <div class="meadow" aria-hidden="true">
+    <svg viewBox="0 0 1200 80" preserveAspectRatio="none">
+      <path class="far" d="M0 46C190 8 390 6 610 34s410 30 590-6v52H0z" />
+      <path class="near" d="M0 62C240 26 470 40 690 54s350 14 510-10v36H0z" />
+    </svg>
+    <div class="sweeper"><Buddy tasks={['sweep', 'inspect']} mood="happy" class="w-full" /></div>
+  </div>
+
+  <div class="ground">
+    <div class="inner">
+      <div class="top">
+        <div class="brand">
+          <Logo />
+          <p>Learn how AI works by building it.</p>
+        </div>
+        <a class="play" href="/garage">
+          <Gamepad2 size={21} stroke-width={2.5} aria-hidden="true" />
+          Play in the garage
+          <ArrowRight size={18} stroke-width={2.7} aria-hidden="true" />
+        </a>
+      </div>
+
+      <nav aria-label="Footer">
+        {links.map(({ label, href }) => <a href={href}>{label}</a>)}
+      </nav>
+
+      <p class="credit">
+        <span>&copy; 2026</span>
+        <span>Developed by <a href="https://chiranjitkarmakar.com">Chiranjit Karmakar</a></span>
+      </p>
+    </div>
   </div>
 </footer>
+
+<style>
+  footer {
+    --deep: #173fae;
+    margin-top: clamp(24px, 5vw, 56px);
+    color: #fff;
+  }
+
+  .meadow { position: relative; height: clamp(56px, 8vw, 88px); }
+  .meadow > svg { display: block; width: 100%; height: 100%; }
+  .far { fill: #bfe8b8; }
+  .near { fill: #86cf86; }
+  :global([data-theme='dark']) .far { fill: #1d4a3a; }
+  :global([data-theme='dark']) .near { fill: #2b6a4b; }
+  .sweeper {
+    position: absolute;
+    right: max(24px, calc(50% - 34rem));
+    bottom: 2px;
+    width: clamp(68px, 9vw, 92px);
+  }
+
+  .ground {
+    background: linear-gradient(#2456d4, var(--deep));
+    box-shadow: inset 0 5px 0 #5aa55f;
+  }
+  :global([data-theme='dark']) .ground {
+    background: linear-gradient(#1b409f, #122b70);
+    box-shadow: inset 0 5px 0 #1f4f38;
+  }
+  .inner { max-width: 80rem; margin-inline: auto; padding: 32px clamp(16px, 4vw, 24px) max(16px, env(safe-area-inset-bottom)); }
+
+  .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px 32px; }
+  .brand :global(a) { width: fit-content; gap: 8px; color: #fff; font-size: 1.625rem; font-weight: 800; letter-spacing: -0.05em; }
+  .brand :global(svg) { width: 40px; height: 40px; }
+  .brand p { margin-top: 4px; font-size: 1rem; font-weight: 600; }
+
+  .play {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    min-height: 50px;
+    margin-bottom: 5px;
+    padding: 8px 20px;
+    border-radius: 16px;
+    background: linear-gradient(#ffe07a, #ffd03d 55%);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.6), 0 5px 0 #b57f0c;
+    color: #2c2000;
+    font-size: 1rem;
+    font-weight: 800;
+  }
+
+  nav { display: flex; flex-wrap: wrap; gap: 0 28px; margin-top: 22px; }
+  nav a { display: inline-flex; align-items: center; min-height: 44px; font-size: 0.9375rem; font-weight: 700; }
+
+  .credit {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 12px;
+    margin-top: 14px;
+    padding-top: 10px;
+    border-top: 1px solid rgb(255 255 255 / 0.24);
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+  .credit a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 800; text-decoration: underline; text-decoration-color: #ffd03d; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+
+  nav a:hover, .credit a:hover { color: #ffe07a; }
+  footer a:focus-visible, .brand :global(a:focus-visible) { outline: 3px solid #fff; outline-offset: 4px; border-radius: 8px; }
+  .play:focus-visible { outline-offset: 8px; border-radius: 16px; }
+  .play:active { transform: translateY(4px); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4), 0 1px 0 #b57f0c; }
+
+  @media (width < 40rem) {
+    .inner { padding-top: 26px; }
+    .play { width: 100%; }
+    nav { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .play { transition: transform 0.12s ease-out, box-shadow 0.12s ease-out; }
+  }
+</style>

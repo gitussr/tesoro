@@ -3,6 +3,7 @@
  * A 3D world to drive through. The card under it holds a real link to the stop that the robot has
  * reached. Pages that use it also offer the same links as a plain list.
  */
+import { LocateFixed, Minus, Plus } from '@lucide/astro';
 import type { Island } from '@/lib/world';
 
 interface Props {
@@ -18,6 +19,11 @@ const { islands, label, progress, class: className } = Astro.props;
 <div class:list={['world-frame', className]} data-world={JSON.stringify(islands)} data-world-progress={progress} data-world-label={label} data-pagefind-ignore>
   <div class="scene" data-world-scene><p class="loading">SORO is on the way…</p></div>
   <slot />
+  <div class="lenses" data-world-lenses hidden>
+    <button type="button" data-lens="1" aria-label="Zoom in"><Plus size={20} stroke-width={2.6} aria-hidden="true" /></button>
+    <button type="button" data-lens="-1" aria-label="Zoom out"><Minus size={20} stroke-width={2.6} aria-hidden="true" /></button>
+    <button type="button" data-lens="0" aria-label="Back to SORO" hidden><LocateFixed size={20} stroke-width={2.4} aria-hidden="true" /></button>
+  </div>
   <p class="tokens" data-world-tokens hidden></p>
   <div class="card" data-world-card>
     <p class="min-w-0 flex-1" role="status">
@@ -37,7 +43,8 @@ const { islands, label, progress, class: className } = Astro.props;
     box-shadow: 0 0 0 1px var(--border), 0 8px 24px -14px rgb(25 65 100 / 0.22);
   }
   .world-frame .scene { height: clamp(22rem, 60svh, 40rem); }
-  .world-frame .scene canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; cursor: pointer; }
+  .world-frame .scene canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; cursor: grab; }
+  .world-frame .scene canvas[data-dragging] { cursor: grabbing; }
   .world-frame .scene canvas:focus-visible { outline: 3px solid var(--accent); outline-offset: -5px; border-radius: 24px; }
   [data-theme='dark'] .world-frame {
     background: linear-gradient(160deg, #204762, #132a44 68%, #15233b);
@@ -48,6 +55,15 @@ const { islands, label, progress, class: className } = Astro.props;
     .world-frame .scene { height: clamp(20rem, 54svh, 32rem); }
   }
   .world-frame .loading { display: grid; place-items: center; height: 100%; font-weight: 700; }
+  .world-frame .lenses { position: absolute; z-index: 2; top: 0.75rem; left: 0.75rem; display: grid; gap: 0.625rem; }
+  .world-frame .lenses[hidden], .world-frame .lenses [hidden] { display: none; }
+  .world-frame .lenses button {
+    display: grid; place-items: center; width: 44px; height: 44px;
+    border-radius: 14px; background: var(--quiet); color: var(--on-quiet);
+    box-shadow: 0 4px 0 color-mix(in srgb, var(--quiet) 70%, #14307f);
+  }
+  .world-frame .lenses button:active { transform: translateY(3px); box-shadow: 0 1px 0 color-mix(in srgb, var(--quiet) 70%, #14307f); }
+  .world-frame .lenses button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
   .world-frame .tokens {
     position: absolute; z-index: 2; top: 0.875rem; right: 0.875rem;
     display: flex; align-items: center; gap: 0.4rem;
@@ -112,6 +128,8 @@ const { islands, label, progress, class: className } = Astro.props;
   for (const frame of document.querySelectorAll<HTMLElement>('[data-world]')) {
     const find = <T extends HTMLElement>(name: string) => frame.querySelector<T>(`[data-world-${name}]`)!;
     const [scene, kind, title, tokens] = [find('scene'), find('kind'), find('title'), find('tokens')];
+    const lenses = find('lenses');
+    const back = lenses.querySelector<HTMLButtonElement>('[data-lens="0"]')!;
     const enter = find<HTMLAnchorElement>('enter');
     const drive = find<HTMLButtonElement>('next');
     const progress = frame.dataset.worldProgress!;
@@ -155,6 +173,10 @@ const { islands, label, progress, class: className } = Astro.props;
         tokens.textContent = `${found} of ${total}`;
         if (isSoundOn()) blip(found);
       },
+      look(away: boolean) {
+        if (!away && document.activeElement === back) world?.canvas.focus({ preventScroll: true });
+        back.hidden = !away;
+      },
     };
 
     frame.addEventListener('click', () => isSoundOn() && unlock(), { capture: true });
@@ -165,6 +187,10 @@ const { islands, label, progress, class: className } = Astro.props;
     drive.addEventListener('click', () => {
       const next = upcoming();
       if (next) world?.goTo(next.id);
+    });
+    lenses.addEventListener('click', (event) => {
+      const button = (event.target as Element).closest<HTMLElement>('[data-lens]');
+      if (button) world?.zoom(Number(button.dataset.lens) as -1 | 0 | 1);
     });
     document.addEventListener('tesoro:progress', () => {
       world?.update(done(), true);
@@ -180,9 +206,10 @@ const { islands, label, progress, class: className } = Astro.props;
         world = createWorld(islands, events);
         world.canvas.tabIndex = 0;
         world.canvas.setAttribute('role', 'application');
-        world.canvas.setAttribute('aria-label', frame.dataset.worldLabel!);
+        world.canvas.setAttribute('aria-label', `${frame.dataset.worldLabel} Plus and minus zoom, 0 goes back to SORO.`);
         world.update(done(), true);
         scene.replaceChildren(world.canvas);
+        lenses.hidden = false;
       } catch (error) {
         // No WebGL, or the file did not arrive: open the plain list.
         console.warn('The 3D world could not start', error);
