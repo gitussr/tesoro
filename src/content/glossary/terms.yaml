@@ -509,6 +509,60 @@ wildcard:
   learn: phase-01/developer-tools/the-terminal#146-which-files-mention-rahul
   related: [path, shell]
 
+branch:
+  term: Branch
+  definition: "A named line of work in a repository. You can commit to one branch without changing what is on another, and merge them later."
+  learn: phase-01/developer-tools/git#159-trying-a-second-answer
+  related: [commit, merge-conflict]
+
+commit:
+  term: Commit
+  definition: "A saved version of a project in its Git history, with the author, the date and a message that explains the change."
+  learn: phase-01/developer-tools/git#152-whose-change-was-it
+  related: [repository, staging-area]
+
+diff:
+  term: Diff
+  definition: "A comparison that shows which lines you would remove and add to get from one version of a file to another."
+  learn: phase-01/developer-tools/git#154-which-edit-will-you-commit
+  related: [commit, staging-area]
+
+merge-conflict:
+  term: Merge conflict
+  definition: "What happens when two branches change the same place in a file and Git cannot combine them by itself. A person chooses what to keep."
+  learn: phase-01/developer-tools/git#1510-two-versions-of-the-same-line
+  related: [branch, commit]
+
+pull-request:
+  term: Pull request
+  definition: "A request on a site such as GitHub to merge the work on one branch into another. Other people can read and discuss the changes first."
+  learn: phase-01/developer-tools/git#1513-sharing-a-project-on-github
+  related: [branch, remote]
+
+remote:
+  term: Remote
+  definition: "Another copy of a repository whose address Git keeps under a short name, such as `origin`. You push commits to it and fetch commits from it."
+  learn: phase-01/developer-tools/git#1511-a-second-copy-on-the-same-computer
+  related: [repository, pull-request]
+
+repository:
+  term: Repository
+  definition: "A project together with the history that Git keeps for it. On your computer, that history is in a hidden folder called `.git`."
+  learn: phase-01/developer-tools/git#153-the-first-two-marks
+  related: [commit, version-control]
+
+staging-area:
+  term: Staging area
+  definition: "The version of a project that you are preparing for the next commit. `git add` puts the current contents of a file there."
+  learn: phase-01/developer-tools/git#153-the-first-two-marks
+  related: [commit, diff]
+
+version-control:
+  term: Version control
+  definition: "Keeping a record of the changes to a project, so that you can see what changed and why, and undo it. Git is the most widely used tool for this."
+  learn: phase-01/developer-tools/git#151-where-did-the-half-mark-go
+  related: [repository, commit]
+
 # ---------- Mathematics, data and machine learning ----------
 
 classification:

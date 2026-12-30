@@ -1,0 +1,1199 @@
+---
+title: Git
+description: How to find the change that broke a program, undo just that change and bring two people's work together without losing either person's edits.
+chapter: 15
+difficulty: beginner
+studyTime: 5–7 hours
+prerequisites: [Chapter 14]
+tags: [git, version-control, branches, github, collaboration]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Keep several versions of a program under one file name.
+- Choose which edits to save together and check them before you commit.
+- Find the line that changed an answer and the reason someone changed it.
+- Leave a virtual environment and private settings out of a project you share.
+- Decide how to undo a change according to who already has it.
+- Try an idea on a branch and bring it back into the main program.
+- Settle a disagreement between two versions of the same line.
+- Exchange commits with a second copy of the project.
+- Check that someone starting with just your files can run the program.
+
+You should already be able to change folders and run a Python program from the terminal. If not, start with [Chapter 14](/docs/phase-01/developer-tools/the-terminal).
+
+## 15.1 Where did the half mark go?
+
+Yesterday Rahul's marks of 78 and 85 gave him an average of 81.5. Today the program gives him 81. Since yesterday you have changed the heading, tried to shorten the answer and added another line to the report. Nobody remembers which edit cost Rahul half a mark.
+
+You have `results.py`, `results_final.py` and `results_final2.py`. Which one gave you 81.5? If you go back to that copy, will you lose the new line too?
+
+Keep one file and save a record each time you have a change worth keeping. Give each change a short message. Then you can read the messages, look at just the lines that changed and undo one change in the middle. Keeping that record is called **version control**.
+
+Git keeps the record on your computer. GitHub is a website where you can keep a copy and work with other people.
+
+### Do you have Git?
+
+Open a terminal as in [section 14.2](/docs/phase-01/developer-tools/the-terminal#142-who-reads-the-command). Try this in PowerShell on Windows, zsh on macOS or bash on Linux.
+
+```bash
+git --version
+```
+
+```text title="Example output"
+git version 2.51.0.windows.1
+```
+
+If you get a version number, you have Git. Use a recent version for these examples. If the shell cannot find the command, try the following.
+
+- On Windows, get Git for Windows from [the Git website](https://git-scm.com/downloads).
+- On macOS, running the command can offer to install the Command Line Tools. You can also ask for them with `xcode-select --install`.
+- On Linux, use your distribution's package manager to install the package `git`.
+
+Open a new terminal and check the version again. You can do the whole project without an account or an internet connection once you have Git and Python.
+
+## 15.2 Whose change was it?
+
+When you ask Git to record a version, you make a **commit**. Each commit you make carries your name and email address. If you make the history public, those go with it.
+
+Choose what you are willing to share. On GitHub you can use the [noreply address in your email settings](https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address). Copy the address GitHub gives you. Changing the setting in Git later leaves the old commits as they were.
+
+Here is what Priya enters. Use your own details. Enter one command at a time.
+
+```bash
+git config --global user.name "Priya"
+git config --global user.email "priya@example.com"
+git config --global init.defaultBranch main
+```
+
+Use `--global` once for your user account on this computer. These settings apply across your projects unless a project has its own setting. The last line gives the first line of work in a new project the name `main`. You will make a second one in section 15.9.
+
+### Where do you write the message?
+
+You can put a short message on the command line with `-m`. When Git needs you to write one and you leave it out, Git opens an editor. To see which command it plans to use, try this.
+
+```bash
+git var GIT_EDITOR
+```
+
+If you already use `code` to open VS Code from the terminal, you can set `git config --global core.editor "code --wait"`. With `--wait`, Git waits for you to save and close the message tab. The environment variable `GIT_EDITOR` takes precedence if you have set it.
+
+<Callout type="tip" title="Are you in Vim?">
+  If you see rows of `~` and typing seems to do nothing, you may be in Vim. Press i, type your message, press Esc, type `:wq` and press Enter to save and leave. To leave Vim and tell Git the editor failed, press Esc, type `:cq` and press Enter.
+</Callout>
+
+## 15.3 The first two marks
+
+Start in a folder outside any other Git project. Choose a new name if `git-practice` already exists. Keep this terminal open as you work.
+
+```bash
+mkdir git-practice
+cd git-practice
+mkdir marks
+cd marks
+git init
+```
+
+You now have a **repository**. Git keeps the history and its own settings in a hidden folder called `.git` inside `marks`. Look for it.
+
+```bash title="Windows (PowerShell)"
+ls -Force
+```
+
+```bash title="macOS and Linux"
+ls -a
+```
+
+Leave `.git` alone. The folder where you edit and run the program is your **working folder**. Save `results.py` in `marks`. Use your editor for all the files here. Save as UTF-8 and end the last line with Enter. Remember [what Windows PowerShell 5.1 writes with redirection](/docs/phase-01/developer-tools/the-terminal#147-where-does-the-answer-go). Git can treat that UTF-16 text as binary data and leave the lines out of a comparison.
+
+```python title="results.py"
+marks = [78, 85]
+average = sum(marks) / len(marks)
+print("Average:", average)
+```
+
+On macOS and Linux, use `python3` wherever you see `python` if that is how you run Python.
+
+```bash
+python results.py
+```
+
+```text title="Output"
+Average: 81.5
+```
+
+What does Git know so far?
+
+```bash
+git status
+```
+
+```text title="Example output"
+On branch main
+
+No commits yet
+
+Untracked files:
+  (use "git add <file>..." to include in what will be committed)
+	results.py
+
+nothing added to commit but untracked files present (use "git add" to track)
+```
+
+Read the reply from the top.
+
+1. `On branch main` gives the name you chose in section 15.2. A **branch** lets you continue from one version of the project. So far there is just one branch to work on.
+2. `No commits yet` tells you that you have no saved version to go back to.
+3. Under `Untracked files` you see `results.py`. Git sees the name. You have yet to ask it to keep the file.
+4. The line in parentheses suggests a command. The last line tells you that if you tried to make a commit now, there would be nothing in it.
+
+### Choosing the file
+
+Give `git add` the file name. Check the last part of the new reply from `git status`.
+
+```bash
+git add results.py
+git status
+```
+
+```text title="Example output"
+Changes to be committed:
+  (use "git rm --cached <file>..." to unstage)
+	new file:   results.py
+```
+
+Find the same file again. Under `Changes to be committed` you see `new file`. Git now tracks the file. You have put its present contents in the **staging area**, the version of the project you are preparing for the next commit.
+
+<Diagram
+  code={`flowchart TD
+  A["Working folder"] -->|"git add results.py"| B["Staging area"]
+  B -->|"git commit"| C["Commit in the repository"]`}
+  caption="When does Git take the copy of the file?"
+  description="Saving in the editor changes the working folder. Adding results.py puts that version in the staging area. Committing records the staged version in the history."
+/>
+
+<Callout type="note" title="Will LF be replaced by CRLF?">
+  Windows often uses two characters to end a line (CRLF). macOS and Linux usually use one (LF). Git may warn that it will convert one ending to the other when it next writes the file. Check the changes below. You can carry on if you see just the lines you meant to change.
+</Callout>
+
+### Checking the first version
+
+You have checked the names with `git status`. Now check the contents. Use both checks before every commit. If Git fills the screen and waits at `(END)`, press q to return to the shell.
+
+```bash
+git diff --staged
+```
+
+```text title="Example output"
+diff --git a/results.py b/results.py
+new file mode 100644
+index 0000000..7ad8c2a
+--- /dev/null
++++ b/results.py
+@@ -0,0 +1,3 @@
++marks = [78, 85]
++average = sum(marks) / len(marks)
++print("Average:", average)
+```
+
+Look at the three lines starting with `+` at the bottom. All three are new. There is no earlier file to compare them with. The line with `/dev/null` stands for that missing file.
+
+Make the commit. Your commit IDs, dates and paths will differ from the examples. Use the IDs from your own history in later commands.
+
+```bash
+git commit -m "Give Rahul the average of both tests"
+git status
+```
+
+```text title="Example output"
+[main (root-commit) 7fa2830] Give Rahul the average of both tests
+ 1 file changed, 3 insertions(+)
+ create mode 100644 results.py
+On branch main
+nothing to commit, working tree clean
+```
+
+The first line identifies the first or `root` commit on `main`. The next two lines count the file and the three lines you put in it and tell you that Git created an entry for `results.py`. A clean working tree means Git sees no changes to report. Check the history.
+
+```bash
+git log --oneline
+```
+
+```text title="Example output"
+7fa2830 Give Rahul the average of both tests
+```
+
+The letters and digits before the message are the start of the **commit ID**. Git calculates it from the contents of the commit, including the version it records, who made it, when and the message. Later commits also refer to earlier ones by ID. You can use a short beginning of an ID as long as it identifies just one object in your repository.
+
+## 15.4 Which edit will you commit?
+
+The teacher wants the student's name on the sheet. You also want to keep the answer you worked out by hand. In `marks`, save `answer.txt` with the single line `81.5`. In `results.py` change `"Average:"` to `"Rahul:"`.
+
+```bash
+git diff
+```
+
+```text title="Example output"
+diff --git a/results.py b/results.py
+index 7ad8c2a..4e7630b 100644
+--- a/results.py
++++ b/results.py
+@@ -1,3 +1,3 @@
+ marks = [78, 85]
+ average = sum(marks) / len(marks)
+-print("Average:", average)
++print("Rahul:", average)
+```
+
+A **diff** shows the lines you would remove and add to get from one version to another. Here `git diff` compares the staging area with your working folder. After the first commit the staged version still matches that commit.
+
+1. The first line names the file on both sides of the comparison. The `a/` and `b/` are labels. You have just one `results.py`.
+2. The `index` line gives short IDs for the two sets of file contents. These are different from commit IDs. The number `100644` describes an ordinary file here.
+3. The line with `---` names the old side. The one with `+++` names the new side.
+4. Between the two pairs of `@@` signs, `-1,3` means three old lines starting at line 1. The `+1,3` gives the same range in the new file.
+5. A space at the start marks a line that stayed the same. Read the line with `-` and then the one with `+`. Only the label changed.
+
+Where is `answer.txt`? An ordinary `git diff` leaves out untracked files. Stage just the change to the label.
+
+```bash
+git add results.py
+```
+
+### One file in two lists
+
+Now try to make the number fit in a column for whole numbers. Change `/` to `//` on the second line. Leave this mistake in place for the moment.
+
+```bash
+git status
+```
+
+```text title="Example output"
+On branch main
+Changes to be committed:
+  (use "git restore --staged <file>..." to unstage)
+	modified:   results.py
+
+Changes not staged for commit:
+  (use "git add <file>..." to update what will be committed)
+  (use "git restore <file>..." to discard changes in working directory)
+	modified:   results.py
+
+Untracked files:
+  (use "git add <file>..." to include in what will be committed)
+	answer.txt
+```
+
+How can `results.py` be both staged and unstaged? Ask two questions.
+
+```bash
+git diff --staged
+git diff
+```
+
+- What will go into the commit? The first comparison starts at the last commit and ends at the staging area. Look for `Rahul`.
+- What have you changed since you staged the file? The second comparison starts at the staging area and ends at the file on disk. Look for `//`.
+
+You have checked the status and the staged change. Commit just the name.
+
+```bash
+git commit -m "Identify Rahul on the printed sheet"
+git diff
+```
+
+The second edit is still there. So is `answer.txt`. If you had used `git add results.py` again before committing, both edits would have gone in together.
+
+<KeyIdea>Git takes the contents you give it at the time of `git add`. You can finish one change while another edit to the same file is still in your working folder.</KeyIdea>
+
+Give each commit one purpose. A message such as `Change results.py` tells you less than the diff. Why put Rahul's name there? Once you print the sheet you can no longer see the name of the folder it came from.
+
+## 15.5 Finding the change that cost half a mark
+
+To make the history from the start of the chapter, commit the change to the division too. Usually you would run the program before committing. This time wait until you have made one more change.
+
+```bash
+git add results.py
+git status
+git diff --staged
+git commit -m "Fit the answer in a whole number column"
+```
+
+Add a count at the end. Here is the whole file now.
+
+```python title="results.py"
+marks = [78, 85]
+average = sum(marks) // len(marks)
+print("Rahul:", average)
+print("Tests:", len(marks))
+```
+
+```bash
+git add results.py
+git status
+git diff --staged
+git commit -m "Show how many tests the average covers"
+```
+
+```bash
+python results.py
+```
+
+```text title="Output"
+Rahul: 81
+Tests: 2
+```
+
+The count is right. The first number disagrees with `answer.txt`. Which commit would you look at first?
+
+```bash
+git log --oneline
+```
+
+```text title="Example output"
+50a9cd1 Show how many tests the average covers
+d57e2f8 Fit the answer in a whole number column
+f60fe8e Identify Rahul on the printed sheet
+7fa2830 Give Rahul the average of both tests
+```
+
+Read from the newest at the top. The last change was to the count. The message just below it mentions whole numbers. Give that ID to `git show` to see the commit and what changed from the version before it.
+
+```bash
+git show d57e2f8
+```
+
+```text title="Example output"
+commit d57e2f8f8f2fc234edcd4a6d4230b514ce19d385
+Author: Priya <priya@example.com>
+Date:   Thu Jan 8 10:03:00 2026 +0530
+
+    Fit the answer in a whole number column
+
+diff --git a/results.py b/results.py
+index 4e7630b..40b0a40 100644
+--- a/results.py
++++ b/results.py
+@@ -1,3 +1,3 @@
+ marks = [78, 85]
+-average = sum(marks) / len(marks)
++average = sum(marks) // len(marks)
+ print("Rahul:", average)
+```
+
+The total is 163. With `/` you get 81.5. With `//` you get the whole number below it, 81. Someone wanted to change how much space the answer took on the page. They changed the value used in the calculation.
+
+Can you see why the three separate messages help? Even if the heading changed again this afternoon, you know just which change to undo. For a long history, `git bisect` can help you narrow the search by trying versions between a known good one and a bad one.
+
+## 15.6 Which change do you want to undo?
+
+### Keep the later work
+
+Suppose you have already given someone all four commits. You want both copies to agree on what happened. Use `git revert` to make a new change that does the opposite of the one you picked. The original commit stays in the history.
+
+Check that you have no staged changes or edits to tracked files first. Your untracked `answer.txt` can stay. Use `--no-commit` to stop with the correction staged so you can check it.
+
+```bash
+git status
+git revert --no-commit d57e2f8
+```
+
+```bash
+python results.py
+```
+
+```text title="Example output"
+Rahul: 81.5
+Tests: 2
+```
+
+You got the half mark back. Did you lose the count? Look at the staged lines before you record the correction. If `git status` says you are still reverting a commit, that is the pause you asked for. Finish with your own message.
+
+```bash
+git status
+git diff --staged
+git commit -m "Keep half marks in the average"
+```
+
+Without `--no-commit` a successful `git revert` would normally make the commit for you. If a later edit changed the same line, Git may need you to choose the answer as in section 15.10.
+
+### Get one file from an old version
+
+What if you want to try the very first file again? Look up its ID at the bottom of the log in section 15.5. Start with no edits to `results.py`. Restoring the file will replace what is on disk.
+
+```bash
+git restore --source 7fa2830 -- results.py
+git diff
+```
+
+The `--` separates the file name from the earlier arguments. Look for the return of `Average:` and the loss of the count. You have the old file in your working folder. Your branch still has all five commits.
+
+### Take a file out of the next commit
+
+Suppose you stage that old file by mistake.
+
+```bash
+git add results.py
+git status
+git restore --staged results.py
+git status
+git diff
+```
+
+Find `results.py` first under the changes to be committed and then under the changes still to stage. With `--staged`, `git restore` put the version from the latest commit back in the staging area. The file on disk is still the old one.
+
+### Throw away an edit
+
+<Callout type="warning" title="Can you get the edit back?">
+  The next command replaces the file in your working folder with the staged version. An edit you never saved anywhere else is lost. Read `git diff` first. Avoid `git reset --hard` as a way to tidy up. It can throw away work across the project.
+</Callout>
+
+You only wanted to try the old file. Discard that change now.
+
+```bash
+git restore results.py
+python results.py
+```
+
+Why did you get the count back? You unstaged the old version first. If you had skipped that step, the staged file would have been the very one without the count.
+
+### Correct the last commit before sharing it
+
+In this practice folder nobody else has your correction yet. You remember that it is an odd total that gives you half a mark with two tests. Make that clear in the message. Check that the staged comparison is empty.
+
+```bash
+git status
+git diff --staged
+git commit --amend -m "Keep half marks when the total is odd"
+git log --oneline -2
+```
+
+Compare the first ID with the one you got when you committed the correction. Even with just a new message, `--amend` replaces the last commit with a new one. If you forgot a file, you can add it before the checks and include it too. Once others have the commit, make a separate correction instead.
+
+## 15.7 Which files belong in the history?
+
+Is the number in `answer.txt` part of the program? Suppose at first you decide that everyone needs a sample answer.
+
+```bash
+git add answer.txt
+git status
+git diff --staged
+git commit -m "Keep a sample answer for comparison"
+```
+
+Now each teacher wants to keep a different answer there. Start with the [project layout in section 6.17](/docs/phase-01/intermediate-python/modules-and-packages#617-organizing-a-project). Save this file alongside `results.py`. Include the first dot in its name.
+
+```text title=".gitignore"
+.venv/
+__pycache__/
+.env
+answer.txt
+```
+
+- The slash at the end of each of the first two lines selects folders. Leave out the [virtual environment](/docs/phase-01/intermediate-python/modules-and-packages#612-virtual-environments) and the files Python can make again when you import a module.
+- Keep private settings such as those in a file named `.env` on your own computer. Writing that name here does nothing to set an environment variable.
+- The last line is your choice for this project. Keep [requirements.txt](/docs/phase-01/intermediate-python/modules-and-packages#613-recording-what-a-project-needs) if your program needs extra packages. This one needs none.
+
+Save `.env` with the line `HEADING=Morning`. Try `git status`. You should see `.gitignore` itself among the untracked files. You should not see `.env`. What about `answer.txt`? It was already tracked. Even without an ignore rule it would be absent from the list because you have made no edit to it.
+
+### Stop tracking a file and keep your copy
+
+Use `git rm --cached` to take the file out of the staging area for the next version. Check that you still have it.
+
+```bash
+git rm --cached answer.txt
+cat answer.txt
+```
+
+```text title="Example output"
+rm 'answer.txt'
+81.5
+```
+
+```bash
+git add .gitignore
+git status
+git diff --staged
+git commit -m "Leave local answers and settings on this computer"
+```
+
+Why did the staged comparison show a deletion? A person getting the new version will no longer get `answer.txt`. If other people already track it, warn them to save their copies elsewhere before they take this change.
+
+<KeyIdea>An ignore rule tells Git which untracked names to leave out. It has no effect on a file Git already tracks or on an earlier commit.</KeyIdea>
+
+## 15.8 Can someone still read a key you removed?
+
+In [section 14.10](/docs/phase-01/developer-tools/the-terminal#1410-a-setting-for-one-terminal) you kept an API key outside the program. Suppose you kept it in a separate file and committed that file too.
+
+Use only the made-up text below. Save `settings.txt` in `marks`. Leave `results.py` alone.
+
+```text title="settings.txt"
+HEADING=Morning
+API_KEY=pretend-key-for-practice
+```
+
+```bash
+git add settings.txt
+git status
+git diff --staged
+git commit -m "Keep the morning report settings together"
+```
+
+Remove the second line in your editor. Save the file and commit the change.
+
+```bash
+git add settings.txt
+git status
+git diff --staged
+git commit -m "Read the key separately from the report settings"
+```
+
+How far back would you have to go to find the key? Ask for just the latest change to this file. The option `-p` includes the lines that changed. Look at the last three lines of the reply.
+
+```bash
+git log -p -1 -- settings.txt
+```
+
+```text title="Example output"
+@@ -1,2 +1 @@
+ HEADING=Morning
+-API_KEY=pretend-key-for-practice
+```
+
+You can read the key in the very commit that removed it. Look at the line with the minus sign.
+
+<Callout type="warning" title="What if it was a real key?">
+  Revoke the key at the provider first so it can no longer be used. Check for unexpected use or charges. Get a replacement if you need one and supply it separately. Rewriting history cannot disable a key or recall copies other people already have.
+</Callout>
+
+## 15.9 Trying a second answer
+
+The teacher asks for the higher of Rahul's two marks as well. Tomorrow you may need to print the old sheet again. How can you keep working without changing what you get on `main`?
+
+A branch name points to a commit. Make a new branch called `higher` at the same commit as `main` and switch to it. The `-c` asks Git to create the branch.
+
+```bash
+git switch -c higher
+```
+
+Add `print("Higher:", max(marks))` at the end of `results.py`. Save and run it.
+
+```bash
+python results.py
+```
+
+```text title="Example output"
+Rahul: 81.5
+Tests: 2
+Higher: 85
+```
+
+Make the commit and go back to `main`.
+
+```bash
+git add results.py
+git status
+git diff --staged
+git commit -m "Show which mark to beat next time"
+git switch main
+python results.py
+```
+
+Where did the last line go? You made the commit on `higher`. Only that branch moved forward. When you switched to `main`, Git put its version of the tracked file in the same folder. Look in the editor again. Your local `answer.txt` is still there too.
+
+Start with a clean working folder when you switch. An uncommitted edit can come with you to the other branch. Git can also refuse to switch if the change would be lost.
+
+The teacher wants to keep the higher mark. A **merge** brings work from another branch into the one you are on. You are on `main`. Which name goes after `merge`?
+
+```bash
+git merge higher
+```
+
+```text title="Example output"
+Updating c45342c..af0aeb2
+Fast-forward
+ results.py | 1 +
+ 1 file changed, 1 insertion(+)
+```
+
+Follow the two names. You could get from the old `main` to `higher` just by moving forward one commit. Git moved `main` there too. This is a **fast-forward**. Count the new commits made by the merge itself. There were none.
+
+You can now delete the extra branch name. The commit is still on `main`.
+
+```bash
+git branch -d higher
+```
+
+## 15.10 Two versions of the same line
+
+Priya reads `Rahul: 81.5`. Is that the average or the latest mark? Make a branch to say what the number means.
+
+```bash
+git switch -c labels
+```
+
+Change `"Rahul:"` to `"Average:"`. Commit it and go back to `main`.
+
+```bash
+git add results.py
+git status
+git diff --staged
+git commit -m "Say what the first number measures"
+git switch main
+```
+
+On `main` you have a different problem. Rahul has sheets for several subjects. Change `"Rahul:"` to `"Rahul (maths):"`. Save the file.
+
+```bash
+git add results.py
+git status
+git diff --staged
+git commit -m "Distinguish maths from the other subjects"
+git status
+git merge labels
+```
+
+```text title="Example output"
+Auto-merging results.py
+CONFLICT (content): Merge conflict in results.py
+Automatic merge failed; fix conflicts and then commit the result.
+```
+
+Both branches have moved since you made `labels`. Neither includes the other's last change. To keep both histories you need a **merge commit**, a commit with both earlier commits as its parents.
+
+<Diagram
+  code={`flowchart TD
+  A["Higher mark"] --> B["Subject on main"]
+  A --> C["Average on labels"]
+  B --> D["Merge on main"]
+  C --> D`}
+  caption="Two paths lead to the same report"
+  description="Both branches start with the higher mark. One adds the subject and the other names the average. The merge commit has both changes in its history."
+/>
+
+Git can often combine two changes by itself. Here both replace the same line. Git has stopped to let you settle a **merge conflict**.
+
+### Reading the two choices
+
+```bash
+cat results.py
+```
+
+```text title="Example output"
+marks = [78, 85]
+average = sum(marks) / len(marks)
+<<<<<<< HEAD
+print("Rahul (maths):", average)
+=======
+print("Average:", average)
+>>>>>>> labels
+print("Tests:", len(marks))
+print("Higher:", max(marks))
+```
+
+1. The first marker ends with `HEAD`. Here `HEAD` refers to the commit you were on when you started the merge. Below it is the line from `main`.
+2. The row of equals signs separates your line from the one on `labels`.
+3. The last marker names the branch you asked to merge. Both versions already agree on the lines after that marker.
+
+What if you started the wrong merge? Before you edit anything, try going back and starting again.
+
+```bash
+git merge --abort
+git status
+git merge labels
+```
+
+You should see a clean working folder between the two attempts. Starting with uncommitted changes can make it hard for Git to put everything back.
+
+### Checking the choice
+
+Do you have to choose one of the two lines? You need the student, the subject and the meaning of the number. Replace the whole marked part, including all three markers, with one line. Check the file against this one.
+
+```python title="results.py"
+marks = [78, 85]
+average = sum(marks) / len(marks)
+print("Rahul (maths) average:", average)
+print("Tests:", len(marks))
+print("Higher:", max(marks))
+```
+
+```bash
+python results.py
+```
+
+```text title="Output"
+Rahul (maths) average: 81.5
+Tests: 2
+Higher: 85
+```
+
+Only now use `git add`. It tells Git that you have settled the conflict in that file. It cannot tell whether you chose the right answer.
+
+```bash
+git add results.py
+git status
+git diff --staged
+git commit -m "Identify the student, subject and average together"
+git branch -d labels
+```
+
+## 15.11 A second copy on the same computer
+
+Suppose Amit wants to work on the instructions while you edit the program. Where can you leave commits for each other?
+
+Use a **remote**, another repository whose address you keep under a short name. For now its address is just a path. Stay in `marks`. Make a **bare repository** beside it. It holds the history without a working folder for editing files.
+
+```bash
+git init --bare ../shared.git
+git remote add origin ../shared.git
+git remote -v
+```
+
+```text title="Example output"
+origin	../shared.git (fetch)
+origin	../shared.git (push)
+```
+
+You chose `origin` as the short name. Read the two lines as directions. You will fetch commits from this address and push commits to it. So far you have only saved the address.
+
+```bash
+git push -u origin main
+```
+
+```text title="Example output"
+branch 'main' set up to track 'origin/main'.
+To ../shared.git
+ * [new branch]      main -> main
+```
+
+A **push** sends the commits the other side needs and asks it to update a branch. Here you created `main` there. The `-u` remembers which branch to use next time. From this branch you can now use just `git push`.
+
+Git keeps a name `origin/main` in your own repository for the last position it knows about on the other side. Can that name be out of date? Try working from a second folder.
+
+```bash
+cd ..
+git clone shared.git second
+cd second
+python results.py
+```
+
+A **clone** gives you a new repository with the history and a working folder. Git has already named the place you cloned from `origin`. Look for the three lines of the report. Why did you get `.gitignore` and `settings.txt` but neither `answer.txt` nor `.env`?
+
+All three repositories are on one computer. If you lose the drive, you can lose all three.
+
+## 15.12 Who pushed first?
+
+In `second`, take Amit's part. Make `guide.txt` with one line, `Run python results.py`. Share it.
+
+```bash
+git add guide.txt
+git status
+git diff --staged
+git commit -m "Tell a new reader how to run the report"
+git push
+cd ../marks
+```
+
+Back in `marks`, look for `guide.txt`. This copy of Git has yet to get it. Change `"Higher:"` to `"Higher mark:"` in `results.py`. Try to share your change. Read the first three lines from `git push`.
+
+```bash
+git add results.py
+git status
+git diff --staged
+git commit -m "Make the last number clear on its own"
+git push
+```
+
+```text title="Example output"
+To ../shared.git
+ ! [rejected]        main -> main (fetch first)
+error: failed to push some refs to '../shared.git'
+```
+
+Why refuse a change to a different file? Your `main` has no record of Amit's new commit. Moving the shared name to your commit would leave his work out of the branch. Do not use `--force` to get past this check.
+
+### Looking before you merge
+
+Get the missing commits. Look for Amit's message in the output of the second command.
+
+```bash
+git fetch
+git log --oneline main..origin/main
+```
+
+```text title="Example output"
+8c86d2d Tell a new reader how to run the report
+```
+
+A **fetch** gets the new commits and updates `origin/main`. It leaves your own `main` and the file in your editor alone. The two dots here ask for commits you can reach from `origin/main` that you cannot reach from `main`.
+
+```bash
+git diff main origin/main
+```
+
+This compares the last commit on each branch. Look for the new guide. Why does the comparison also seem to take away your longer label? You asked how to get from your version to Amit's. A merge can keep both edits.
+
+```bash
+git merge --no-commit origin/main
+python results.py
+```
+
+Here you need a merge commit. Use `--no-commit` to pause before making it. This option cannot pause a fast-forward because there is no commit to make. Check that you have `guide.txt` and the output still says `Higher mark: 85`.
+
+```bash
+git status
+git diff --staged
+git commit -m "Include the instructions with the revised report"
+git push
+```
+
+### Catching up in the second folder
+
+What if you have no separate work to bring in? A `git pull` fetches and then tries to bring the changes into your current branch. Allow just a fast-forward with `--ff-only`.
+
+```bash
+cd ../second
+git pull --ff-only
+python results.py
+```
+
+This time the shared branch already includes Amit's commit. Look for your longer label in `second` too. If the two branches have gone separate ways, `--ff-only` stops. Inspect the changes as you did in `marks`.
+
+## 15.13 Sharing a project on GitHub
+
+The folder `shared.git` is of little use to someone on another computer. On GitHub the address can be an HTTPS address. You can leave this section until you want to share a project. Use a project you have permission to share and check the whole history first.
+
+### Giving the remote a name
+
+Sign in to GitHub and create an empty repository. Choose private to limit access or public to let anyone read it. Leave out the initial README, licence and ignore file. Adding one there would give you a separate first commit.
+
+Copy the HTTPS address GitHub shows you. In a project with a local `main` and no remote yet, replace `URL` below with that address. Check with `git remote -v` first. The practice project already uses `origin` for another address.
+
+```bash
+git remote add origin URL
+git remote -v
+git push -u origin main
+```
+
+With Git Credential Manager set up, a browser window may open. Check that you are signing in to GitHub with the right account and approve the request. Your GitHub account password does not work as a password for Git over HTTPS. If you get a password prompt, see [GitHub's instructions for Git Credential Manager](https://docs.github.com/en/get-started/git-basics/caching-your-github-credentials-in-git).
+
+### Asking someone to read a change
+
+Suppose you want Priya to check the calculation before it reaches `main`. Make a branch, run the program and commit the change there. Push that branch by giving its name in place of `main` in the first push.
+
+Open a **pull request** on GitHub. It asks to merge the work on your branch into another branch. Check the direction. You want your branch to go into `main`. Explain why the old answer was wrong and give the two marks Priya can try.
+
+Priya can read the changed lines and ask what happens when the total is even. If you need a correction, commit it on the same branch and push again. The pull request updates. After review, someone with permission can merge it. Switch to `main` on your computer and pull the result.
+
+## 15.14 Before a coding assistant edits the program
+
+Suppose you have just put back the half mark. You want a coding assistant to change the heading. If you leave both changes in your working folder, how will you tell which lines the assistant touched?
+
+1. Run the program. Check and commit your own change first. Start with a clean `git status`.
+2. Ask for just the heading. Read `git diff` afterwards. Did the division change? Check `git status` for new files and `git diff --staged` in case the tool staged anything.
+3. Read new files in the editor. Run the program once you understand the changes. Check 81.5 as well as the heading.
+4. Undo unwanted edits in the editor first. Stage by file name. Check the status and the staged comparison again before committing.
+
+## 15.15 Project: did Rahul improve?
+
+An average of 81.5 could mean that Rahul went from 78 to 85 or from 85 to 78. His teacher wants to tell the two cases apart. Keep a record from the first working version so you can check the answer after each change.
+
+### What does the first reader get?
+
+From `second` go back to `git-practice`. Give this version of the program its own history.
+
+```bash
+cd ..
+mkdir progress
+cd progress
+git init
+```
+
+Save the first three lines of `.gitignore` from section 15.7. Save `progress.py` beside it.
+
+```python title="progress.py"
+first = 78
+second = 85
+print("Average:", (first + second) / 2)
+```
+
+```bash
+python progress.py
+```
+
+```text title="Output"
+Average: 81.5
+```
+
+```bash
+git add .gitignore progress.py
+git status
+git diff --staged
+git commit -m "Compare two tests with their average"
+git switch -c change
+```
+
+### Two additions at the end
+
+Add `print("Change:", second - first)` at the end. You want a positive number for a rise. Commit it on `change`. Where must the next branch start if you want to try a different last line?
+
+```bash
+git add progress.py
+git status
+git diff --staged
+git commit -m "Show whether the second mark rose or fell"
+git switch main
+git switch -c best
+```
+
+Check that the line you added is gone. Add `print("Best:", max(first, second))` at the end instead.
+
+```bash
+git add progress.py
+git status
+git diff --staged
+git commit -m "Give Rahul a mark to beat"
+git switch main
+git merge change
+git status
+git merge best
+```
+
+Which merge was a fast-forward? The second one stops. Even though neither change removed a line, both added a line at the very same place.
+
+Remove the markers. Keep both lines with the change last.
+
+```python title="progress.py"
+first = 78
+second = 85
+print("Average:", (first + second) / 2)
+print("Best:", max(first, second))
+print("Change:", second - first)
+```
+
+```bash
+python progress.py
+```
+
+```text title="Output"
+Average: 81.5
+Best: 85
+Change: 7
+```
+
+```bash
+git add progress.py
+git status
+git diff --staged
+git commit -m "Show the best mark alongside the change"
+```
+
+### A rise of minus seven
+
+Make one mistake on purpose. Change the subtraction to `first - second`. Commit it. Then make `guide.txt` with the line `Run python progress.py` and commit that separately.
+
+```bash
+git add progress.py
+git status
+git diff --staged
+git commit -m "Put the tests in date order in the subtraction"
+git add guide.txt
+git status
+git diff --staged
+git commit -m "Give the reader a command to try"
+```
+
+```bash
+python progress.py
+```
+
+```text title="Example output"
+Average: 81.5
+Best: 85
+Change: -7
+```
+
+```bash
+git log --oneline -3
+```
+
+```text title="Example output"
+b37bc5e Give the reader a command to try
+c2faa7e Put the tests in date order in the subtraction
+7468435 Show the best mark alongside the change
+```
+
+Which change can you undo without losing the instructions? Check the line with the minus sign in the calculation. Use your own ID twice.
+
+```bash
+git show c2faa7e
+git revert --no-commit c2faa7e
+python progress.py
+```
+
+You should have 7 again. Check that the staged change leaves `guide.txt` alone.
+
+```bash
+git status
+git diff --staged
+git commit -m "Give an increase a positive sign"
+git init --bare ../reports.git
+git remote add origin ../reports.git
+git push -u origin main
+```
+
+### Can someone else run it?
+
+A file can be in your working folder and missing from every commit. Start with just what you pushed.
+
+```bash
+cd ..
+git clone reports.git fresh
+cd fresh
+```
+
+Follow the instruction in `guide.txt`.
+
+```bash
+python progress.py
+```
+
+```text title="Example output"
+Average: 81.5
+Best: 85
+Change: 7
+```
+
+Compare all three numbers with the run after you settled the conflict. Which command would have failed if you had left `progress.py` out of the history?
+
+## 15.16 Common errors and debugging
+
+| Symptom | What to check |
+| --- | --- |
+| Git cannot find a repository | Does `pwd` end in the project name? |
+| Git asks who you are | Did you set both the name and email? |
+| A new file is missing from the diff | Is it still untracked or ignored? |
+| The whole file seems to have changed | Did the editor change the line endings? |
+| Git refuses to switch | Which edits would the switch replace? |
+| The merge has stopped | Which files still have conflicts in `git status`? |
+| The push was rejected | What did the last fetch bring in? |
+| A clone cannot run the program | Did you commit and push every file it needs? |
+
+### Why is the comparison empty?
+
+In `fresh` change `"Best:"` to `"Best mark:"` and save. Try the same comparison twice.
+
+```bash
+git diff
+git add progress.py
+git diff
+git status
+git diff --staged
+```
+
+The second `git diff` has nothing to show. You made the staged file agree with the working file. Which comparison still shows the old label? Unstage the file, check the edit and discard just that practice change as in section 15.6.
+
+## 15.17 Practical exercises
+
+Try each one before opening a solution. Start each exercise in `git-practice`. Clone `reports.git` into a new folder and enter it. Keep the changes local.
+
+### Choosing what to keep
+
+**Exercise 1.** Change the label `Best` to `Highest` and stage it. Change it again to `Highest mark`. Which label would a commit record?
+
+<Question ask="Solution for exercise 1">
+  Run `git diff --staged` to find `Highest` on the added line. Run `git diff` to see the change from `Highest` to `Highest mark` still waiting in the working folder.
+</Question>
+
+**Exercise 2.** Add your own line to `guide.txt` and change the first mark to 80. Commit only the instructions. Use the history and a comparison to show where each edit is.
+
+**Exercise 3.** Make `.env` and `env.txt` with the same line `HEADING=Morning`. Which name will you see in `git status`? Why?
+
+<Question ask="Solution for exercise 3">
+  Read `.gitignore`. The rule matches `.env`. Only `env.txt` appears among the untracked files. Git made the choice from the names without looking at the heading.
+</Question>
+
+**Exercise 4.** Commit `local.txt` with a sample answer. Add a rule for it. Change the answer and check the status. Stop tracking the file, commit the change and show that you still have the new answer.
+
+### Following the history
+
+**Exercise 5.** Find the first commit in the project. Read its version of `progress.py` without changing your working file.
+
+<Question ask="Solution for exercise 5">
+  Take the bottom ID from `git log --oneline`. Give it to `git show`. The first commit added the whole file, so the three added lines give you the program.
+</Question>
+
+**Exercise 6.** On a branch called `lower` add a line to show the lower mark. Commit it. Run the program on both branches. Bring the line into `main` and delete the merged branch name.
+
+**Exercise 7.** Suppose you pushed a change to the guide and someone else has already taken it. Which command would you use to undo it?
+
+<Question ask="Solution for exercise 7">
+  Find the correction with `git log --oneline` and check it with `git show`. Give its ID to `git revert --no-commit`. Check the result and record a new commit. Push that commit so the other reader can get the old instructions back.
+</Question>
+
+**Exercise 8.** Change the same label in two different ways on two branches. Commit both changes. Start the merge, read the two choices and abandon the merge. Show that you can still run both versions.
+
+## 15.18 Challenge: can you report a fall?
+
+Riya's marks went from 85 to 78. One reader wants the change labelled with her name. Another wants the label to say that a negative number means a fall.
+
+1. In `git-practice` clone `reports.git` twice into new folders. In the first copy swap the marks and add Riya's name to the last label. Check the three answers, commit and push.
+2. In the second copy put the explanation of a fall in the same label. Commit and try to push. Get the missing commit and read it before merging.
+3. Keep both parts of the label. Check the numbers before you finish the merge. Push and bring the first copy up to date.
+4. Clone again. All three copies should give you an average of 81.5, a best mark of 85 and a change of -7. Check the label too.
+
+<Question ask="Hint: which version has the new marks?">
+  The first copy sent them to the shared branch. After a fetch in the second copy, compare `main` with `origin/main`. Look above the lines with the conflict when you edit the file. Git can settle the change to the marks on its own.
+</Question>
+
+## 15.19 Further reading
+
+- [Recording changes in Git](https://git-scm.com/book/en/v2/Git-Basics-Recording-Changes-to-the-Repository), for the two comparisons you make before a commit.
+- [Restoring files](https://git-scm.com/docs/git-restore), for where Git gets each version of a file.
+- [Basic branching and merging](https://git-scm.com/book/en/v2/Git-Branching-Basic-Branching-and-Merging), for following two branches through a merge.
+- [Working with remotes](https://git-scm.com/book/en/v2/Git-Basics-Working-with-Remotes), for fetching and pushing.
+- [About pull requests](https://docs.github.com/en/pull-requests/reference/pull-requests), for asking someone to review a change.
+
+## 15.20 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="Where can you read the history without a connection to GitHub?">
+  Git keeps the history in the repository on your computer. Use `git log --oneline` from the project folder.
+</Question>
+<Question ask="Why choose your email address before the first commit?">
+  It goes into the commit. Anyone who gets the history can read it even if you change the setting later.
+</Question>
+<Question ask="Why can the answer you run differ from the answer you commit?">
+  Python reads the file on disk. Git records the staged version. An edit after `git add` can leave them different.
+</Question>
+<Question ask="Which two checks do you make before committing?">
+  Check the branch and file names with `git status`. Read the changes with `git diff --staged`.
+</Question>
+<Question ask="What told you where the half mark went?">
+  The message about whole numbers led to a commit. Its diff showed `//` in place of `/`.
+</Question>
+<Question ask="Why did the rule for the sample answer have no effect at first?">
+  Git already tracked the file. You had to remove it from the next version with `git rm --cached` and commit the change.
+</Question>
+<Question ask="What comes first if you commit a real key?">
+  Revoke it at the provider. Anyone who has the old commit can still read it.
+</Question>
+<Question ask="How can you unstage a change without losing the edit?">
+  Use `git restore --staged` with the file name. Without `--staged` you would replace the working file instead.
+</Question>
+<Question ask="Why did only the second merge in the project need a new commit?">
+  The first could move `main` straight to the commit on `change`. After that, `main` and `best` each had a commit the other lacked.
+</Question>
+<Question ask="When have you finished settling a conflict?">
+  Choose the lines to keep, remove the markers and run the program. Stage the file, check the result and commit the merge.
+</Question>
+<Question ask="Why can you still have the old program after a fetch?">
+  The fetch updates your record of the other branch. You still have to bring that work into your own branch.
+</Question>
+<Question ask="What can a fresh clone tell you that a run in your folder cannot?">
+  It can show that a file you depend on never reached the shared repository.
+</Question>
+
+The next chapter looks at testing.
