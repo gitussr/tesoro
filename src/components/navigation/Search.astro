@@ -1,9 +1,39 @@
 ---
-/**
- * Full-text search over the Pagefind index, which `npm run build` writes to /pagefind.
- * The index loads the first time search opens, so other visitors never download it.
- */
-import { Search, X } from '@lucide/astro';
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  BookOpen,
+  ChevronRight,
+  Compass,
+  CornerDownLeft,
+  FolderCode,
+  Gamepad2,
+  RotateCcwClock,
+  LibraryBig,
+  Route,
+  Search,
+  TextSearch,
+  Trash,
+  X,
+} from '@lucide/astro';
+import Buddy from '@/components/quest/Buddy.astro';
+
+const icons = {
+  chapter: BookOpen,
+  term: LibraryBig,
+  project: FolderCode,
+  page: Compass,
+  garage: Gamepad2,
+  roadmap: Route,
+  projects: FolderCode,
+  glossary: BookOpen,
+  resources: LibraryBig,
+  recent: RotateCcwClock,
+  section: TextSearch,
+  next: ArrowRight,
+  chevron: ChevronRight,
+};
 ---
 
 <button
@@ -24,58 +54,961 @@ import { Search, X } from '@lucide/astro';
 
 <dialog
   data-search-dialog
-  aria-label="Search"
-  class="mx-auto mb-auto mt-0 h-dvh max-h-none w-full max-w-reading overflow-hidden bg-card text-text backdrop:bg-black/40 sm:mt-[10vh] sm:h-fit sm:max-h-[75vh] sm:rounded-2xl sm:border sm:border-border"
+  aria-label="Search Tesoro"
+  class="ts-search"
 >
-  <div class="flex h-full flex-col sm:max-h-[75vh]">
-    <div class="flex flex-none items-center gap-3 border-b border-border py-2 pl-4 pr-2">
-      <Search size={18} class="flex-none text-muted" aria-hidden="true" />
-      <input
-        type="search"
-        placeholder="Search chapters, topics and terms"
-        aria-label="Search the documentation"
-        autocomplete="off"
-        spellcheck="false"
-        enterkeyhint="search"
-        class="min-h-11 min-w-0 flex-1 bg-transparent text-lg outline-none placeholder:text-muted"
-        data-search-input
-      />
-      <button type="button" class="icon-button" aria-label="Close search" data-search-close>
-        <X size={18} aria-hidden="true" />
+  <div class="ts-search__sheet">
+    <div class="ts-search__header">
+      <div class="ts-search__field">
+        <Search size={22} stroke-width={2.6} aria-hidden="true" />
+        <input
+          type="text"
+          role="combobox"
+          aria-label="Search chapters, terms and projects"
+          aria-autocomplete="list"
+          aria-haspopup="listbox"
+          aria-controls="tesoro-search-results"
+          aria-expanded="false"
+          placeholder="Search Tesoro"
+          autocomplete="off"
+          autocapitalize="off"
+          autocorrect="off"
+          spellcheck="false"
+          enterkeyhint="go"
+          autofocus
+          data-search-input
+        />
+        <button
+          type="button"
+          class="ts-search__clear"
+          aria-label="Clear search"
+          data-search-clear
+          hidden
+        >
+          <X size={18} stroke-width={2.8} aria-hidden="true" />
+        </button>
+      </div>
+
+      <button
+        type="button"
+        class="ts-search__close"
+        aria-label="Close search"
+        data-search-close
+      >
+        <X size={23} stroke-width={2.8} aria-hidden="true" />
       </button>
     </div>
-    <p role="status" class="flex-none px-4 pt-3 text-sm text-muted" data-search-status></p>
-    <ol class="min-h-0 flex-1 overflow-y-auto p-2" data-search-results></ol>
+
+    <p
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      class="sr-only"
+      data-search-status
+    ></p>
+
+    <div class="ts-search__scroll" data-search-scroll>
+      <div class="ts-search__empty" data-search-empty hidden>
+        <div class="ts-search__buddy" aria-hidden="true">
+          <Buddy tasks={['inspect']} mood="thinking" />
+        </div>
+        <h2>No matches yet</h2>
+        <p>Try fewer letters or a different word.</p>
+      </div>
+
+      <div
+        id="tesoro-search-results"
+        role="listbox"
+        aria-label="Search results"
+        class="ts-search__results"
+        data-search-results
+      ></div>
+
+      <div class="ts-search__loading" data-search-loading hidden aria-hidden="true">
+        <span></span>
+        <span></span>
+        <span></span>
+      </div>
+
+      <p class="ts-search__notice" data-search-notice hidden></p>
+
+      <button
+        type="button"
+        class="ts-search__history-clear"
+        data-search-history-clear
+        hidden
+      >
+        <Trash size={17} stroke-width={2.3} aria-hidden="true" />
+        Clear recent searches
+      </button>
+    </div>
+
+    <div class="ts-search__legend" aria-hidden="true">
+      <span>
+        <kbd><ArrowUp size={13} stroke-width={2.6} /></kbd>
+        <kbd><ArrowDown size={13} stroke-width={2.6} /></kbd>
+        Move
+      </span>
+      <span>
+        <kbd><CornerDownLeft size={13} stroke-width={2.6} /></kbd>
+        Open
+      </span>
+      <span><kbd>Esc</kbd> Clear or close</span>
+    </div>
   </div>
+
+  {
+    Object.entries(icons).map(([name, Icon]) => (
+      <template data-search-icon={name}>
+        <Icon size={22} stroke-width={2.35} aria-hidden="true" />
+      </template>
+    ))
+  }
 </dialog>
 
 <style is:global>
-  [data-search-input]::-webkit-search-cancel-button {
+  .ts-search {
+    --ts-blue: #2f6bff;
+    --ts-deep: #153a9e;
+    --ts-focus: #2f6bff;
+    --ts-pad: clamp(12px, 4vw, 20px);
+    --ts-height: 100dvh;
+    --ts-top: 0px;
+
+    position: fixed;
+    inset: var(--ts-top) 0 auto;
+    width: 100%;
+    max-width: none;
+    height: var(--ts-height);
+    max-height: none;
+    margin: 0 auto;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    background: var(--card);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 16px;
+    line-height: 1.45;
+    overscroll-behavior: contain;
+    isolation: isolate;
+  }
+
+  .ts-search::backdrop {
+    background: rgb(12 28 54 / 52%);
+  }
+
+  html:has(.ts-search[open]) {
+    overflow: hidden;
+  }
+
+  .ts-search *,
+  .ts-search *::before,
+  .ts-search *::after {
+    box-sizing: border-box;
+  }
+
+  .ts-search [hidden] {
+    display: none !important;
+  }
+
+  .ts-search button,
+  .ts-search input {
+    font: inherit;
+    color: inherit;
+  }
+
+  .ts-search button {
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .ts-search svg {
+    display: block;
+    flex-shrink: 0;
+  }
+
+  .ts-search__sheet {
+    display: flex;
+    height: 100%;
+    min-width: 0;
+    flex-direction: column;
+  }
+
+  .ts-search__header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 12px;
+    padding: max(14px, env(safe-area-inset-top)) var(--ts-pad) 17px;
+    border-bottom: 2px solid var(--border);
+    background: var(--card);
+  }
+
+  .ts-search__field {
+    display: flex;
+    min-width: 0;
+    min-height: 52px;
+    flex: 1;
+    align-items: center;
+    gap: 10px;
+    padding: 0 3px 0 14px;
+    border: 2px solid var(--border);
+    border-radius: 18px;
+    background: var(--surface);
+    box-shadow: 0 3px 0 var(--border);
+    color: var(--blue-ink);
+  }
+
+  .ts-search__field:focus-within {
+    border-color: var(--ts-focus);
+    box-shadow: 0 3px 0 #2456d4;
+  }
+
+  .ts-search__field input {
+    width: 100%;
+    min-width: 0;
+    height: 46px;
+    flex: 1;
+    padding: 0;
+    outline: none;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font-size: 16px;
+    font-weight: 700;
+    caret-color: var(--blue-ink);
+  }
+
+  .ts-search__field input::placeholder {
+    color: var(--muted);
+    font-weight: 600;
+    opacity: 1;
+  }
+
+  .ts-search__close,
+  .ts-search__clear {
+    display: grid;
+    width: 44px;
+    height: 44px;
+    flex: none;
+    place-items: center;
+    padding: 0;
+    border: 0;
+  }
+
+  .ts-search .ts-search__close {
+    border: 1px solid color-mix(in srgb, var(--blue-ink) 18%, var(--blue-tint));
+    border-radius: 15px;
+    background: var(--blue-tint);
+    color: var(--blue-ink);
+    box-shadow: 0 4px 0 color-mix(in srgb, var(--blue-ink) 25%, var(--blue-tint));
+  }
+
+  .ts-search .ts-search__clear {
+    position: relative;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--muted);
+  }
+
+  .ts-search__clear::before {
+    position: absolute;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--border);
+    content: '';
+  }
+
+  .ts-search__clear svg {
+    position: relative;
+    color: var(--text);
+  }
+
+  .ts-search button:focus-visible,
+  .ts-search__option:focus-visible {
+    outline: 3px solid var(--ts-focus);
+    outline-offset: 3px;
+  }
+
+  .ts-search__close:active {
+    transform: translateY(3px);
+    box-shadow: 0 1px 0 var(--border);
+  }
+
+  .ts-search__scroll {
+    min-height: 0;
+    flex: 1;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 10px;
+    padding: 17px var(--ts-pad) max(24px, env(safe-area-inset-bottom));
+    scrollbar-color: var(--border) transparent;
+    scrollbar-width: thin;
+    overflow-anchor: none;
+  }
+
+  .ts-search__results,
+  .ts-search__group,
+  .ts-search__rows {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+  }
+
+  .ts-search__results {
+    gap: 22px;
+  }
+
+  .ts-search__group {
+    gap: 10px;
+  }
+
+  .ts-search__group-title {
+    display: flex;
+    min-height: 22px;
+    align-items: center;
+    gap: 7px;
+    margin: 0;
+    padding: 0 3px;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 800;
+  }
+
+  .ts-search__group-title svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .ts-search__rows {
+    gap: 11px;
+  }
+
+  .ts-search__option {
+    --ts-tint: var(--blue-tint);
+    --ts-ink: var(--blue-ink);
+    --ts-edge: color-mix(in srgb, var(--ts-ink) 24%, var(--ts-tint));
+
+    position: relative;
+    display: flex;
+    min-width: 0;
+    min-height: 58px;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 12px 9px 9px;
+    scroll-margin-block: 8px;
+    border: 1.5px solid color-mix(in srgb, var(--ts-ink) 17%, var(--ts-tint));
+    border-radius: 19px;
+    background: var(--ts-tint);
+    color: var(--ts-ink);
+    box-shadow: 0 3px 0 var(--ts-edge);
+    text-decoration: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    outline-offset: 2px;
+  }
+
+  .ts-search__option[data-tone='green'] {
+    --ts-tint: var(--green-tint);
+    --ts-ink: var(--green-ink);
+  }
+
+  .ts-search__option[data-tone='orange'] {
+    --ts-tint: var(--orange-tint);
+    --ts-ink: var(--orange-ink);
+  }
+
+  .ts-search__option[data-tone='purple'] {
+    --ts-tint: var(--purple-tint);
+    --ts-ink: var(--purple-ink);
+  }
+
+  .ts-search__option[data-tone='cyan'] {
+    --ts-tint: var(--cyan-tint);
+    --ts-ink: var(--cyan-ink);
+  }
+
+  .ts-search__option[data-tone='yellow'] {
+    --ts-tint: var(--yellow-tint);
+    --ts-ink: var(--yellow-ink);
+  }
+
+  .ts-search__option[data-tone='slate'] {
+    --ts-tint: var(--slate-tint);
+    --ts-ink: var(--slate-ink);
+  }
+
+  .ts-search__option[aria-selected='true'] {
+    outline: 3px solid var(--ts-focus);
+    outline-offset: 2px;
+  }
+
+  .ts-search__tile {
+    display: grid;
+    width: 40px;
+    height: 40px;
+    flex: none;
+    place-items: center;
+    border-radius: 13px;
+    background: color-mix(in srgb, var(--card) 82%, var(--ts-tint));
+    color: var(--ts-ink);
+    box-shadow: 0 2px 0 var(--ts-edge);
+  }
+
+  .ts-search__copy {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    overflow-wrap: anywhere;
+  }
+
+  .ts-search__title {
+    font-size: 16px;
+    font-weight: 800;
+    line-height: 1.35;
+    letter-spacing: -0.025em;
+  }
+
+  .ts-search__meta,
+  .ts-search__excerpt {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .ts-search__meta {
+    font-weight: 650;
+  }
+
+  .ts-search__excerpt {
+    color: var(--text);
+    font-weight: 500;
+  }
+
+  /* Only the best answer is shown in full. */
+  .ts-search__option--normal .ts-search__excerpt {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .ts-search__arrow {
+    display: grid;
+    width: 20px;
+    flex: none;
+    place-items: center;
+  }
+
+  .ts-search__arrow svg {
+    width: 19px;
+    height: 19px;
+    stroke-width: 2.8;
+  }
+
+  .ts-search__option mark {
+    padding: 0;
+    border-radius: 3px;
+    background: #ffe38a;
+    color: #332500;
+    font-weight: 800;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+
+  .ts-search__option--continue {
+    min-height: 100px;
+    gap: 14px;
+    padding: 16px 14px;
+    overflow: hidden;
+    border: 2px solid #6c9bff;
+    border-bottom-color: #2456d4;
+    border-radius: 23px;
+    background:
+      linear-gradient(120deg, transparent 64%, rgb(255 255 255 / 9%) 64% 79%, transparent 79%),
+      linear-gradient(155deg, #2f6bff, #2456d4 60%, #153a9e);
+    color: #fff;
+    box-shadow: 0 5px 0 #153a9e;
+  }
+
+  .ts-search__option--continue .ts-search__tile {
+    width: 48px;
+    height: 48px;
+    border-radius: 16px;
+    background: #fff;
+    color: #2456d4;
+    box-shadow: 0 3px 0 #a8c5ff;
+  }
+
+  .ts-search__option--continue .ts-search__tile svg {
+    width: 26px;
+    height: 26px;
+  }
+
+  .ts-search__option--continue .ts-search__title {
+    font-size: 18px;
+    font-weight: 850;
+  }
+
+  .ts-search__option--continue .ts-search__meta {
+    order: -1;
+    color: #fff;
+    font-weight: 700;
+  }
+
+  .ts-search__option--continue .ts-search__arrow {
+    width: 38px;
+    height: 38px;
+    border-radius: 13px;
+    background: #ffe58d;
+    color: #1b3059;
+    box-shadow: 0 3px 0 #c79b41;
+  }
+
+  .ts-search__option--continue .ts-search__arrow svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .ts-search__option--answer {
+    align-items: flex-start;
+    padding-block: 13px;
+  }
+
+  .ts-search__option--answer .ts-search__copy {
+    gap: 5px;
+  }
+
+  .ts-search__option--answer .ts-search__title {
+    font-size: 18px;
+  }
+
+  .ts-search__option--answer .ts-search__excerpt {
+    font-size: 15px;
+    line-height: 1.55;
+  }
+
+  .ts-search__option--answer .ts-search__arrow {
+    margin-top: 10px;
+  }
+
+  .ts-search__option--full,
+  .ts-search__option--section {
+    align-items: flex-start;
+    border-color: var(--border);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 2px 0 var(--border);
+  }
+
+  .ts-search__option--full .ts-search__meta,
+  .ts-search__option--section .ts-search__meta {
+    color: var(--muted);
+  }
+
+  .ts-search__option--full .ts-search__arrow,
+  .ts-search__option--section .ts-search__arrow {
+    margin-top: 10px;
+    color: var(--ts-ink);
+  }
+
+  .ts-search__option--full .ts-search__tile,
+  .ts-search__option--section .ts-search__tile {
+    background: var(--ts-tint);
+  }
+
+  .ts-search__option--section {
+    margin-left: 16px;
+    border-left: 4px solid var(--ts-edge);
+    border-radius: 9px 17px 17px 9px;
+  }
+
+  .ts-search__group--places .ts-search__rows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .ts-search__group--places .ts-search__option {
+    min-height: 64px;
+    gap: 9px;
+    padding: 9px;
+    border-radius: 18px;
+  }
+
+  .ts-search__group--places .ts-search__title {
+    font-size: 15px;
+  }
+
+  .ts-search__group--places .ts-search__arrow {
     display: none;
   }
-  .search-result {
-    display: block;
-    padding: 0.5rem;
-    border-radius: 8px;
+
+  .ts-search__group--recent .ts-search__option {
+    min-height: 54px;
+    padding-block: 7px;
   }
-  .search-result:hover,
-  .search-result:focus-visible {
-    background: var(--surface);
+
+  .ts-search__group--recent .ts-search__tile {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
   }
-  .search-result mark {
-    border-radius: 2px;
-    background: var(--yellow-tint);
-    color: var(--yellow-ink);
+
+  .ts-search__group--recent .ts-search__tile svg {
+    width: 20px;
+    height: 20px;
   }
-  .search-section {
-    margin-left: 0.5rem;
-    border-left: 1px solid var(--border);
-    border-radius: 0 8px 8px 0;
-    padding-left: 0.75rem;
+
+  .ts-search .ts-search__history-clear {
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin: 16px auto 0;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .ts-search__empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 10px 0 23px;
+    text-align: center;
+  }
+
+  .ts-search__buddy {
+    display: grid;
+    width: 124px;
+    height: 116px;
+    place-items: center;
+    margin-bottom: 10px;
+  }
+
+  .ts-search__buddy > svg {
+    width: 100%;
+    height: 100%;
+  }
+
+  .ts-search__empty h2 {
+    margin: 0;
+    color: var(--text);
+    font-size: 20px;
+    font-weight: 850;
+    letter-spacing: -0.035em;
+  }
+
+  .ts-search__empty p,
+  .ts-search__notice {
+    margin: 5px 0 0;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 550;
+    overflow-wrap: anywhere;
+  }
+
+  .ts-search__notice {
+    margin: 18px 3px 0;
+  }
+
+  .ts-search__loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 36px;
+    margin-top: 12px;
+  }
+
+  .ts-search__loading span {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--blue-ink);
+  }
+
+  .ts-search__loading span:nth-child(2) {
+    opacity: 0.7;
+  }
+
+  .ts-search__loading span:nth-child(3) {
+    opacity: 0.4;
+  }
+
+  .ts-search__legend {
+    display: none;
+  }
+
+  @media (hover: hover) {
+    .ts-search__option:hover {
+      outline: 2px solid var(--ts-focus);
+      outline-offset: 2px;
+    }
+
+    .ts-search__option[aria-selected='true']:hover {
+      outline-width: 3px;
+    }
+
+    .ts-search__close:hover,
+    .ts-search__history-clear:hover {
+      filter: brightness(0.96);
+    }
+
+    .ts-search__history-clear:hover {
+      background: var(--surface);
+      color: var(--text);
+    }
+  }
+
+  @media (max-width: 359px) {
+    .ts-search__header {
+      gap: 9px;
+    }
+
+    .ts-search__field {
+      gap: 7px;
+      padding-left: 10px;
+    }
+
+    .ts-search__field > svg {
+      width: 19px;
+    }
+
+    .ts-search__option {
+      gap: 9px;
+      padding-right: 9px;
+    }
+
+    .ts-search__option--continue {
+      gap: 10px;
+      padding-inline: 11px;
+    }
+
+    .ts-search__option--continue .ts-search__tile {
+      width: 40px;
+      height: 40px;
+    }
+
+    .ts-search__option--continue .ts-search__arrow {
+      width: 32px;
+      height: 32px;
+      border-radius: 11px;
+    }
+
+    .ts-search__group--places .ts-search__rows {
+      gap: 11px 9px;
+    }
+
+    .ts-search__group--places .ts-search__option {
+      gap: 7px;
+      padding-inline: 7px;
+    }
+
+    .ts-search__group--places .ts-search__tile {
+      width: 32px;
+      height: 36px;
+      border-radius: 11px;
+    }
+
+    .ts-search__group--places .ts-search__tile svg {
+      width: 19px;
+      height: 19px;
+    }
+
+    .ts-search__group--places .ts-search__title {
+      font-size: 14px;
+    }
+  }
+
+  @media (min-width: 640px) {
+    .ts-search {
+      width: min(640px, calc(100vw - 40px));
+      height: min(680px, calc(var(--ts-height) - 2 * min(9dvh, 72px)));
+      inset: calc(var(--ts-top) + min(9dvh, 72px)) 0 auto;
+      border: 2px solid var(--border);
+      border-radius: 28px;
+      box-shadow:
+        0 6px 0 var(--border),
+        0 20px 55px rgb(9 27 67 / 24%);
+    }
+
+    .ts-search__header {
+      gap: 14px;
+      padding: 19px 20px 22px;
+    }
+
+    .ts-search__field {
+      min-height: 56px;
+    }
+
+    .ts-search__field input {
+      font-size: 18px;
+    }
+
+    .ts-search__scroll {
+      padding-top: 20px;
+      scrollbar-gutter: stable;
+    }
+
+    .ts-search__group--places .ts-search__rows {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .ts-search__group--places .ts-search__option {
+      min-height: 104px;
+      flex-direction: column;
+      justify-content: center;
+      gap: 9px;
+      padding: 12px 6px;
+      text-align: center;
+    }
+
+    .ts-search__group--places .ts-search__copy {
+      flex: none;
+      align-items: center;
+    }
+
+    .ts-search__group--places .ts-search__tile {
+      width: 44px;
+      height: 44px;
+      border-radius: 15px;
+    }
+
+    .ts-search__legend {
+      display: flex;
+      min-height: 54px;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+      padding: 10px 16px;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 14px;
+      font-weight: 650;
+    }
+
+    .ts-search__legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .ts-search__legend kbd {
+      display: inline-grid;
+      min-width: 23px;
+      height: 23px;
+      place-items: center;
+      padding: 0 5px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--card);
+      color: var(--text);
+      box-shadow: 0 2px 0 var(--border);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 750;
+    }
+  }
+
+  @media (min-width: 640px) and (max-height: 520px) {
+    .ts-search {
+      inset-block-start: calc(var(--ts-top) + 10px);
+      height: calc(var(--ts-height) - 26px);
+    }
+
+    .ts-search__legend {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ts-search[open] {
+      animation: ts-search-enter 150ms ease-out;
+    }
+
+    .ts-search[open]::backdrop {
+      animation: ts-search-backdrop 150ms ease-out;
+    }
+
+    .ts-search__loading span {
+      animation: ts-search-pulse 900ms ease-in-out infinite alternate;
+    }
+
+    .ts-search__loading span:nth-child(2) {
+      animation-delay: 130ms;
+    }
+
+    .ts-search__loading span:nth-child(3) {
+      animation-delay: 260ms;
+    }
+
+    @keyframes ts-search-enter {
+      from {
+        opacity: 0;
+        transform: translateY(-9px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @keyframes ts-search-backdrop {
+      from {
+        opacity: 0;
+      }
+      to {
+        opacity: 1;
+      }
+    }
+
+    @keyframes ts-search-pulse {
+      from {
+        opacity: 0.3;
+      }
+      to {
+        opacity: 1;
+      }
+    }
+  }
+
+  @media (forced-colors: active) {
+    .ts-search__option,
+    .ts-search__field,
+    .ts-search__close {
+      border: 2px solid ButtonText;
+    }
+
+    .ts-search__option[aria-selected='true'],
+    .ts-search__field:focus-within {
+      outline: 3px solid Highlight;
+      outline-offset: 2px;
+    }
+
+    .ts-search__option mark {
+      background: Highlight;
+      color: HighlightText;
+    }
   }
 </style>
 
 <script>
   import { initSearch } from '@/lib/search';
+
   initSearch();
 </script>
