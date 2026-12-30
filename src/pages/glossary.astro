@@ -15,7 +15,7 @@ const parts = (definition: string) => definition.split('`');
   title="Glossary"
   description={`Plain definitions of ${terms.length} programming, machine learning and LLM terms, each linked to where the curriculum teaches it.`}
 >
-  <main data-pagefind-body id="main" tabindex="-1" class="mx-auto max-w-3xl px-4 pb-20 pt-12 outline-none sm:px-6">
+  <main data-pagefind-body id="main" tabindex="-1" class="mx-auto max-w-3xl px-4 pb-12 pt-8 outline-none sm:px-6">
     <h1 class="text-3xl font-extrabold">Glossary</h1>
     <p class="mt-3 text-lg text-muted">
       Short definitions of the terms used in this curriculum. Each one links to the chapter that
@@ -45,7 +45,7 @@ const parts = (definition: string) => definition.split('`');
           <h2 class="text-2xl font-extrabold text-muted" data-pagefind-ignore>
             {letter}
           </h2>
-          <div class="grid gap-7">
+          <div class="grid gap-5">
             {terms
               .filter(({ term }) => term[0]!.toUpperCase() === letter)
               .map(({ id, term, aka, definition, learn, related }) => (

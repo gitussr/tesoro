@@ -1,0 +1,60 @@
+---
+/** The gem from the logo, cut into nine facets: one per phase. Written phases are solid. */
+import { pad, phases } from '@/config/curriculum';
+
+interface Props {
+  /** Numbers of the phases that have published chapters. */
+  ready: number[];
+}
+
+const { ready } = Astro.props;
+
+type Point = [x: number, y: number];
+const [t0, t1]: Point[] = [[120, 12], [280, 12]];
+const [g0, g1, g2, g3, g4]: Point[] = [[12, 112], [106, 112], [200, 112], [294, 112], [388, 112]];
+const tip: Point = [200, 316];
+
+// The crown from left to right, then the pavilion below it.
+const facets = [
+  [g0, t0, g1], [t0, g2, g1], [t0, t1, g2], [t1, g3, g2], [t1, g4, g3],
+  [g0, g1, tip], [g1, g2, tip], [g2, g3, tip], [g3, g4, tip],
+] as Point[][];
+
+const center = (points: Point[], axis: 0 | 1) =>
+  points.reduce((sum, point) => sum + point[axis], 0) / points.length;
+---
+
+<svg
+  viewBox="0 0 400 328"
+  role="img"
+  aria-label={`A gem cut into nine facets, one for each phase. Ready to read: ${ready.map((number) => `Phase ${pad(number)}`).join(', ')}.`}
+  class="mx-auto w-full max-w-56 lg:max-w-96"
+>
+  {
+    phases.map(({ number }, index) => {
+      const points = facets[index]!;
+      const solid = ready.includes(number);
+      return (
+        <g data-phase={number}>
+          <polygon
+            points={points.map((point) => point.join()).join(' ')}
+            fill={solid ? 'var(--ink)' : 'var(--tint)'}
+            stroke="var(--bg)"
+            stroke-width="5"
+            stroke-linejoin="round"
+          />
+          <text
+            x={center(points, 0)}
+            y={center(points, 1) + 7}
+            text-anchor="middle"
+            font-size="22"
+            font-weight="800"
+            fill={solid ? 'var(--tint)' : 'var(--ink)'}
+          >
+            {pad(number)}
+          </text>
+        </g>
+      );
+    })
+  }
+</svg>

@@ -8,7 +8,7 @@ const isCurrent = (href: string) => Astro.url.pathname.replace(/\/$/, '') === hr
 ---
 
 <header class="sticky top-0 z-20 border-b border-border bg-bg">
-  <div class="mx-auto flex h-14 max-w-page items-center gap-2 px-4 sm:px-6">
+  <div class="mx-auto flex h-12 max-w-page items-center gap-2 px-4 sm:px-6 md:h-14">
     <slot name="menu" />
     <Logo />
     <nav aria-label="Main" class="ml-auto mr-1 hidden gap-1 font-semibold md:flex">

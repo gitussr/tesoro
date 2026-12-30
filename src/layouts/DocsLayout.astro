@@ -33,7 +33,7 @@ const toc = headings.filter(({ depth }) => depth === 2 || depth === 3);
       <Sidebar current={chapter} />
     </div>
 
-    <main id="main" tabindex="-1" class="min-w-0 flex-1 py-8 outline-none lg:px-10">
+    <main id="main" tabindex="-1" class="min-w-0 flex-1 py-6 outline-none lg:px-10">
       <article class="mx-auto max-w-reading" data-pagefind-body>
         <span
           hidden
@@ -47,13 +47,13 @@ const toc = headings.filter(({ depth }) => depth === 2 || depth === 3);
         </nav>
 
         <header
-          class="mt-4 rounded-2xl p-6 sm:p-8"
+          class="mt-4 rounded-lg p-4 sm:p-6"
           style="background: var(--tint); color: var(--ink)"
         >
           <p class="font-bold">Chapter {entry.data.chapter}</p>
           <h1 class="mt-1 text-3xl font-extrabold">{title}</h1>
           <p class="mt-3 text-lg font-medium">{description}</p>
-          <dl class="mt-6 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+          <dl class="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-sm">
             <div class="flex gap-1.5"><dt>Level</dt><dd class="font-bold capitalize">{difficulty}</dd></div>
             <div class="flex gap-1.5"><dt>Study time</dt><dd class="font-bold">{studyTime}</dd></div>
             <div class="flex gap-1.5"><dt>Prerequisites</dt><dd class="font-bold">{prerequisites.join(', ') || 'None'}</dd></div>
@@ -61,7 +61,7 @@ const toc = headings.filter(({ depth }) => depth === 2 || depth === 3);
           </dl>
         </header>
 
-        <details data-pagefind-ignore class="group mt-6 rounded-lg border border-border px-4 py-2 xl:hidden">
+        <details data-pagefind-ignore class="group mt-6 rounded-lg border border-border px-4 py-2 pointer-coarse:py-0 xl:hidden">
           <summary class="flex items-center justify-between font-semibold">
             On this page
             <ChevronRight size={14} class="text-muted group-open:rotate-90" aria-hidden="true" />

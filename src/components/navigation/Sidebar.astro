@@ -48,7 +48,7 @@ const chapters = await getChapters();
                               aria-current={entry.id === current.entry.id ? 'page' : undefined}
                               class="-ml-2 block rounded-md px-2 py-1 text-muted hover:text-text aria-[current=page]:bg-surface aria-[current=page]:font-semibold aria-[current=page]:text-accent"
                             >
-                              Chapter {entry.data.chapter}: {entry.data.title} <DoneMark />
+                              <span data-word>Chapter </span><span data-number>{entry.data.chapter}</span><span data-word>: </span><span>{entry.data.title} <DoneMark /></span>
                             </a>
                           </li>
                         ))}

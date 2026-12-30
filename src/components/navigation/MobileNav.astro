@@ -1,5 +1,6 @@
 ---
 import { Menu, X } from '@lucide/astro';
+import Logo from '@/components/common/Logo.astro';
 import { site } from '@/config/site';
 
 interface Props {
@@ -8,6 +9,7 @@ interface Props {
 }
 
 const { curriculum = false } = Astro.props;
+const isCurrent = (href: string) => Astro.url.pathname.replace(/\/$/, '') === href;
 const name = curriculum ? 'curriculum menu' : 'menu';
 ---
 
@@ -23,22 +25,30 @@ const name = curriculum ? 'curriculum menu' : 'menu';
 
 <dialog
   data-nav-dialog
+  tabindex="-1"
   data-close-at={curriculum ? '64rem' : '48rem'}
   aria-label={curriculum ? 'Curriculum menu' : 'Menu'}
-  class="m-0 h-dvh max-h-none w-80 max-w-[85vw] overflow-y-auto border-r border-border bg-bg p-4 text-text backdrop:bg-black/40"
+  class="m-0 h-dvh max-h-none w-80 max-w-[85vw] overflow-y-auto border-r border-border bg-bg text-text outline-none backdrop:bg-black/40"
 >
-  <form method="dialog" class="mb-2 flex justify-end">
-    <button class="icon-button" aria-label={`Close ${name}`}>
-      <X size={18} aria-hidden="true" />
-    </button>
-  </form>
+  <div class="sticky top-0 z-10 flex h-12 items-center justify-between border-b border-border bg-bg pl-4 pr-2">
+    <Logo />
+    <form method="dialog" class="flex">
+      <button class="icon-button" aria-label={`Close ${name}`}>
+        <X size={18} aria-hidden="true" />
+      </button>
+    </form>
+  </div>
   <nav
     aria-label="Site"
-    class:list={['font-semibold md:hidden', curriculum && 'mb-3 border-b border-border pb-3']}
+    class:list={['grid grid-cols-2 gap-x-4 px-4 py-1 font-semibold md:hidden', curriculum && 'border-b border-border']}
   >
     {
       site.navigation.map(({ label, href }) => (
-        <a href={href} class="flex min-h-11 items-center rounded-md px-2 hover:bg-surface">
+        <a
+          href={href}
+          aria-current={isCurrent(href) ? 'page' : undefined}
+          class="flex min-h-11 items-center text-muted hover:text-text aria-[current=page]:text-text aria-[current=page]:underline aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-8"
+        >
           {label}
         </a>
       ))
@@ -49,9 +59,11 @@ const name = curriculum ? 'curriculum menu' : 'menu';
 
 <script>
   const dialog = document.querySelector<HTMLDialogElement>('[data-nav-dialog]')!;
-  document
-    .querySelector('[data-nav-open]')!
-    .addEventListener('click', () => dialog.showModal());
+  document.querySelector('[data-nav-open]')!.addEventListener('click', () => {
+    dialog.showModal();
+    // Start at the top of the menu, not on a link with a focus ring.
+    dialog.focus();
+  });
   // A click whose target is the dialog itself landed on the backdrop or its padding.
   dialog.addEventListener('click', (event) => {
     if (event.target === dialog && event.clientX > dialog.getBoundingClientRect().right) {
