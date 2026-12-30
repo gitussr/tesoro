@@ -35,4 +35,14 @@ const glossary = defineCollection({
   }),
 });
 
-export const collections = { docs, guides, glossary };
+/** The field meanings are documented at the top of the file itself. */
+const projects = defineCollection({
+  loader: file('./src/content/projects/projects.yaml'),
+  schema: z.object({
+    section: z.string(),
+    summary: z.string().max(140),
+    uses: z.string().max(60),
+  }),
+});
+
+export const collections = { docs, guides, glossary, projects };

@@ -1,0 +1,115 @@
+---
+import DoneMark from '@/components/common/DoneMark.astro';
+import { pad, phases } from '@/config/curriculum';
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import { getProjects } from '@/lib/projects';
+
+const groups = await getProjects();
+const total = groups.reduce((sum, { projects }) => sum + projects.length, 0);
+const challenges = groups.reduce((sum, { challenges }) => sum + challenges.length, 0);
+const ready = phases.filter((phase) => groups.some(({ chapter }) => chapter.phase === phase));
+---
+
+<BaseLayout
+  title="Projects"
+  description={`${total} guided projects and ${challenges} challenges from the published chapters, and the nine larger projects that end each phase.`}
+>
+  <main data-pagefind-body id="main" tabindex="-1" class="mx-auto max-w-page px-4 pb-20 outline-none sm:px-6">
+    <header class="max-w-reading pt-12">
+      <h1 class="text-3xl font-extrabold">Projects</h1>
+      <p class="mt-3 text-lg text-muted">
+        A project shows you a complete program and explains it step by step. A challenge gives you
+        the rules and leaves the program to you. There are {total} projects and {challenges} challenges
+        to build now.
+      </p>
+      <p class="mt-3 text-muted">
+        They follow the order of the chapters, and each one uses what its chapter teaches. New to
+        programming? Start at the top.
+      </p>
+    </header>
+
+    {
+      ready.map((phase) => (
+        <section aria-labelledby={`${phase.slug}-projects`} data-phase={phase.number} class="mt-14">
+          <h2 id={`${phase.slug}-projects`} class="flex items-center gap-3 text-2xl font-extrabold">
+            <span class="phase-badge" aria-hidden="true">{pad(phase.number)}</span>
+            <span><span class="sr-only">Phase {pad(phase.number)}: </span>{phase.title}</span>
+          </h2>
+
+          {phase.modules.map((module) => {
+            const items = groups.filter(({ chapter }) => chapter.module === module);
+            return items.length > 0 && (
+              <div class="mt-8 grid gap-x-12 gap-y-3 lg:grid-cols-[16rem_1fr]">
+                <h3 class="text-lg font-bold lg:pt-4">{module.title}</h3>
+                <ul class="border-t border-border">
+                  {items.map(({ chapter, projects, challenges }) => (
+                    <li class="border-b border-border py-4" data-chapter-id={chapter.entry.id}>
+                      <p class="flex items-center gap-2 text-sm font-semibold text-muted">
+                        Chapter {chapter.entry.data.chapter}: {chapter.entry.data.title}
+                        <DoneMark />
+                      </p>
+                      <ul class="mt-1 grid gap-3">
+                        {projects.map(({ title, href, summary, uses }) => (
+                          <li>
+                            <a
+                              href={href}
+                              class="inline-flex items-center py-0.5 text-lg font-bold text-accent hover:underline pointer-coarse:min-h-11"
+                            >
+                              {title}
+                            </a>
+                            <p class="max-w-reading">{summary}</p>
+                            <p class="text-sm text-muted">You will use: {uses}</p>
+                          </li>
+                        ))}
+                        {challenges.map(({ title, href }) => (
+                          <li>
+                            <span class="font-semibold">Challenge: </span>
+                            <a
+                              href={href}
+                              class="inline-flex items-center py-0.5 font-semibold text-accent hover:underline pointer-coarse:min-h-11"
+                            >
+                              {title}
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+        </section>
+      ))
+    }
+
+    <section aria-labelledby="phase-projects" class="mt-20 grid gap-x-12 gap-y-6 lg:grid-cols-[16rem_1fr]">
+      <div>
+        <h2 id="phase-projects" class="text-2xl font-extrabold">One larger project for each phase</h2>
+        <p class="mt-3 text-muted">
+          Each phase will end with a project that brings its chapters together. None of the guides are
+          written yet.
+        </p>
+      </div>
+      <ol class="border-t border-border">
+        {
+          phases.map((phase) => (
+            <li data-phase={phase.number} class="flex gap-4 border-b border-border py-3">
+              <span class="phase-badge mt-0.5" aria-hidden="true">{pad(phase.number)}</span>
+              <div>
+                <p class="font-bold">
+                  {phase.project} <span class="planned ml-1">Planned</span>
+                </p>
+                <p class="text-sm text-muted">
+                  <a href={`/roadmap#${phase.slug}`} class="inline-flex items-center underline underline-offset-3 hover:text-text pointer-coarse:min-h-11">
+                    Phase {pad(phase.number)}: {phase.title}
+                  </a>
+                </p>
+              </div>
+            </li>
+          ))
+        }
+      </ol>
+    </section>
+  </main>
+</BaseLayout>

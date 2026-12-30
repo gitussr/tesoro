@@ -1,0 +1,100 @@
+# Projects on the /projects page, in any order. The page follows the order of the chapters.
+#
+# <id>:        A short name. It is not shown.
+#   section:   Where the project is: <phase>/<module>/<chapter>#<heading>.
+#              The title comes from the heading, for example "7.12 Project: a student manager".
+#   summary:   What the learner builds, in one sentence.
+#   uses:      Two or three topics.
+#
+# A challenge ("7.15 Challenge: ...") needs no entry. The page finds it in the chapter.
+# The build fails if a section does not exist, or if a chapter has a project that is not listed here.
+
+student-result-checker:
+  section: phase-01/introduction-to-programming/conditions-and-loops#320-project-student-result-checker
+  summary: Ask for the marks in three subjects, then print the total, the average, the grade and whether the student passed.
+  uses: Input, conditions
+
+number-analysis:
+  section: phase-01/introduction-to-programming/conditions-and-loops#321-project-number-analysis
+  summary: Go through the numbers from 1 to 20 once and collect four results on the way.
+  uses: Loops, running totals
+
+student-records:
+  section: phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#423-project-student-records
+  summary: Keep a list of students, add one, search by name and work out the average mark.
+  uses: Lists, dictionaries
+
+contact-book:
+  section: phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#424-project-contact-book
+  summary: Store names and phone numbers behind a menu that repeats until the user leaves.
+  uses: Dictionaries, menus
+
+calculator:
+  section: phase-01/introduction-to-programming/functions#517-project-calculator
+  summary: Add, subtract, multiply and divide, with a clear message for a division by zero.
+  uses: Functions, dictionaries
+
+grade-calculator:
+  section: phase-01/introduction-to-programming/functions#518-project-grade-calculator
+  summary: Rebuild the result checker from Chapter 3 so that each function does one job.
+  uses: Functions, return values
+
+student-manager-package:
+  section: phase-01/intermediate-python/modules-and-packages#618-project-student-manager-package
+  summary: Split a student manager into a package, so that only one file talks to the user.
+  uses: Modules, packages
+
+student-manager-files:
+  section: phase-01/intermediate-python/files-and-persistence#712-project-a-student-manager-that-remembers
+  summary: Save the students to a file, so that they are still there the next time you start the program.
+  uses: Files, JSON
+
+marks-report:
+  section: phase-01/intermediate-python/errors-and-exceptions#815-project-a-marks-report
+  summary: Read a file of marks and report the average, or tell the teacher exactly which mark is wrong.
+  uses: Exceptions, checking input
+
+student-manager-classes:
+  section: phase-01/intermediate-python/classes-and-objects#914-project-a-student-manager-with-classes
+  summary: Rebuild the student manager with classes, so that a deleted ID is never given to someone else.
+  uses: Classes, objects
+
+typed-results-report:
+  section: phase-01/advanced-python/type-hints#1013-project-a-report-of-student-results
+  summary: Print a pass or fail line for each student, and let a type checker find the mark that the program forgets.
+  uses: Type hints, type checkers
+
+large-results-file:
+  section: phase-01/advanced-python/iterators-and-generators#1114-project-a-report-on-a-large-file-of-results
+  summary: Read results one line at a time, skip the damaged records and tell the reader where they are.
+  uses: Generators, JSON Lines
+
+student-results-tools:
+  section: phase-01/advanced-python/decorators#1215-project-tools-for-student-results
+  summary: Give two tools the same logging and retries without repeating the code in each of them.
+  uses: Decorators, logging
+
+student-feedback:
+  section: phase-01/advanced-python/async-code#1315-project-feedback-for-each-student
+  summary: Ask a simulated model service for several comments at once, with a time limit and a second attempt.
+  uses: Async code, timeouts
+
+file-or-pipe-report:
+  section: phase-01/developer-tools/the-terminal#1414-project-a-report-from-a-file-or-a-pipe
+  summary: Write one command that reads marks from a file or straight from another program.
+  uses: argparse, pipes
+
+did-rahul-improve:
+  section: phase-01/developer-tools/git#1515-project-did-rahul-improve
+  summary: Add two features on separate branches, settle a conflict, undo a mistake and check a fresh copy.
+  uses: Branches, merging, undoing
+
+results-you-can-trust:
+  section: phase-01/developer-tools/testing-with-pytest#1614-project-results-you-can-trust
+  summary: Build a module for grades and reports, with tests on both sides of every boundary.
+  uses: pytest, fixtures
+
+prompt-shelf:
+  section: phase-01/developer-tools/packaging-a-python-project#1715-project-a-shelf-of-prompts
+  summary: Keep prompts for a language model in text files, then package the tool so that any program can use it.
+  uses: Packaging, a command of your own
