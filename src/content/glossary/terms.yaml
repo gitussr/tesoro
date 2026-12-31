@@ -1115,6 +1115,78 @@ underfitting:
   learn: phase-02/machine-learning-fundamentals/overfitting#two-ways-to-get-it-wrong
   related: [overfitting, bias-variance]
 
+average-precision:
+  term: Average precision
+  definition: "One number for a whole precision-recall curve. It is high when the positive cases are near the top of the list. Also called AP."
+  learn: phase-02/machine-learning-fundamentals/metrics#precision-recall-and-average-precision
+  related: [precision, recall, roc-auc]
+
+bootstrap:
+  term: Bootstrap
+  definition: "Drawing rows from your own data again and again, with replacement, to see how much a number would vary with another sample."
+  learn: phase-02/machine-learning-fundamentals/metrics#a-bootstrap-interval
+  related: [metric, evaluation]
+
+cohens-kappa:
+  term: Cohen’s kappa
+  definition: "How often two judges agree, after taking away the agreement that you would expect by chance. 1 is full agreement and 0 is no better than chance."
+  learn: phase-02/machine-learning-fundamentals/metrics#can-a-model-judge-the-answers
+  related: [evaluation]
+
+f1-score:
+  term: F1 score
+  definition: "A single number that is high only when precision and recall are both high. It ignores the cases that were correctly left alone."
+  learn: phase-02/machine-learning-fundamentals/metrics#f1-and-f-beta
+  related: [precision, recall]
+
+goodharts-law:
+  term: Goodhart’s law
+  definition: "When a measure becomes a target, people improve the number instead of the goal behind it."
+  learn: phase-02/machine-learning-fundamentals/metrics#2913-when-a-metric-becomes-a-target
+  related: [metric]
+
+guardrail-metric:
+  term: Guardrail metric
+  definition: "A limit that a change must not break, even when the main number improves."
+  learn: phase-02/machine-learning-fundamentals/metrics#292-from-a-goal-to-a-metric
+  related: [metric]
+
+macro-average:
+  term: Macro average
+  definition: "The plain average of the scores of all classes. A small class counts as much as a large one."
+  learn: phase-02/machine-learning-fundamentals/metrics#299-when-there-are-several-classes
+  related: [f1-score, class-imbalance]
+
+metric:
+  term: Metric
+  definition: "A number that sums up one part of how well something works. Choosing it means choosing which mistakes matter."
+  learn: phase-02/machine-learning-fundamentals/metrics#291-the-model-that-was-98-accurate
+  related: [evaluation, baseline]
+
+ndcg:
+  term: NDCG
+  definition: "A score for a ranked list, such as search results. Good results count more near the top, and 1 is the best possible order."
+  learn: phase-02/machine-learning-fundamentals/metrics#giving-better-articles-more-credit
+  related: [metric, reranking]
+
+pinball-loss:
+  term: Pinball loss
+  definition: "An error measure that punishes one side more than the other. It is used to predict a deadline that is met, for example, nine times out of ten."
+  learn: phase-02/machine-learning-fundamentals/metrics#predicting-a-deadline
+  related: [percentile, prediction-interval]
+
+roc-auc:
+  term: ROC AUC
+  definition: "The chance that a random positive case gets a higher score than a random negative one. 0.5 is guessing and 1 is a perfect ranking."
+  learn: phase-02/machine-learning-fundamentals/metrics#roc-and-auc
+  related: [average-precision, decision-threshold]
+
+root-mean-squared-error:
+  term: Root mean squared error
+  definition: "An average mistake in the unit of the target, in which large mistakes count extra. Also called RMSE."
+  learn: phase-02/machine-learning-fundamentals/metrics#four-summaries
+  related: [mean-absolute-error, r-squared]
+
 # ---------- Deep learning ----------
 
 backpropagation:

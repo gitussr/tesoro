@@ -1,0 +1,1409 @@
+---
+title: Metrics
+description: Pick the number that decides whether a model is good. Measure errors, alerts, probabilities, rankings and LLM answers, and find out how far you can trust each result.
+chapter: 29
+difficulty: intermediate
+studyTime: 6–8 hours
+prerequisites: [Chapter 28]
+tags: [metrics, evaluation, ROC AUC, calibration, bootstrap, scikit-learn]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Turn a business goal into one deciding metric and a few guardrails.
+- Choose between MAE, RMSE, WAPE and pinball loss for a prediction in hours or money.
+- Explain what precision, recall, F1, ROC AUC and average precision leave out.
+- Predict how a metric changes when positive cases become rarer.
+- Judge probabilities, search results and answers from an LLM.
+- Put an interval around a metric and compare two models on the same rows.
+- Find a failure that an average hides, and notice when a metric has stopped measuring the goal.
+
+You should know residuals and MAE from [Chapter 26](/docs/phase-02/machine-learning-fundamentals/regression), the confusion matrix and thresholds from [Chapter 27](/docs/phase-02/machine-learning-fundamentals/classification), and validation data from [Chapter 28](/docs/phase-02/machine-learning-fundamentals/overfitting).
+
+## 29.1 The model that was 98% accurate
+
+Priya has built a model that reads incoming help desk tickets and marks urgent ones for immediate attention. She reports 98% accuracy on 10,000 labelled tickets. Support is furious.
+
+Rahul, who runs the urgent queue, shows her the figures.
+
+| Actual ticket | Marked urgent | Marked routine |
+|---|---:|---:|
+| Urgent | 20 | 180 |
+| Routine | 20 | 9,780 |
+
+The model got 9,800 decisions right. It also left nine out of ten urgent tickets in the routine queue.
+
+There is a further embarrassment. A program that marks every ticket as routine gets exactly 98% accuracy.
+
+A **metric** is a numerical summary of some aspect of performance. You choose what counts as good performance when you choose the metric. Accuracy gives equal weight to every correct decision. Rahul has very different views about the two kinds of mistake.
+
+<KeyIdea>Choosing a metric is choosing which mistakes matter.</KeyIdea>
+
+Metrics have three jobs in an engineering team.
+
+- **Compare.** Does the new model perform better than the existing one?
+- **Decide.** Is the improvement large enough to justify a release?
+- **Raise an alarm.** Has performance fallen far enough to warrant investigation?
+
+Each job needs a suitable measure, a reference point and an understanding of how much the number can vary.
+
+## 29.2 From a goal to a metric
+
+Start with the change you want in the world. Work backwards until you reach something you can measure on labelled examples.
+
+| Level | Help desk example |
+|---|---|
+| Business outcome | Lose fewer customers after serious incidents |
+| Product measure | Fraction of urgent tickets answered within 15 minutes |
+| Offline metric | Expected routing cost per 100 labelled tickets |
+
+The links between these levels are assumptions. Better routing might make little difference to response times if nobody is available to answer the urgent queue.
+
+Choose one **deciding metric** and a short list of **guardrails**. A guardrail is a condition that a proposed change must satisfy even when the deciding metric improves.
+
+Priya might minimise expected routing cost, require at least 90% urgent recall on every customer plan and limit the number of tickets sent to the urgent queue. These conditions reflect both customer commitments and staffing.
+
+<Diagram
+  code={`flowchart TD
+  G["Goal: lose fewer customers"] --> P["Product measure: urgent tickets answered in 15 minutes"]
+  P --> D["Deciding metric: routing cost per 100 tickets"]
+  D --> C{"Better than today?"}
+  C -->|no| K["Keep the old model"]
+  C -->|yes| R{"All guardrails pass?"}
+  R -->|no| K
+  R -->|yes| S["Release, then watch the product measure"]`}
+  caption="One metric decides. The guardrails can only say no."
+  description="A business goal leads to a product measure, and then to one deciding metric. A model that beats today on that metric still needs to pass every guardrail before a release. Otherwise the old model stays."
+/>
+
+### Training and judging
+
+A training loss tells an optimiser which direction to move. An evaluation metric tells you how useful the result is for a particular purpose.
+
+You can train logistic regression with log loss and judge its decisions by cost. Counting mistakes at a fixed threshold would give gradient descent very little useful information. Small changes to the weights usually leave every decision unchanged.
+
+Sometimes the training loss and evaluation metric coincide. If you sell probability forecasts, log loss might be a good choice for both.
+
+Always include a baseline. For ticket routing, report the cost of the existing rules as well as the cost of sending everything to the routine queue. Compare them on the same tickets under the same assumptions.
+
+## 29.3 How far out was the prediction?
+
+Suppose you predict how many hours each ticket will take to resolve. Define the error as the prediction minus the actual time.
+
+| Ticket | Actual hours | Predicted hours | Error | Absolute error | Squared error |
+|---|---:|---:|---:|---:|---:|
+| 1 | 1 | 2 | 1 | 1 | 1 |
+| 2 | 2 | 2 | 0 | 0 | 0 |
+| 3 | 3 | 4 | 1 | 1 | 1 |
+| 4 | 4 | 3 | -1 | 1 | 1 |
+| 5 | 10 | 8 | -2 | 2 | 4 |
+| Total | 20 | 19 | -1 | 5 | 7 |
+
+### Four summaries
+
+**Mean absolute error (MAE)** is the average distance from the actual value. Here it is `5 / 5 = 1` hour. An extra hour of error adds the same amount wherever it occurs.
+
+**Root mean squared error (RMSE)** is the square root of the average squared error. Here it is `sqrt(7 / 5) = 1.18` hours. Squaring gives large misses more influence, and the square root puts the answer back into hours.
+
+**Median absolute error** is the middle absolute error. Sort the distances to get `0, 1, 1, 1, 2`. The median is one hour.
+
+**R squared**, written R², compares squared errors with those of a constant prediction equal to the mean of the observed targets.
+
+```text
+R² = 1 - sum of squared errors / sum of squared deviations from the mean
+```
+
+The mean resolution time is four hours. The squared deviations sum to `9 + 4 + 1 + 0 + 36 = 50`. Our R² is `1 - 7 / 50 = 0.86`.
+
+An R² of zero means a tie with that reference on squared error. A negative value means you did worse. The reference uses the mean of the data being scored, so it is useful to report a deployable baseline separately.
+
+If every target is identical, the denominator is zero. The usual mathematical definition then gives no finite score. By default, scikit-learn substitutes 1 for perfect predictions and 0 otherwise.
+
+### One large mistake
+
+Change the fifth prediction from eight hours to 20 hours. Its absolute error rises from two to ten hours.
+
+```python
+import numpy as np
+from sklearn.metrics import (
+    mean_absolute_error,
+    median_absolute_error,
+    r2_score,
+    root_mean_squared_error,
+)
+
+actual = np.array([1, 2, 3, 4, 10])
+
+for last in (8, 20):
+    predicted = np.array([2, 2, 4, 3, last])
+    print(
+        f"Last prediction {last:2d} h  "
+        f"MAE {mean_absolute_error(actual, predicted):.2f}  "
+        f"RMSE {root_mean_squared_error(actual, predicted):.2f}  "
+        f"Median {median_absolute_error(actual, predicted):.2f}  "
+        f"R² {r2_score(actual, predicted):.2f}"
+    )
+```
+
+```text title="Output"
+Last prediction  8 h  MAE 1.00  RMSE 1.18  Median 1.00  R² 0.86
+Last prediction 20 h  MAE 2.60  RMSE 4.54  Median 1.00  R² -1.06
+```
+
+The median has barely any interest in what happens to the worst ticket. That makes it useful for describing a typical experience and dangerous as your only measure of service quality.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+miss = np.arange(0, 21)
+errors = np.column_stack([
+    np.ones_like(miss),
+    np.zeros_like(miss),
+    np.ones_like(miss),
+    np.ones_like(miss),
+    miss,
+])
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.plot(miss, errors.mean(axis=1), color="#0072B2", label="MAE")
+ax.plot(
+    miss, np.sqrt((errors**2).mean(axis=1)),
+    color="#D55E00", label="RMSE",
+)
+ax.plot(
+    miss, np.median(errors, axis=1),
+    color="#009E73", label="Median absolute error",
+)
+ax.set(
+    xlabel="Absolute error on the fifth ticket (hours)",
+    ylabel="Error across five tickets (hours)",
+    title="One large miss pushes RMSE up fastest",
+)
+ax.legend()
+fig.savefig("large-miss.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="29/large-miss" alt="Three errors against the size of one miss, from 0 to 20 hours. RMSE climbs to 9 hours, MAE to 4.6 hours, and the median absolute error stays at 1 hour." />
+
+The RMSE line pulls away from MAE as the fifth error grows. The median stays at one hour throughout.
+
+<KeyIdea>MAE counts every hour equally. RMSE cares most about the worst misses.</KeyIdea>
+
+### Which constant wins?
+
+If you must predict the same value for every ticket, the mean minimises squared error. It therefore minimises RMSE and maximises R² when the denominator is positive. The median minimises MAE.
+
+For these five tickets, the mean is four hours and the median is three. Predicting four gives an MAE of 2.4 hours. Predicting three gives 2.2 hours.
+
+Median absolute error has a different objective. You want the smallest radius around your prediction that contains at least three of these five observations. Predicting two or three hours achieves a median absolute error of one hour.
+
+The distinction also matters when you have features. A model trained to minimise squared error aims at the conditional mean. A model trained on absolute error aims at a conditional median.
+
+## 29.4 Percentages and promises
+
+An error of two hours sounds very different on a ten-minute ticket and a week-long investigation. You might want a measure that accounts for the size of the target.
+
+### MAPE and WAPE
+
+**Mean absolute percentage error (MAPE)** averages `abs(actual - prediction) / abs(actual)` across rows. Multiply by 100 to express the result as a percentage.
+
+Suppose two tickets take one hour and nine hours. A constant prediction of one hour gives percentage errors of 0% and 88.9%. A prediction of nine hours gives errors of 800% and 0%.
+
+Both predictions have an MAE of four hours. MAPE strongly prefers the lower forecast because the short ticket receives nine times the weight per hour of error.
+
+For positive targets, minimising MAPE amounts to minimising absolute error with weights proportional to `1 / actual`. This pulls the preferred forecast towards smaller values. At zero the percentage is undefined, and near zero even a modest error can dominate the report.
+
+Scikit-learn returns MAPE as a fraction. Its small denominator safeguard can give enormous finite values for zero targets.
+
+**Weighted absolute percentage error (WAPE)** divides the sum of absolute errors by the sum of absolute actual values. Both forecasts above score `8 / 10 = 80%`.
+
+Individual zeros are fine if the total is positive. On the same set of tickets, WAPE ranks models in exactly the same order as MAE. Across months, a change in the mix of long and short tickets can move WAPE even if MAE stays constant.
+
+<KeyIdea>A percentage error looks fair, but it rewards forecasts that are too low.</KeyIdea>
+
+### Predicting a deadline
+
+Riya wants to display a promise such as “done within six hours”. Missing the promise hurts more than finishing early. A useful target might be the 90th percentile of resolution time given the ticket details.
+
+**Pinball loss** lets you specify a quantile `q`. For a predicted deadline `p` and an actual time `y`, use these two rules.
+
+```text
+If y >= p, loss = q × (y - p)
+If y <  p, loss = (1 - q) × (p - y)
+```
+
+At `q = 0.9`, finishing two hours late costs 1.8 loss units. Finishing two hours early costs 0.2. Minimising expected pinball loss gives a quantile at level `q`.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+late = np.linspace(-8, 8, 161)
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+for q, colour in [(0.5, "#0072B2"), (0.9, "#D55E00")]:
+    loss = np.maximum(q * late, (q - 1) * late)
+    ax.plot(late, loss, color=colour, label=f"q = {q:.1f}")
+
+ax.set(
+    xlabel="Actual time minus promised time (hours)",
+    ylabel="Pinball loss (weighted hours)",
+    title="A 90th-percentile promise penalises lateness nine times as much",
+)
+ax.legend()
+fig.savefig("promise.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="29/promise" alt="Pinball loss against lateness. At q of 0.5 the line is the same on both sides. At q of 0.9 it reaches 7.2 for a ticket 8 hours late and only 0.8 for one 8 hours early." />
+
+Negative values mean the ticket finished early. The orange line rises much faster on the late side.
+
+For an internal estimate of typical resolution time, use MAE. For a customer deadline, use pinball loss at the chosen service level. Also report the fraction finished on time and the typical length of the promise. You could achieve wonderful coverage simply by promising everyone a year.
+
+## 29.5 Four counts, several questions
+
+Return to urgent tickets. Use the same four counts from Chapter 27, with urgent as the positive class.
+
+| | Predicted urgent | Predicted routine |
+|---|---:|---:|
+| Actually urgent | TP = 40 | FN = 10 |
+| Actually routine | FP = 20 | TN = 930 |
+
+The denominator tells you whose experience each rate describes.
+
+| Metric | Calculation | Result |
+|---|---|---:|
+| Precision | TP / (TP + FP) = 40 / 60 | 66.67% |
+| Recall | TP / (TP + FN) = 40 / 50 | 80.00% |
+| Specificity | TN / (TN + FP) = 930 / 950 | 97.89% |
+| False positive rate | FP / (FP + TN) = 20 / 950 | 2.11% |
+
+Specificity is the fraction of routine tickets left alone. The false positive rate is one minus specificity. Neither tells Rahul what fraction of his urgent queue consists of false alarms.
+
+<KeyIdea>Read the denominator first. It tells you whose experience the rate describes.</KeyIdea>
+
+### F1 and F-beta
+
+**F1** is the harmonic mean of precision and recall. The count form is particularly handy.
+
+```text
+F1 = 2 × TP / (2 × TP + FP + FN)
+   = 80 / (80 + 20 + 10)
+   = 0.727
+```
+
+F1 ignores true negatives because neither precision nor recall uses them. Add a million correctly handled routine tickets and F1 stays put. This can be useful when finding the positive cases is the whole job.
+
+**F-beta** lets you give recall more or less influence.
+
+```text
+F-beta = (1 + beta²) × TP
+         / ((1 + beta²) × TP + beta² × FN + FP)
+
+F2 = 5 × 40 / (5 × 40 + 4 × 10 + 20)
+   = 200 / 260
+   = 0.769
+```
+
+A beta above one favours recall. A beta below one favours precision. The squared coefficient in this ratio does not establish a monetary exchange rate between mistakes.
+
+Two models can each have F1 of 0.667. One has precision 1 and recall 0.5. The other has precision 0.5 and recall 1. Rahul would notice the difference immediately.
+
+When there are no predicted positives, precision has a zero denominator. When there are no actual positives, recall has one. State how your report handles these cases and show the counts.
+
+## 29.6 The base rate moves the metric
+
+Suppose recall holds at 90% and the false positive rate holds at 2%. Move the model between three help desks, each with 20,000 tickets.
+
+| Urgent share | Urgent | Routine | TP | FP | Precision |
+|---|---:|---:|---:|---:|---:|
+| 50% | 10,000 | 10,000 | 9,000 | 200 | 97.83% |
+| 5% | 1,000 | 19,000 | 900 | 380 | 70.31% |
+| 0.5% | 100 | 19,900 | 90 | 398 | 18.44% |
+
+At the last desk, 90 urgent tickets reach the queue alongside 398 false alarms. Precision is `90 / 488 = 18.44%`.
+
+You can calculate this directly from the urgent share `p`.
+
+```text
+precision = recall × p / (recall × p + false positive rate × (1 - p))
+```
+
+This is Bayes' rule applied to a positive decision.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+p = np.geomspace(0.001, 0.5, 300)
+points = np.array([0.005, 0.05, 0.5])
+
+def precision(rate: np.ndarray) -> np.ndarray:
+    return 0.9 * rate / (0.9 * rate + 0.02 * (1 - rate))
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.plot(100 * p, 100 * precision(p), color="#0072B2")
+ax.scatter(
+    100 * points, 100 * precision(points),
+    color="#D55E00", zorder=3,
+)
+ax.set_xscale("log")
+ax.set_xticks([0.1, 0.5, 1, 5, 10, 50], labels=["0.1", "0.5", "1", "5", "10", "50"])
+ax.set(
+    xlabel="Urgent tickets (%, logarithmic scale)",
+    ylabel="Precision (%)",
+    ylim=(0, 105),
+    title="Precision falls as urgent tickets become rarer",
+)
+fig.savefig("base-rate.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="29/base-rate" alt="Precision against the share of urgent tickets. It falls from 98 percent when half of the tickets are urgent to 70 percent at 5 percent, and 18 percent at 0.5 percent." />
+
+Read the three orange points from right to left. The model keeps the same two class-specific rates while the usefulness of an alert falls sharply.
+
+<KeyIdea>The same model gives a less useful alert when the thing it looks for is rarer.</KeyIdea>
+
+A report built from equal numbers of urgent and routine tickets can therefore give a wildly optimistic impression of production precision. In practice, changes in the kinds of tickets arriving may move recall and the false positive rate too.
+
+## 29.7 Looking across thresholds
+
+A single threshold describes one operating decision. Sometimes you want to judge whether the scores put the right tickets near the top before you commit to that decision.
+
+### ROC and AUC
+
+A **receiver operating characteristic (ROC) curve** plots recall against the false positive rate as you lower the threshold. Each distinct score can add a step.
+
+Consider four tickets in descending score order.
+
+| Score | Actual class |
+|---:|---|
+| 0.9 | Urgent |
+| 0.8 | Routine |
+| 0.7 | Urgent |
+| 0.1 | Routine |
+
+There are four possible urgent-routine pairs. The urgent ticket scoring 0.9 beats both routine tickets. The one scoring 0.7 beats only the ticket scoring 0.1.
+
+The **area under the ROC curve (ROC AUC)** is therefore `3 / 4 = 0.75`. It is the chance that a randomly chosen positive outranks a randomly chosen negative, with half credit for a tie.
+
+### Precision-recall and average precision
+
+A precision-recall curve follows precision as recall increases. In the same list, the first urgent ticket appears at rank one, where precision is 1. The second appears at rank three, where precision is `2 / 3`.
+
+Each discovery adds 0.5 to recall. The **average precision (AP)** is `0.5 × 1 + 0.5 × 2 / 3 = 0.833`.
+
+Scikit-learn weights precision at each step by the increase in recall. This is different from joining the points with straight lines and calculating trapezoid areas. Tied scores enter together.
+
+```python
+import numpy as np
+from sklearn.metrics import average_precision_score, roc_auc_score
+
+labels = np.array([1, 0, 1, 0])
+scores = np.array([0.9, 0.8, 0.7, 0.1])
+
+print(f"ROC AUC {roc_auc_score(labels, scores):.3f}")
+print(f"AP      {average_precision_score(labels, scores):.3f}")
+```
+
+```text title="Output"
+ROC AUC 0.750
+AP      0.833
+```
+
+### A rare class
+
+Now give 40 routine tickets a score of 0.9, ten urgent tickets a score of 0.8 and the remaining 950 routine tickets a score of 0.1.
+
+Every urgent ticket beats 950 of the 990 routine tickets. ROC AUC is about 0.96. Yet the first threshold that finds any urgent tickets sends 50 tickets to Rahul, of which only ten are urgent.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.metrics import (
+    average_precision_score,
+    precision_recall_curve,
+    roc_auc_score,
+    roc_curve,
+)
+
+y = np.repeat([0, 1, 0], [40, 10, 950])
+score = np.repeat([0.9, 0.8, 0.1], [40, 10, 950])
+
+fpr, tpr, _ = roc_curve(y, score)
+precision, recall, _ = precision_recall_curve(y, score)
+auc = roc_auc_score(y, score)
+ap = average_precision_score(y, score)
+
+fig, (left, right) = plt.subplots(
+    1, 2, figsize=(7, 4), layout="constrained",
+)
+fig.suptitle("High ROC AUC can coexist with 20% precision")
+
+left.plot(fpr, tpr, color="#0072B2", marker="o")
+left.plot([0, 1], [0, 1], color="#6B7280", linestyle="--")
+left.set(
+    xlabel="False positive rate (fraction)",
+    ylabel="Recall (fraction)",
+    title=f"ROC AUC = {auc:.3f}",
+)
+
+right.step(recall, precision, where="post", color="#D55E00")
+right.scatter(recall, precision, color="#D55E00")
+right.axhline(y.mean(), color="#6B7280", linestyle="--")
+right.set(
+    xlabel="Recall (fraction)",
+    ylabel="Precision (fraction)",
+    title=f"AP = {ap:.3f}",
+)
+
+for ax in (left, right):
+    ax.set(xlim=(-0.04, 1.04), ylim=(-0.04, 1.04))
+
+fig.savefig("rare-class.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="29/rare-class" alt="Two panels for the same scores. The ROC curve almost touches the top left corner, with an area of 0.96. The precision-recall curve stays at a precision of 0.2." />
+
+The ROC curve reaches full recall near the left edge. On the right, the point at recall zero and precision one is a plotting convention for an empty queue.
+
+AP of 0.20 is a substantial improvement over the 1% prevalence reference for random ranking. Whether support can afford four false alarms per discovery is a separate question.
+
+<KeyIdea>ROC AUC tells you about the ranking. It does not tell you how many alerts are false.</KeyIdea>
+
+If you can inspect only 30 tickets a day, measure performance at that capacity too. Most of the ROC curve may describe decisions you would never make.
+
+## 29.8 Judging probabilities
+
+A score of 0.8 might mean “put this ticket near the front”. A probability of 0.8 makes a stronger claim. Across comparable tickets with that forecast, about 80% should be urgent.
+
+### Log loss and Brier score
+
+Take two tickets with labels `1, 0` and predicted urgent probabilities `0.8, 0.4`. The probabilities assigned to the observed outcomes are 0.8 and 0.6.
+
+Binary **log loss** averages the negative natural logarithms of those probabilities.
+
+```text
+Log loss = (-log(0.8) - log(0.6)) / 2
+         = (0.2231 + 0.5108) / 2
+         = 0.3670
+```
+
+The binary **Brier score** averages squared probability errors.
+
+```text
+Brier score = ((0.8 - 1)² + (0.4 - 0)²) / 2
+            = (0.04 + 0.16) / 2
+            = 0.10
+```
+
+Lower is better for both. A confident mistake can make log loss arbitrarily large in theory. The binary Brier score stays between zero and one.
+
+Both are **proper scoring rules**. If you know the true probability, reporting it minimises your expected loss. Both reflect more than calibration alone.
+
+### A reliability chart
+
+Amit's model gives 100 tickets a probability of 0.01 and another 100 a probability of 0.99. The observed urgent rates in those groups are 10% and 90%.
+
+He replaces the forecasts with 0.10 and 0.90. Every ranking and tie survives the change.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.calibration import calibration_curve
+from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
+
+y = np.repeat([1, 0, 1, 0], [10, 90, 90, 10])
+raw = np.repeat([0.01, 0.99], 100)
+adjusted = np.repeat([0.10, 0.90], 100)
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.plot([0, 1], [0, 1], "--", color="#6B7280", label="Perfect calibration")
+
+for name, scores, colour in [
+    ("Raw", raw, "#D55E00"),
+    ("Adjusted", adjusted, "#0072B2"),
+]:
+    observed, forecast = calibration_curve(
+        y, scores, n_bins=5, strategy="uniform",
+    )
+    ax.scatter(forecast, observed, color=colour, s=65, label=name)
+    print(
+        f"{name:8s} AUC {roc_auc_score(y, scores):.3f}  "
+        f"Brier {brier_score_loss(y, scores):.4f}  "
+        f"Log loss {log_loss(y, scores):.4f}"
+    )
+
+ax.set(
+    xlabel="Mean forecast probability (fraction)",
+    ylabel="Observed urgent share (fraction)",
+    title="Both rankings agree, but the raw forecasts are too extreme",
+    xlim=(-0.04, 1.04),
+    ylim=(-0.04, 1.04),
+)
+ax.legend()
+fig.savefig("reliability.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="29/reliability" alt="Observed urgent share against forecast probability. The raw forecasts of 0.01 and 0.99 lie off the diagonal. The adjusted forecasts of 0.10 and 0.90 lie on it." />
+
+```text
+Raw      AUC 0.900  Brier 0.0981  Log loss 0.4696
+Adjusted AUC 0.900  Brier 0.0900  Log loss 0.3251
+```
+
+The blue points sit on the diagonal. The orange points show overconfidence at both ends.
+
+This example uses deliberately chosen groups. In a real report, show how many observations support each point. A bin containing six tickets offers little evidence about calibration.
+
+<KeyIdea>A good ranking and an honest probability are two different things.</KeyIdea>
+
+If Rahul reads the top ten tickets, the adjustment changes nothing. If Priya uses probabilities to estimate staffing needs or apply a cost-derived threshold, it can change the decision substantially.
+
+## 29.9 When there are several classes
+
+Suppose each ticket belongs to exactly one of three teams. Rows are actual teams and columns are predicted teams.
+
+| Actual team | Billing | Technical | Security | Total |
+|---|---:|---:|---:|---:|
+| Billing | 80 | 8 | 2 | 90 |
+| Technical | 5 | 4 | 1 | 10 |
+| Security | 4 | 1 | 0 | 5 |
+| Total | 89 | 13 | 3 | 105 |
+
+Treat each team in turn as the positive class. The number of actual examples of a class is its **support**.
+
+| Team | Precision | Recall | F1 |
+|---|---:|---:|---:|
+| Billing | 80 / 89 | 80 / 90 | 160 / 179 |
+| Technical | 4 / 13 | 4 / 10 | 8 / 23 |
+| Security | 0 / 3 | 0 / 5 | 0 / 8 |
+
+**Macro averaging** gives every team an equal vote. Macro recall is `(80 / 90 + 4 / 10 + 0) / 3 = 42.96%`.
+
+**Weighted averaging** weights each team's score by its support. Weighted recall is `(90 × 80 / 90 + 10 × 4 / 10 + 5 × 0) / 105 = 80%`.
+
+**Micro averaging** adds the counts first. There are 84 true positives, 21 false positives and 21 false negatives across the three one-versus-rest problems. Micro precision, recall and F1 are all `84 / 105 = 80%`.
+
+For single-label classification over all classes, micro F1 equals accuracy. Weighted recall does too. Both can hide the complete failure of Security.
+
+<KeyIdea>Macro asks how the teams are doing. Micro and weighted ask how the tickets are doing.</KeyIdea>
+
+For macro F1, average the three individual F1 scores. Taking the harmonic mean of macro precision and macro recall generally gives a different answer.
+
+## 29.10 Ranking and search
+
+A help desk search engine returns five articles for a question about a locked account. A reviewer assigns relevance grades from zero to three. There are four relevant articles in the collection, including one missing from the results.
+
+| Rank | Article | Grade |
+|---:|---|---:|
+| 1 | Change a display name | 0 |
+| 2 | Unlock an account | 3 |
+| 3 | Reset a password | 2 |
+| 4 | Change a billing address | 0 |
+| 5 | Find the support number | 1 |
+
+Count any grade above zero as relevant. The missing article has grade one.
+
+**Precision at k** asks how many of the first `k` results are relevant. Precision at three is `2 / 3`. **Recall at k** asks how many of all relevant articles appear there. Recall at three is `2 / 4`.
+
+**Reciprocal rank** is one divided by the rank of the first relevant result. Here it is `1 / 2`. Use zero if there is no relevant result. Average this score across queries to get mean reciprocal rank (MRR).
+
+### Giving better articles more credit
+
+**Discounted cumulative gain (DCG)** gives less credit to results further down the list. Use the relevance grade as the gain and divide it by `log2(rank + 1)`.
+
+```text
+DCG@5 = 0/1 + 3/1.585 + 2/2 + 0/2.322 + 1/2.585
+      = 3.280
+```
+
+The ideal five grades are `3, 2, 1, 1, 0`, including the missing article.
+
+```text
+Ideal DCG@5 = 3/1 + 2/1.585 + 1/2 + 1/2.322 + 0/2.585
+            = 5.193
+
+NDCG@5 = 3.280 / 5.193 = 0.632
+```
+
+**Normalised DCG (NDCG)** divides by the ideal score for that query. Some implementations use `2**grade - 1` as the gain, which places more emphasis on exceptional results. Record the convention, the cut-off and how you handle queries with no relevant articles.
+
+For retrieval-augmented generation (RAG), the first few results may be the only documents the LLM sees. Recall at the context limit tells you how much relevant material reached the model. NDCG helps you judge whether the strongest evidence came first.
+
+## 29.11 How sure is the number?
+
+A model gets 900 of 1,000 tickets right. Treating the outcomes as independent observations from the same population, the estimated standard error of accuracy is straightforward.
+
+```text
+SE = sqrt(0.9 × 0.1 / 1,000) = 0.00949
+```
+
+An approximate 95% interval is `0.9 ± 1.96 × 0.00949`, or 88.14% to 91.86%. The normal approximation can be poor with very few successes or failures.
+
+### A bootstrap interval
+
+For a metric with a less convenient formula, resample the observed rows with replacement. Keep the sample size fixed, calculate the metric each time and take the 2.5th and 97.5th percentiles.
+
+When comparing models, resample the **same row indices** for both. This preserves the information about which tickets they both found difficult.
+
+```python
+import numpy as np
+
+# On 100 tickets, B fixes ten mistakes and introduces none.
+correct_a = np.repeat([1, 0, 0], [80, 10, 10])
+correct_b = np.repeat([1, 1, 0], [80, 10, 10])
+
+rng = np.random.default_rng(29)
+rows = rng.integers(0, len(correct_a), size=(10_000, len(correct_a)))
+
+a = correct_a[rows].mean(axis=1)
+b = correct_b[rows].mean(axis=1)
+
+for name, values in [("A", a), ("B", b), ("B minus A", b - a)]:
+    low, high = np.percentile(values, [2.5, 97.5])
+    print(f"{name:9s} {low:.1%} to {high:.1%}")
+```
+
+```text title="Output"
+A         72.0% to 88.0%
+B         84.0% to 95.0%
+B minus A 5.0% to 16.0%
+```
+
+Here the two separate intervals overlap between 84% and 88%, but the gain stays above 5 points.
+
+The separate accuracy intervals can overlap even when the paired interval for the gain lies entirely above zero. Shared successes and shared mistakes cancel in the difference. Separate intervals discard that information.
+
+<KeyIdea>Compare two models on the same rows, and look at the interval of the difference.</KeyIdea>
+
+A bootstrap interval describes sampling uncertainty under the resampling assumptions. It cannot repair biased labels or predict a change in future traffic. If many rows come from the same customer incident, treating each row as independent can make the interval too narrow.
+
+### How many tickets do you need?
+
+Suppose you want to detect a gain of two percentage points in accuracy. For a paired comparison, let `d` be 1 when only B is right, -1 when only A is right and 0 otherwise.
+
+If the models disagree about correctness on 10% of tickets, the variance of `d` is about 0.10 for a small gain. For a two-sided 5% test with roughly 80% power, a useful planning approximation is
+
+```text
+n ≈ (1.96 + 0.84)² × variance(d) / desired_gain²
+  ≈ 7.84 × 0.10 / 0.02²
+  ≈ 1,960 tickets
+```
+
+At 30% disagreement, the estimate rises to about 5,880. Use a pilot sample to estimate disagreement. For recall, the relevant sample size is the number of actual positives, which may be a small fraction of incoming tickets.
+
+## 29.12 Look inside the average
+
+Priya compares urgent recall on the same 1,000 urgent tickets.
+
+| Plan | Urgent tickets | A found | B found |
+|---|---:|---:|---:|
+| Standard | 900 | 810 | 855 |
+| Enterprise | 100 | 95 | 80 |
+| All | 1,000 | 905 | 935 |
+
+Overall recall rises from 90.5% to 93.5%. Enterprise recall falls from 95% to 80%. A guardrail would catch the problem before release.
+
+<KeyIdea>An average can rise while one group of customers gets a worse service.</KeyIdea>
+
+Inspect useful **slices** such as customer plan, team, attachment count and message length. Pick important ones from product knowledge. Searching hundreds of tiny groups will produce apparently dramatic failures by chance.
+
+### Simpson's paradox
+
+Now compare two months with different mixes of urgent tickets.
+
+| Plan | January found / urgent | January recall | February found / urgent | February recall |
+|---|---:|---:|---:|---:|
+| Standard | 90 / 100 | 90% | 801 / 900 | 89% |
+| Enterprise | 720 / 900 | 80% | 79 / 100 | 79% |
+| All | 810 / 1,000 | 81% | 880 / 1,000 | 88% |
+
+Recall fell within both plans and rose overall. February had far more tickets from the easier group. This reversal is **Simpson's paradox**.
+
+Apply January's weights to February's rates and you get `0.1 × 89% + 0.9 × 79% = 80%`. A common mix makes the within-plan decline visible.
+
+### Minimum slice sizes
+
+Base a minimum size on the denominator and the precision you need. At 90% recall, 100 urgent tickets give an approximate 95% margin of six percentage points. With 400 urgent tickets it falls to three points.
+
+Mark small slices as uncertain. A plan with no urgent examples has no measured recall. A safety-critical group may need more labelled examples before you can make a decision.
+
+## 29.13 When a metric becomes a target
+
+Goodhart's law describes a familiar problem. Once you reward people for improving a measure, they can find ways to improve the number while weakening its connection to the original goal.
+
+Suppose support staff are judged on time to first reply. An automated “Thanks, we are looking into it” can drive the figure down to seconds. Customers may still wait two days for useful help.
+
+Offline labels are proxies too. If the urgent label means “an agent escalated this ticket”, the model can learn the habits of the previous support team. It may miss serious incidents that the team also missed.
+
+Label quality puts a practical ceiling on measured performance. If 5% of binary labels are independently flipped at random, a perfect predictor of the underlying truth will agree with about 95% of the recorded labels. Systematic errors are harder to spot because a model can learn to reproduce them.
+
+<Callout type="warning" title="The label is a proxy too">
+  A model that copies the habits of an old team can score very well and still miss what the team missed.
+</Callout>
+
+Have two people independently review a sample of disagreements. Give them written criteria and let them flag genuinely ambiguous cases.
+
+Finally, check the product measure after a release. A better router might overload the urgent queue, slowing replies for everyone. The offline gain was real, but the product assumption failed.
+
+## 29.14 Metrics for LLM work
+
+Suppose an LLM service routes easy prompts to a small model and difficult prompts to a large one. You want to reduce cost while keeping answers useful.
+
+The first question is what counts as a useful answer. Different tasks need different evidence.
+
+### Short answers
+
+For a question with a known short answer, **exact match** compares the answer with a reference after agreed normalisation. You might ignore case and repeated spaces. Be careful with punctuation in code, account identifiers and decimal numbers.
+
+**Token F1** gives partial credit for shared tokens. Count repeated tokens only as often as they occur in both answers.
+
+```python
+from collections import Counter
+
+def tokens(text: str) -> list[str]:
+    return text.casefold().split()
+
+def answer_scores(answer: str, reference: str) -> tuple[float, float]:
+    a, r = tokens(answer), tokens(reference)
+    exact = float(a == r)
+    overlap = sum((Counter(a) & Counter(r)).values())
+    f1 = 2 * overlap / (len(a) + len(r)) if a or r else 1.0
+    return exact, f1
+
+for answer in ["reset the password", "reset password", "do not reset the password"]:
+    exact, f1 = answer_scores(answer, "reset the password")
+    print(f"{answer:26s} exact {exact:.0f}  F1 {f1:.2f}")
+```
+
+```text title="Output"
+reset the password         exact 1  F1 1.00
+reset password             exact 0  F1 0.80
+do not reset the password  exact 0  F1 0.75
+```
+
+The last answer reverses the instruction and still scores 0.75. Conversely, “change your credentials” could share no words with a valid reference. Text overlap alone is weak evidence of correctness.
+
+<KeyIdea>Shared words are weak evidence that an answer is right.</KeyIdea>
+
+### Written criteria and pass rates
+
+For an open-ended support reply, give reviewers concrete questions.
+
+- Does the reply answer the customer's actual question?
+- Does the cited article support every policy claim?
+- Does the reply avoid claiming that an action has already been taken?
+- Does it give a next step the customer can carry out?
+
+Define which checks are mandatory. Report the overall pass rate and the failure rate for each criterion. A single average can hide a rise in invented policy claims.
+
+### Can a model judge the answers?
+
+A model can apply a written rubric to many answers cheaply. Check it against independent human judgements on examples covering the failures you care about.
+
+| Human judgement | Judge passes | Judge fails |
+|---|---:|---:|
+| Pass | 70 | 10 |
+| Fail | 5 | 15 |
+
+Observed agreement is `(70 + 15) / 100 = 0.85`. The human passes 80% of answers and the judge passes 75%.
+
+If their decisions were independent with those same pass rates, expected agreement would be `0.8 × 0.75 + 0.2 × 0.25 = 0.65`.
+
+**Cohen's kappa** measures agreement beyond that reference.
+
+```text
+kappa = (observed agreement - expected agreement)
+        / (1 - expected agreement)
+      = (0.85 - 0.65) / (1 - 0.65)
+      = 0.571
+```
+
+Read the counts alongside kappa. The judge passes five of the 20 answers that people reject. That may matter more than overall agreement.
+
+<Callout type="note" title="Test the judge before you use it">
+  A judge model is a classifier. It needs its own labelled examples, its own counts and its own review.
+</Callout>
+
+Check for a preference for longer replies, a particular writing style or the first answer in a pair. Swap the order of paired answers and hide model identities. Recheck agreement when you change the judge or rubric.
+
+### Measure each stage
+
+For RAG, measure retrieval and answering separately. If the right article never reaches the prompt, rewriting the answer instructions may have little effect.
+
+| Stage | Useful measure |
+|---|---|
+| Retrieval | Recall@5, NDCG@5 |
+| Answer with supplied evidence | Correctness and support pass rates |
+| Complete service | Task completion rate |
+| Routing | Fraction sent to the large model |
+| Cost | Mean cost per completed task |
+| Latency | Median, p95 and p99 response time |
+
+A p95 latency of four seconds means roughly 95% of requests finish within four seconds. Include failed requests and retries in the accounting under a stated rule. Dropping timeouts can make a struggling service appear faster.
+
+For the router, you might minimise mean cost per task subject to a quality floor and a p95 latency limit. Include the router's own cost and time.
+
+## 29.15 Project: a metric report card
+
+Build a command-line program that compares two urgent-ticket models on the same labelled rows. Give it a CSV file with these columns.
+
+```text
+label,score_a,score_b,plan
+1,0.82,0.91,Standard
+0,0.63,0.18,Enterprise
+1,0.24,0.76,Standard
+```
+
+The label is 1 for urgent and 0 for routine. Both scores lie between zero and one. A score equal to the threshold counts as urgent.
+
+### Write the decision before the code
+
+For this project, a missed urgent ticket costs ten units and a false alarm costs one. Correct decisions cost zero. The estimated expected cost per hundred tickets is `100 × (10 × FN + FP) / n`.
+
+Use the same threshold for both models. Treat these costs and the following release rules as project assumptions.
+
+1. A plan needs at least 20 actual urgent tickets to assess its recall guardrail. Mark smaller slices as `SMALL`.
+2. **Keep A** if B's recall is below 90% on any adequately sized plan, or if the entire 95% paired bootstrap interval for B's cost minus A's cost is above zero.
+3. **Ship B** if every plan has enough urgent tickets, every recall guardrail passes and the entire interval is below zero.
+4. Otherwise report **not enough evidence**.
+
+The rule checks B against an absolute recall floor. It makes no claim that A meets that floor. In a real release, a failure by both models would also need investigation.
+
+The minimum of 20 keeps the demo small. It is a weak basis for a production guarantee. The guardrail here uses observed recall, so it makes no allowance for uncertainty in that rate.
+
+### The program
+
+The demo generator creates two plans with 100 tickets each. It fixes the numbers of mistakes and shuffles the rows, so the example has a predictable difference between models.
+
+```python title="report_card.py"
+import argparse
+import csv
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from sklearn.metrics import average_precision_score
+
+COLUMNS = ("label", "score_a", "score_b", "plan")
+MIN_URGENT = 20
+RECALL_FLOOR = 0.90
+
+
+def make_demo(path: Path, seed: int = 29) -> None:
+    rng = np.random.default_rng(seed)
+    rows: list[tuple[int, float, float, str]] = []
+
+    for plan in ("Standard", "Enterprise"):
+        for i in range(20):
+            a = 0.3 if i < 6 else 0.9
+            b = 0.3 if i < 1 else 0.9
+            rows.append((1, a, b, plan))
+        for i in range(80):
+            a = 0.7 if i < 8 else 0.1
+            b = 0.7 if i < 4 else 0.1
+            rows.append((0, a, b, plan))
+
+    rng.shuffle(rows)
+    with path.open("x", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        writer.writerow(COLUMNS)
+        writer.writerows(rows)
+
+
+def load_rows(path: Path) -> pd.DataFrame:
+    with path.open(newline="", encoding="utf-8-sig") as file:
+        reader = csv.reader(file, strict=True)
+        header = next(reader, [])
+        if len(header) != len(COLUMNS) or set(header) != set(COLUMNS):
+            raise ValueError("Expected label, score_a, score_b, plan")
+        records = list(reader)
+
+    if not records or any(len(row) != len(COLUMNS) for row in records):
+        raise ValueError("Expected non-empty rows with four fields")
+
+    frame = pd.DataFrame(records, columns=header)
+    frame["plan"] = frame["plan"].str.strip()
+    if frame["plan"].eq("").any():
+        raise ValueError("Plan cannot be empty")
+
+    for col in ("label", "score_a", "score_b"):
+        frame[col] = pd.to_numeric(frame[col], errors="raise")
+        values = frame[col].to_numpy(dtype=float)
+        if not np.isfinite(values).all():
+            raise ValueError(f"Non-finite value in {col}")
+        if not frame[col].between(0, 1).all():
+            raise ValueError(f"{col} must be in [0, 1]")
+
+    if not frame["label"].isin([0, 1]).all():
+        raise ValueError("Labels must be 0 or 1")
+    if frame["label"].nunique() != 2:
+        raise ValueError("Overall report needs both classes")
+
+    frame["label"] = frame["label"].astype(int)
+    return frame
+
+
+def costs(
+    y: np.ndarray, score: np.ndarray, threshold: float
+) -> np.ndarray:
+    predicted = score >= threshold
+    return np.where(y == 1, 10.0 * ~predicted, 1.0 * predicted)
+
+
+def metrics(
+    y: np.ndarray, score: np.ndarray, threshold: float
+) -> tuple[float, float, float, float]:
+    predicted = score >= threshold
+    tp = int(((y == 1) & predicted).sum())
+    positives = int(y.sum())
+    alerts = int(predicted.sum())
+    precision = tp / alerts if alerts else float("nan")
+    recall = tp / positives if positives else float("nan")
+    ap = (
+        float(average_precision_score(y, score))
+        if positives else float("nan")
+    )
+    cost = 100 * float(costs(y, score, threshold).mean())
+    return precision, recall, ap, cost
+
+
+def paired_interval(
+    difference: np.ndarray, seed: int, repeats: int = 5_000
+) -> tuple[float, float]:
+    rng = np.random.default_rng(seed)
+    samples = np.empty(repeats)
+    n = len(difference)
+
+    for i in range(repeats):
+        rows = rng.integers(0, n, size=n)
+        samples[i] = 100 * difference[rows].mean()
+
+    low, high = np.percentile(samples, [2.5, 97.5])
+    return float(low), float(high)
+
+
+def number(value: float) -> str:
+    return f"{value:.3f}" if np.isfinite(value) else "NA"
+
+
+def report(path: Path, threshold: float, seed: int = 29) -> str:
+    if not 0 <= threshold <= 1:
+        raise ValueError("Threshold must be in [0, 1]")
+    if seed < 0:
+        raise ValueError("Seed must be non-negative")
+
+    frame = load_rows(path)
+    y = frame["label"].to_numpy()
+    a = frame["score_a"].to_numpy()
+    b = frame["score_b"].to_numpy()
+
+    lines = [
+        f"Tickets {len(y):d}  Threshold {threshold:.3f}",
+        "Model  Precision  Recall     AP  Cost/100",
+    ]
+    for name, score in [("A", a), ("B", b)]:
+        p, r, ap, cost = metrics(y, score, threshold)
+        lines.append(
+            f"{name:5s}  {number(p):>9s}  {number(r):>6s}"
+            f"  {number(ap):>5s}  {cost:8.2f}"
+        )
+
+    difference = costs(y, b, threshold) - costs(y, a, threshold)
+    low, high = paired_interval(difference, seed)
+    lines.append(
+        f"B - A cost/100 {100 * difference.mean():.2f}"
+        f"  95% interval [{low:.2f}, {high:.2f}]"
+    )
+    lines.append("Plan              Rows  Urgent  Recall A  Recall B  Check")
+
+    small = False
+    failed = False
+    for plan, group in frame.groupby("plan", sort=True):
+        labels = group["label"].to_numpy()
+        urgent = int(labels.sum())
+        ra = metrics(labels, group["score_a"].to_numpy(), threshold)[1]
+        rb = metrics(labels, group["score_b"].to_numpy(), threshold)[1]
+
+        if urgent < MIN_URGENT:
+            status = "SMALL"
+            small = True
+        elif rb < RECALL_FLOOR:
+            status = "FAIL"
+            failed = True
+        else:
+            status = "OK"
+
+        lines.append(
+            f"{plan:16s}  {len(group):4d}  {urgent:6d}"
+            f"  {number(ra):>8s}  {number(rb):>8s}  {status}"
+        )
+
+    if failed or low > 0:
+        verdict = "keep A"
+    elif not small and high < 0:
+        verdict = "ship B"
+    else:
+        verdict = "not enough evidence"
+
+    lines.append(f"Verdict: {verdict}")
+    return "\n".join(lines)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Compare ticket models")
+    parser.add_argument("csv", type=Path)
+    parser.add_argument("--threshold", type=float, default=0.5)
+    parser.add_argument("--seed", type=int, default=29)
+    parser.add_argument("--demo", action="store_true")
+    args = parser.parse_args()
+
+    try:
+        if args.demo:
+            make_demo(args.csv, args.seed)
+        print(report(args.csv, args.threshold, args.seed))
+    except (ValueError, OSError, csv.Error) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()
+```
+
+Generate a fresh demo file and print its report in one command. The generator uses exclusive creation so that it cannot overwrite an existing CSV.
+
+```bash
+python report_card.py tickets.csv --demo --threshold 0.5 --seed 29
+```
+
+```text title="Output"
+Tickets 200  Threshold 0.500
+Model  Precision  Recall     AP  Cost/100
+A          0.636   0.700  0.914     68.00
+B          0.826   0.950  0.992     14.00
+B - A cost/100 -54.00  95% interval [-87.00, -26.49]
+Plan              Rows  Urgent  Recall A  Recall B  Check
+Enterprise         100      20     0.700     0.950  OK
+Standard           100      20     0.700     0.950  OK
+Verdict: ship B
+```
+
+For A, 28 urgent tickets score 0.9. The remaining 12 urgent tickets score 0.3, below 16 false alarms. Its AP is `0.7 × 1 + 0.3 × 40 / 56 = 0.914`.
+
+The bootstrap operates on one cost difference per ticket. Resampling that array is equivalent to resampling the paired model results. It also avoids recalculating predictions thousands of times.
+
+The report prints `NA` for undefined rates. It rejects a file containing only one class because this project needs an overall comparison of both kinds of mistake.
+
+### The tests
+
+Keep this file beside the program. The tests create their own files in pytest's temporary directory.
+
+```python title="test_report_card.py"
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from report_card import load_rows, make_demo, metrics, report
+
+
+def test_metrics_match_hand_counts():
+    y = np.array([1, 1, 0, 0])
+    scores = np.array([0.9, 0.4, 0.5, 0.1])
+    result = metrics(y, scores, 0.5)
+
+    # TP = FP = FN = TN = 1. Positives rank first and third.
+    assert result == pytest.approx((0.5, 0.5, 5 / 6, 275.0))
+
+
+def test_identical_models(tmp_path: Path):
+    path = tmp_path / "same.csv"
+    make_demo(path)
+    frame = load_rows(path)
+    frame["score_a"] = frame["score_b"]
+    frame.to_csv(path, index=False)
+
+    result = report(path, 0.5)
+    assert "[0.00, 0.00]" in result
+    assert result.endswith("Verdict: not enough evidence")
+
+
+def test_better_model_ships(tmp_path: Path):
+    path = tmp_path / "better.csv"
+    make_demo(path)
+    result = report(path, 0.5)
+
+    assert "B - A cost/100 -54.00" in result
+    assert result.endswith("Verdict: ship B")
+
+
+def test_guardrail_blocks_improvement(tmp_path: Path):
+    path = tmp_path / "guard.csv"
+    make_demo(path)
+    frame = load_rows(path)
+    urgent = (frame["plan"] == "Enterprise") & (frame["label"] == 1)
+    found = urgent & (frame["score_b"] >= 0.5)
+    frame.loc[frame.index[found][:2], "score_b"] = 0.2
+    frame.to_csv(path, index=False)
+
+    result = report(path, 0.5)
+    assert "B - A cost/100 -44.00" in result
+    assert "0.850  FAIL" in result
+    assert result.endswith("Verdict: keep A")
+
+
+def test_small_plan_blocks_release(tmp_path: Path):
+    path = tmp_path / "small.csv"
+    make_demo(path)
+    frame = load_rows(path)
+    frame.loc[frame.index[frame["label"] == 1][0], "plan"] = "New"
+    frame.to_csv(path, index=False)
+
+    result = report(path, 0.5)
+    assert "SMALL" in result
+    assert result.endswith("Verdict: not enough evidence")
+
+
+@pytest.mark.parametrize(
+    "bad_row",
+    [
+        "2,0.2,0.8,Standard",
+        "1,1.2,0.8,Standard",
+        "1,0.2,nan,Standard",
+        "1,0.2,0.8, ",
+        "1,0.2,0.8",
+    ],
+)
+def test_bad_input_raises(tmp_path: Path, bad_row: str):
+    path = tmp_path / "bad.csv"
+    path.write_text(
+        "label,score_a,score_b,plan\n"
+        "0,0.1,0.1,Standard\n"
+        f"{bad_row}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError):
+        report(path, 0.5)
+
+
+def test_bad_threshold_raises(tmp_path: Path):
+    path = tmp_path / "threshold.csv"
+    make_demo(path)
+    with pytest.raises(ValueError):
+        report(path, 1.1)
+
+
+def test_same_seed_same_report(tmp_path: Path):
+    first = tmp_path / "first.csv"
+    second = tmp_path / "second.csv"
+    make_demo(first, seed=41)
+    make_demo(second, seed=41)
+
+    assert first.read_bytes() == second.read_bytes()
+    assert report(first, 0.5, seed=41) == report(second, 0.5, seed=41)
+```
+
+Run the tests from the directory containing both files.
+
+```bash
+python -m pytest -q test_report_card.py
+```
+
+```text title="Example output"
+............                                                   [100%]
+12 passed in 3.67s
+```
+
+One detail in the identical-model test matters. Both copies meet the recall floor. If both failed it, the stated guardrail rule would take precedence and block B.
+
+The three verdicts leave room for uncertainty. A point estimate can favour B while the evidence remains too weak to justify a release.
+
+## 29.16 Common mistakes and debugging
+
+| Symptom | Likely cause | First check |
+|---|---|---|
+| Excellent accuracy, empty urgent queue | Rare positives | Compare with the all-routine baseline |
+| Precision drops after deployment | Different urgent share | Compare prevalence, recall and false positive rate |
+| ROC AUC is below 0.5 | Scores may describe the other class | Inspect class order and several labelled rows |
+| AP looks like a single operating decision | Hard labels supplied as scores | Count distinct score values |
+| AP differs from the area under a plotted curve | Different interpolation rules | Check the integration convention |
+| R² is negative | Squared errors exceed the mean reference | Calculate both sums of squares |
+| MAPE is enormous | Zero or tiny targets | Sort rows by absolute target value |
+| Good F1, expensive mistakes | Error costs differ | Print FP, FN and cost separately |
+| Macro and weighted scores disagree | Uneven class performance | Print support and per-class metrics |
+| Calibration looks perfect in a small group | Too few observations per bin | Show bin counts |
+| Bootstrap results change wildly | Rare events or dependent rows | Inspect denominators and the resampling unit |
+| Offline gains vanish online | Weak proxy or changed workload | Examine the product measure and queue volume |
+| LLM judge approves weak answers | Rubric gaps or judge bias | Review human-judge disagreements |
+
+## 29.17 Practical exercises
+
+### Counts and errors
+
+**Exercise 1.** A help desk receives 50,000 tickets a month. Of these, 1% are urgent. A model has 92% recall and a 3% false positive rate.
+
+Calculate the four counts, precision and accuracy. Compare accuracy with the all-routine baseline. Estimate how many alerts an agent will inspect per genuine urgent ticket found.
+
+**Exercise 2.** Five tickets take `2, 2, 3, 5, 8` hours. A model predicts four hours for all five.
+
+Calculate MAE, RMSE, median absolute error and R². Find the constant that minimises MAE and calculate its MAE.
+
+<Question ask="Solution for exercise 2">
+
+The absolute errors are `2, 2, 1, 1, 4`. Their sum is ten, so MAE is two hours. The median absolute error is also two hours.
+
+The squared errors sum to `4 + 4 + 1 + 1 + 16 = 26`. RMSE is `sqrt(26 / 5) = 2.28` hours.
+
+The mean target is four, so R² is zero. The median target is three. Predicting three gives absolute errors `1, 1, 0, 2, 5` and an MAE of `9 / 5 = 1.8` hours.
+
+</Question>
+
+**Exercise 3.** A support team wants a 90th-percentile deadline. Four tickets finish `3, 1, 0, -4` hours after their promised times. A negative value means early completion.
+
+Calculate mean pinball loss. What happens if you extend every promise by one hour?
+
+<Question ask="Solution for exercise 3">
+
+The four losses are `2.7, 0.9, 0, 0.4`. Their mean is one weighted hour.
+
+After the extension, the differences are `2, 0, -1, -5`. The losses become `1.8, 0, 0.1, 0.5`. Their mean falls to 0.6 weighted hours.
+
+The later promises improve this metric on these four tickets. You still need to check whether the longer deadlines are acceptable to customers.
+
+</Question>
+
+### Rankings
+
+**Exercise 4.** A classifier returns scores `0.95, 0.85, 0.70, 0.60, 0.20, 0.10`. The corresponding labels are `0, 1, 1, 0, 1, 0`.
+
+Calculate ROC AUC by counting pairs. Calculate AP from the positive ranks. Then replace every score with its square and identify which metrics must stay unchanged.
+
+**Exercise 5.** A search engine returns relevance grades `2, 0, 3, 1`. A further relevant article of grade two is missing.
+
+Calculate precision@3, recall@3, reciprocal rank and NDCG@3. Use the raw grades as gains.
+
+<Question ask="Solution for exercise 5">
+
+Two of the first three results are relevant. There are four relevant articles in total. Precision@3 is `2 / 3`, recall@3 is `2 / 4` and reciprocal rank is one.
+
+```text
+DCG@3       = 2/1 + 0/1.585 + 3/2 = 3.500
+Ideal DCG@3 = 3/1 + 2/1.585 + 2/2 = 5.262
+NDCG@3      = 3.500 / 5.262 = 0.665
+```
+
+The missing article belongs in the ideal ranking. Ignoring it would make the search engine look better than it is.
+
+</Question>
+
+### Decisions and evidence
+
+**Exercise 6.** Extend the report card with a guardrail on the number of alerts per 100 tickets. Make the maximum a command-line argument.
+
+Write tests for a model exactly at the limit and a model one alert above it. Decide how the capacity rule interacts with an uncertain cost difference.
+
+**Exercise 7.** Two models are evaluated on 2,000 tickets. Both are right on 1,700 tickets and both are wrong on 100. Only A is right on 80. Only B is right on 120.
+
+Calculate their accuracies and the paired difference. Estimate a 95% interval for that difference using the standard error of the per-row differences.
+
+<Question ask="Solution for exercise 7">
+
+A gets `1,780 / 2,000 = 89%` right. B gets `1,820 / 2,000 = 91%` right. The gain is two percentage points.
+
+The difference takes values 1, -1 and 0. Its mean is 0.02 and its mean square is `200 / 2,000 = 0.10`.
+
+```text
+Estimated variance ≈ 0.10 - 0.02² = 0.0996
+Standard error     ≈ sqrt(0.0996 / 2,000) = 0.00706
+95% interval       ≈ 0.02 ± 1.96 × 0.00706
+                   ≈ 0.0062 to 0.0338
+```
+
+The estimated improvement ranges from about 0.62 to 3.38 percentage points. A one-point minimum worthwhile gain would still be uncertain.
+
+</Question>
+
+**Exercise 8.** Design a report for an LLM router that can choose a small or large model. The large model costs eight times as much per request.
+
+Specify a deciding metric, three guardrails, a human review rubric and two slices where the small model might fail. Explain how you would detect a judge that rewards lengthy answers regardless of correctness.
+
+## 29.18 Challenge: better search, fewer clicks
+
+A search team announces that NDCG@5 went up 3% after a release. Users now click fewer results. The product manager wants a decision by Friday.
+
+| Measure | Before | After |
+|---|---:|---:|
+| NDCG@5 on 2,000 reviewed queries | 0.700 | 0.721 |
+| Daily queries | 40,000 | 50,000 |
+| Queries with a result click | 60% | 51% |
+| Queries showing an answer preview | 10% | 45% |
+| Queries from mobile devices | 35% | 60% |
+| Queries followed by a reformulation | 14% | 19% |
+| Median time to first result | 420 ms | 460 ms |
+| p95 time to first result | 900 ms | 1,800 ms |
+
+The relevance judgements are three months old. Reviewers saw article titles and bodies. They did not see the answer previews.
+
+Find at least four explanations consistent with the figures. Include one in which fewer clicks are good news and one in which the ranking metric itself is misleading.
+
+For each explanation, state what else you would expect to observe. Design a check that separates the competing explanations. Specify the extra events you need to record and the queries you would send for fresh human review.
+
+Write a decision memo of at most 250 words. Choose whether to retain, limit or reverse the release. State what evidence would change your decision and which product measure should decide the outcome.
+
+## 29.19 Further reading
+
+- [Scikit-learn: Metrics and scoring](https://scikit-learn.org/stable/modules/model_evaluation.html) covers regression, classification, averaging conventions and scoring functions.
+- [Scikit-learn: Probability calibration](https://scikit-learn.org/stable/modules/calibration.html) explains reliability diagrams and the interpretation of probability scores.
+- [Forecasting: Principles and Practice: evaluating forecast accuracy](https://otexts.com/fpp3/accuracy.html) examines percentage errors and the choice of forecast measures.
+- [Saito and Rehmsmeier: The Precision-Recall Plot Is More Informative than the ROC Plot When Evaluating Binary Classifiers on Imbalanced Datasets](https://doi.org/10.1371/journal.pone.0118432) explores the effect of class imbalance.
+- [Scikit-learn: ndcg_score](https://scikit-learn.org/stable/modules/generated/sklearn.metrics.ndcg_score.html) defines the ranking measure and shows short examples.
+- [SciPy: Bootstrap confidence intervals](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.bootstrap.html) describes paired resampling and several interval methods.
+- [Scikit-learn: Cohen's kappa](https://scikit-learn.org/stable/modules/generated/sklearn.metrics.cohen_kappa_score.html) documents agreement scoring and weighting options.
+
+## 29.20 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="Why can 98% accuracy be useless?">
+  A constant prediction can reach it when 98% of examples belong to one class.
+</Question>
+<Question ask="Which constant predictions minimise MAE and RMSE?">
+  A median minimises MAE. The mean minimises RMSE.
+</Question>
+<Question ask="Why can MAPE favour forecasts that are too low?">
+  It gives each unit of error more weight on small actual values.
+</Question>
+<Question ask="What does pinball loss at 0.9 reward?">
+  A forecast of the conditional 90th percentile.
+</Question>
+<Question ask="Why does precision fall when positives become rarer?">
+  False alarms come from a growing pool of negatives relative to the positives available.
+</Question>
+<Question ask="What does ROC AUC of 0.8 mean?">
+  A random positive beats a random negative 80% of the time, counting ties as half wins.
+</Question>
+<Question ask="Can two models have identical AP and different log loss?">
+  Yes. An order-preserving change can alter probabilities without changing the ranking.
+</Question>
+<Question ask="Which average gives a small team the same influence as a large one?">
+  The macro average.
+</Question>
+<Question ask="Why resample both models on the same rows?">
+  Pairing preserves their shared successes and mistakes when estimating uncertainty in the difference.
+</Question>
+<Question ask="Why measure retrieval separately from answer quality?">
+  It helps you distinguish missing evidence from a failure to use evidence that was available.
+</Question>
+
+The next chapter turns raw columns into features that a model can learn from.

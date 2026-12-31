@@ -153,3 +153,8 @@ overfitting-detective:
   section: phase-02/machine-learning-fundamentals/overfitting#2815-project-an-overfitting-detective
   summary: Compare models of rising complexity, name each one underfit, reasonable or overfit, and pick the simplest good one.
   uses: scikit-learn, pandas, pytest
+
+metric-report-card:
+  section: phase-02/machine-learning-fundamentals/metrics#2915-project-a-metric-report-card
+  summary: Compare two models on the same tickets, put an interval around the difference, and print ship, keep or not enough evidence.
+  uses: scikit-learn, pandas, pytest
