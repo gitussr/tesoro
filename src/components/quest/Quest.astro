@@ -157,6 +157,7 @@ const icons = { mission: Flag, lesson: BookOpen, build: Hammer, bugs: Bug, pract
       overflow-wrap: anywhere;
     }
     .speech::before { content: ''; position: absolute; left: -9px; top: 14px; border: 6px solid transparent; border-right-color: var(--card); border-left-width: 0; border-right-width: 10px; }
+    @media (width >= 64rem) { .speech { font-size: 1.125rem; } }
     .facts {
       display: flex; flex-wrap: wrap; align-items: center;
       gap: 0.375rem 1rem; margin-top: 0.75rem;

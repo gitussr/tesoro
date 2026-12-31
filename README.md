@@ -60,4 +60,5 @@ in `npm run dev`, so test search with `npm run build` and `npm run preview`.
 
 ## Design tokens
 
-Colors, type sizes and widths are defined in `src/styles/global.css`. Base text is 14px Manrope.
+Colors, type sizes and widths are defined in `src/styles/global.css`. Interface text is 14px Manrope.
+Chapter text is 17px on phones and 20px from 64rem (`.prose`).

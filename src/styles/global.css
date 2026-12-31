@@ -80,7 +80,7 @@
   --font-sans: 'Manrope Variable', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, Consolas, monospace;
 
-  /* Base text is 14px. */
+  /* Interface text is 14px. Chapter text is larger: see .prose. */
   --text-xs: 0.75rem;
   --text-sm: 0.8125rem;
   --text-base: 0.875rem;
@@ -215,6 +215,30 @@
   }
 
   /* ---------- Chapter prose ---------- */
+  /*
+   * Chapters are long, so their text is larger than the interface: 17px on a phone, 20px on a desktop.
+   * The whole scale moves, so callouts, code and quiz buttons inside a chapter keep their proportions.
+   */
+  .prose {
+    --text-xs: 0.8125rem;
+    --text-sm: 0.875rem;
+    --text-base: 1.0625rem;
+    --text-lg: 1.1875rem;
+    --text-xl: 1.25rem;
+    --text-2xl: 1.5rem;
+    font-size: var(--text-base);
+    line-height: 1.65;
+  }
+  @media (width >= 64rem) {
+    .prose {
+      --text-xs: 0.875rem;
+      --text-sm: 1rem;
+      --text-base: 1.25rem;
+      --text-lg: 1.375rem;
+      --text-xl: 1.5rem;
+      --text-2xl: 1.875rem;
+    }
+  }
   .prose > * + * { margin-top: 1rem; }
   .prose h2 { margin-top: 2.5rem; font-size: var(--text-2xl); font-weight: 800; }
   .prose h3 { margin-top: 1.5rem; font-size: var(--text-lg); font-weight: 700; }
@@ -235,7 +259,7 @@
     font-family: var(--font-mono);
     font-size: 0.9em;
   }
-  .prose table { width: 100%; border-collapse: collapse; }
+  .prose table { width: 100%; border-collapse: collapse; font-size: 0.9em; line-height: 1.5; }
   .prose :is(th, td) {
     padding: 0.625rem 1rem;
     border-bottom: 1px solid var(--border);

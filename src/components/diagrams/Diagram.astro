@@ -42,7 +42,7 @@ const { code, caption, description } = Astro.props;
         theme: 'base',
         fontFamily: 'Manrope Variable, sans-serif',
         themeVariables: {
-          fontSize: '14px',
+          fontSize: `${Math.min(17, parseFloat(css.fontSize))}px`,
           primaryColor: token('--tint') || token('--blue-tint'),
           primaryTextColor: token('--text'),
           primaryBorderColor: token('--ink') || token('--accent'),
