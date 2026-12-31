@@ -1367,6 +1367,24 @@ random-seed:
   learn: phase-02/machine-learning-engineering/experiment-tracking#337-randomness-belongs-in-the-record
   related: [experiment-run, bootstrap]
 
+conformal-prediction:
+  term: Conformal prediction
+  definition: "A way to put a range around any prediction. The errors on data kept apart decide how wide the range must be."
+  learn: phase-02/machine-learning-engineering/house-price-predictor#3410-give-riya-an-interval
+  related: [prediction-interval, baseline]
+
+extrapolation:
+  term: Extrapolation
+  definition: "Predicting outside the range of the training data. A line continues its trend there, while a tree repeats its last value."
+  learn: phase-02/machine-learning-engineering/house-price-predictor#349-prices-that-rise
+  related: [gradient-boosting, baseline]
+
+gradient-boosting:
+  term: Gradient boosting
+  definition: "Many small trees in a row. Each new tree corrects a part of the error that the earlier trees left."
+  learn: phase-02/machine-learning-engineering/house-price-predictor#histogram-gradient-boosting
+  related: [extrapolation, baseline]
+
 # ---------- Deep learning ----------
 
 backpropagation:

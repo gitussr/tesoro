@@ -1,0 +1,1567 @@
+---
+title: House Price Predictor
+description: The final build of this phase. Predict the price of a home on the day it is listed, beat a simple rule, test it once on a later year and refuse what you cannot judge.
+chapter: 34
+difficulty: intermediate
+studyTime: 10–14 hours
+prerequisites: [Chapter 33]
+tags: [project, regression, gradient boosting, conformal prediction, scikit-learn]
+status: published
+---
+
+## Learning objectives
+
+By the end of this project, you will be able to:
+
+- Turn a vague wish into a question, a measure and a rule for stopping.
+- Decide which columns a model may see on the day it predicts.
+- Test a model on a later year, once, with a fair comparison.
+- Keep a tree model honest when prices rise.
+- Give a price range and measure how often it is right.
+- Ship a predictor that refuses, explains itself and can be rolled back.
+
+This build uses the whole phase. Keep [Metrics](/docs/phase-02/machine-learning-fundamentals/metrics), [Pipelines](/docs/phase-02/machine-learning-engineering/pipelines) and [Validation](/docs/phase-02/machine-learning-engineering/validation) open beside it.
+
+## 34.1 Problem first
+
+Riya runs an estate agency. When a seller brings in a home, she wants to give them an estimate of the price it will fetch. She wants the estimate on the day the home is listed.
+
+The first model had an R squared of 0.99. The developers showed Riya a chart with almost every dot on the diagonal.
+
+One of the columns was the agent's fee. The agency charged a fixed percentage of the agreed sale price. By the time the fee was known, Riya already knew the answer.
+
+In service, the model was useless.
+
+Your job is to replace it. You will deliver a program that takes a listing, returns a price and an interval, and can refuse a request. You will also deliver the evidence that tells Riya when she can trust it.
+
+<KeyIdea>A score that looks too good is a bug report.</KeyIdea>
+
+The hardest part of this project is deciding what counts as good evidence.
+
+## 34.2 Project: a house price predictor
+
+You will build five files, in this order.
+
+| File | Job |
+|---|---|
+| `house_data.py` | Makes the sales, cleans them and checks a listing |
+| `house_model.py` | Holds the baseline, the two models and the price range |
+| `house_train.py` | Trains, then evaluates once |
+| `house_predict.py` | Answers one listing, or refuses |
+| `test_house.py` | Tests the promises |
+
+### The question before the model
+
+Ask Riya what happens after she sees the number. She explains that an agent discusses it with the seller and recommends an asking price. The seller makes the decision.
+
+An estimate that is too high can leave a home on the market for months. An estimate that is too low can cost the seller money. Those costs need a conversation with the agency. You cannot read them off a table of completed sales.
+
+Agree the following brief before fitting anything. The numerical limits are decisions for this fictional agency.
+
+### The project brief
+
+| Question | Agreement |
+|---|---|
+| Who uses it? | An estate agent in a conversation with a seller |
+| When? | At listing, before offers, inspections or negotiations |
+| What does it predict? | The eventual agreed sale price, in thousands of euros |
+| Which homes? | Flats and houses in the existing city that go on to sell |
+| What is a typical error? | Median absolute percentage error, or MdAPE |
+| What else matters? | Share of predictions within 10% of the sale price |
+| What must it beat? | District median price per square metre multiplied by area |
+| What gain warrants a model? | At least 2 percentage points lower MdAPE than the baseline, with the paired 95% interval entirely below zero for model minus baseline |
+| What protects districts? | In each district with at least 40 test sales, MdAPE at most 15% and at least 55% within 10% |
+| What about smaller districts? | Report them separately and require an agent's review |
+| How good must the interval be? | Aim for 90% coverage, require at least 85% overall and report median width |
+| When do you stop? | If the inputs cannot be collected at listing, the gain is too small, a guardrail fails or the evaluation cannot represent service |
+
+A prediction of €220,000 for a €200,000 home has an absolute percentage error of 10%. Take the median of those individual errors. For the second measure, count an error of exactly 10% as a success.
+
+The median gives a €150,000 home as much influence on the middle of the distribution as a €600,000 home. It also hides the size of the worst mistakes. Keep a separate list of those mistakes for review.
+
+<KeyIdea>Write the rule for stopping before you see a score.</KeyIdea>
+
+There is already a limitation in the brief. You have sale prices for homes that sold. You have no answer for a home that never sold, and no evidence that following a particular asking-price recommendation makes a sale more likely.
+
+Put that limitation in the model card.
+
+## 34.3 The data and its contract
+
+You will work with 3,072 invented sales over four years in a fictional city. The agency has several sales in the same building. Some districts have hundreds of records and others have only a few dozen.
+
+The generator is part of the project. Its assumptions make the experiment repeatable. A good result on these sales says nothing about the accuracy you would achieve in a real city.
+
+### What exists at prediction time?
+
+| Column | Meaning | Available at listing? | Use |
+|---|---|---|---|
+| `sale_id` | Record identifier | Yes | Audit |
+| `building_id` | Building identifier | Yes | Splits and uncertainty |
+| `listed` | Listing date | Yes | Feature and split |
+| `sold` | Sale date | No | Label availability |
+| `kind` | Flat or house | Yes | Feature |
+| `area` | Floor area in m² | Yes | Feature |
+| `rooms` | Number of rooms | Yes | Feature |
+| `floor` | Floor number, zero for houses | Yes | Feature |
+| `year_built` | Construction year | Yes | Feature |
+| `energy` | Energy class | Yes | Feature |
+| `district` | District name | Yes | Feature |
+| `distance` | Distance to the centre in km | Yes | Feature |
+| `condition` | Recorded condition, possibly absent | If recorded | Feature |
+| `price` | Sale price in €1,000 | No | Target |
+| `agent_fee` | Fee in €1,000 | No | Exclude |
+
+A date in the database does not prove that the value was available on that date. In a real agency, check whether agents edit the original condition after an inspection. Ask for the listing as it appeared at the time.
+
+<Callout type="warning" title="Ask when, not only what">
+  A column is safe only if its value was already known on the listing day. The agent's fee was correct, and still it was a leak.
+</Callout>
+
+The input contract below accepts a missing condition. It rejects extra fields, invalid measurements and dates in the wrong format. Training also selects features from an explicit list.
+
+### The file `house_data.py`
+
+```python title="house_data.py"
+from datetime import date
+
+import numpy as np
+import pandas as pd
+
+
+def inputs() -> list[str]:
+    return [
+        "listed", "kind", "area", "rooms", "floor", "year_built",
+        "energy", "district", "distance", "condition",
+    ]
+
+
+def generate(seed: int = 34) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    n, buildings = 3072, 800
+    names = np.array([
+        "Aster", "Birch", "Copper", "Dawn", "Elm", "Flint", "Grove"
+    ])
+    d = rng.choice(7, buildings, p=[.29, .24, .19, .15, .09, .025, .015])
+    district_rate = np.array([4.8, 3.9, 3.2, 2.7, 2.3, 3.6, 2.1])
+    centre = np.array([2, 4, 6, 8, 10, 5, 12])
+    bdist = np.maximum(.3, centre[d] + rng.normal(0, 1, buildings))
+    built = rng.integers(1940, 2021, buildings)
+    house = rng.random(buildings) < .28
+    quality = rng.normal(0, .045, buildings)
+
+    b = rng.integers(0, buildings, n)
+    month = np.repeat(np.arange(48), 64)
+    listed = pd.to_datetime({
+        "year": 2021 + month // 12,
+        "month": 1 + month % 12,
+        "day": rng.integers(1, 29, n),
+    })
+    sold = listed + pd.to_timedelta(rng.integers(15, 61, n), unit="D")
+    area = np.clip(
+        rng.lognormal(4.25 + .45 * house[b], .34, n), 28, 260
+    ).round(1)
+    rooms = np.clip(np.rint(area / 26 + rng.normal(0, .45, n)), 1, 10)
+    floor = np.where(house[b], 0, rng.integers(0, 13, n))
+    energy = np.clip(
+        ((2020 - built[b]) / 22 + rng.normal(0, .7, n)).astype(int),
+        0, 4,
+    )
+    condition = rng.choice(3, n, p=[.22, .55, .23])
+    missing = rng.random(n) < np.array([.72, .30, .15])[condition]
+    recorded = np.array(["poor", "fair", "good"], dtype=object)[condition]
+    recorded[missing] = np.nan
+
+    log_factor = (
+        .006 * month + quality[b] + .08 * house[b]
+        - .0015 * (2021 - built[b]) - .025 * energy
+        + np.array([-.19, 0, .13])[condition]
+        - .012 * (bdist[b] - centre[d[b]])
+        + rng.normal(0, .065, n)
+    )
+    price = (area * district_rate[d[b]] * np.exp(log_factor)).round(2)
+    data = pd.DataFrame({
+        "sale_id": np.arange(n),
+        "building_id": b,
+        "listed": listed,
+        "sold": sold,
+        "kind": np.where(house[b], "house", "flat"),
+        "area": area,
+        "rooms": rooms.astype(int),
+        "floor": floor,
+        "year_built": built[b],
+        "energy": np.array(list("ABCDE"))[energy],
+        "district": names[d[b]],
+        "distance": bdist[b].round(2),
+        "condition": recorded,
+        "price": price,
+        "agent_fee": (price * .02).round(2),
+    })
+    data.loc[[9, 81, 601], "area"] = 0
+    data.loc[120, "price"] *= 1000
+    data.loc[440, "sold"] = data.loc[440, "listed"] - pd.Timedelta(days=1)
+    return data
+
+
+def clean(data: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, int]]:
+    frame = data.copy()
+    # The source ledger confirms the unit error for this record.
+    repair = (frame["sale_id"] == 120) & (frame["price"] > 10000)
+    frame.loc[repair, "price"] /= 1000
+    area = frame["area"].isna() | (frame["area"] <= 0)
+    dates = (
+        frame["sold"].isna() | frame["listed"].isna()
+        | (frame["sold"] < frame["listed"])
+    )
+    price = frame["price"].isna() | (frame["price"] <= 0)
+    rejected = area | dates | price
+    counts = {
+        "repaired": int(repair.sum()),
+        "bad_area": int(area.sum()),
+        "bad_dates": int(dates.sum()),
+        "bad_price": int(price.sum()),
+        "rejected": int(rejected.sum()),
+        "kept": int((~rejected).sum()),
+    }
+    return frame.loc[~rejected].copy(), counts
+
+
+def listing(record: dict[str, object]) -> pd.DataFrame:
+    row = dict(record)
+    row.setdefault("condition", None)
+    if set(row) != set(inputs()):
+        raise ValueError("Missing or unexpected listing fields")
+    value = row["listed"]
+    if not isinstance(value, str):
+        raise ValueError("Use a YYYY-MM-DD listing date")
+    day = date.fromisoformat(value)
+    if day.isoformat() != value:
+        raise ValueError("Use a YYYY-MM-DD listing date")
+    limits = {
+        "area": (15, 500), "rooms": (1, 20), "floor": (0, 60),
+        "year_built": (1800, day.year), "distance": (0, 100),
+    }
+    for key, (low, high) in limits.items():
+        x = row[key]
+        if type(x) not in (int, float) or not low <= x <= high:
+            raise ValueError(f"Invalid {key}")
+        if key in ("rooms", "floor", "year_built") and int(x) != x:
+            raise ValueError(f"Expected an integer for {key}")
+    if row["kind"] not in ("flat", "house"):
+        raise ValueError("Invalid kind")
+    if row["kind"] == "house" and row["floor"] != 0:
+        raise ValueError("Use floor zero for a house")
+    if row["energy"] not in tuple("ABCDE"):
+        raise ValueError("Invalid energy class")
+    if row["condition"] not in (None, "poor", "fair", "good"):
+        raise ValueError("Invalid condition")
+    district = row["district"]
+    if not isinstance(district, str) or not district.strip():
+        raise ValueError("A district is required")
+    row["district"] = district.strip()
+    row["listed"] = pd.Timestamp(day)
+    if row["condition"] is None:
+        row["condition"] = np.nan
+    return pd.DataFrame([row], columns=inputs())
+```
+
+Prices rise by roughly 7.5% a year in this city. A sale takes between 15 and 60 days. The noise acts as a proportion of the price, so expensive homes have larger errors in euros.
+
+Keep the generator separate from the predictor. In particular, resist the temptation to copy its district rates or growth rate into your features. The agency would have to estimate both from records it actually had.
+
+## 34.4 Look before you fit
+
+Reserve 2024 before exploring the data. Use the earlier development records for the questions below. The charts use small, self-contained examples of the same patterns so you can inspect each decision independently.
+
+### What scale should you fit?
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+rng = np.random.default_rng(34)
+price = rng.lognormal(np.log(240), .58, 1200)
+
+fig, axes = plt.subplots(1, 2, figsize=(7, 4), layout="constrained")
+axes[0].hist(price, bins=25, color="#0072B2")
+axes[0].set(xlabel="Sale price (€1,000)", ylabel="Sales (count)")
+axes[1].hist(np.log(price), bins=25, color="#009E73")
+axes[1].set(xlabel="Log of price in €1,000", ylabel="Sales (count)")
+fig.suptitle("The log scale brings the long right tail in")
+fig.savefig("price-scale.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="34/price-scale" alt="Two histograms of the same prices. On the euro scale most homes lie under 400,000 and a long tail reaches beyond 1.2 million. On the log scale the shape is almost symmetric." />
+
+A few expensive sales stretch the first chart. The second gives you a useful scale on which to try fitting relative errors.
+
+Fit the logarithm of the price and convert predictions back to euros for evaluation. Chapter 31's target transformer keeps those operations together.
+
+This choice does not guarantee the lowest MdAPE. Squared loss on log prices still penalises some errors much more than others. Let validation decide whether the resulting predictor is useful.
+
+### Is an old sale worth as much as a recent one?
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+rng = np.random.default_rng(18)
+month = np.arange(36)
+rates = 3.0 * np.exp(.009 * month[:, None])
+sales = rates * np.exp(rng.normal(0, .10, (36, 100)))
+median = np.median(sales, axis=1)
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.plot(month, median, color="#0072B2", linewidth=2)
+ax.axhline(median[0], color="#6B7280", linestyle="--",
+           label="First month")
+ax.set(xlabel="Months since January 2021 (months)",
+       ylabel="Median price (€1,000 per m²)",
+       title="Recent sales fetch more per square metre")
+ax.legend()
+fig.savefig("price-time.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="34/price-time" alt="Median price per square metre over 36 months. It climbs from about 3,000 to 4,100 euros, far above the dashed line of the first month." />
+
+The later months sit well above the first month. A model trained on a random sample of the whole period would already know something about future prices.
+
+Keep a continuous time feature. Also check the pattern within districts. A change in the mix of expensive and cheap districts can move the city median even when every district stays still.
+
+### Who has a missing condition?
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+bands = ["Under 150", "150 to 249", "250 to 399", "400 and over"]
+missing = np.array([50, 38, 35, 27])
+sales = np.array([100, 100, 100, 100])
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.bar(bands, 100 * missing / sales, color="#E69F00")
+ax.set(xlabel="Sale price band (€1,000)",
+       ylabel="Condition missing (% of sales)",
+       title="Cheaper homes more often lack a condition report",
+       ylim=(0, 100))
+fig.savefig("missing-condition.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="34/missing-condition" alt="Share of sales without a recorded condition by price band. It falls from 50 percent for homes under 150,000 euros to 27 percent for homes of 400,000 and over." />
+
+These are the rounded shares in the development records of this project. Dropping incomplete listings would remove half of the cheapest homes and only a quarter of the most expensive. Keep a separate category for an absent condition.
+
+The chart uses the eventual price to investigate the data collection process. The predictor never gets that price. This distinction matters whenever you investigate a feature using the target.
+
+## 34.5 Clean with rules that you can defend
+
+Priya checks the source ledger. One price arrived in euros from an older export. She can identify the exact record and confirm its units.
+
+There is no corresponding evidence for the three zero areas. The agency cannot recover the dimensions or tell which date is wrong in the record with a sale before listing.
+
+Write the rules down before opening the sealed period. Applied to the first two years, they give the following counts.
+
+| Finding | Action | Records |
+|---|---|---:|
+| Confirmed unit error | Divide by 1,000 | 1 |
+| Zero area | Reject and request a correction | 3 |
+| Sale before listing | Quarantine the record | 1 |
+| Missing condition | Keep as a category | All affected |
+| Valid records remaining | Keep | 1,532 |
+
+<KeyIdea>Repair what you can prove. Reject what you cannot. Count both.</KeyIdea>
+
+A large price alone is poor evidence of a unit error. A large house in an expensive district might genuinely cost several million euros. Applying a cut-off learned from the entire dataset would also let the sealed period influence your rules.
+
+The correction in `clean` belongs to this particular export. In production, keep a correction ledger with the source, original value, replacement and person who approved it. Preserve the rejected identifiers too.
+
+Count exclusions against the original population. A service that refuses half the difficult listings can produce excellent scores on the other half.
+
+## 34.6 Choose the split
+
+Suppose you train on 1 March. A home listed on 20 February might sell in April. Its listing is old enough to appear in the database, but its label is unavailable.
+
+Use the sale date to decide which labels you can train on. Use the listing date to decide which predictions belong in an evaluation period.
+
+### The calendar
+
+| Purpose | Listing dates | Additional rule |
+|---|---|---|
+| Initial fit | January 2021 to December 2022 | Sold before 1 March 2023 |
+| Validation | March to June 2023 | All labels available before September |
+| Final fit | January 2021 to June 2023 | Sold before 1 September 2023 |
+| Interval calibration | September and October 2023 | Sold before 1 January 2024 |
+| Sealed test | January to December 2024 | Evaluate after all sales have settled |
+
+<Diagram
+  code={`flowchart TD
+  A["Fit: 2021 to June 2023"] -->|"wait for sales to finish"| B["Price range: Sept and Oct 2023"]
+  B -->|"wait again"| C["Sealed test: all of 2024"]`}
+  caption="Time runs in one direction. The gaps let the prices arrive."
+  description="Three steps in time. The model is fitted on listings from January 2021 to June 2023. After a gap, listings from September and October 2023 set the price range. After another gap, all listings of 2024 are the sealed test."
+/>
+
+The gaps allow labels to arrive. The generator's maximum delay makes these dates sufficient. Real agencies need to check the long tail of delays and any delay between a sale and its arrival in the warehouse.
+
+The same building can appear on both sides. Riya will often receive another flat in a building her agency knows. This split estimates performance on that mixture of familiar and unfamiliar buildings.
+
+If she buys a portfolio in wholly unfamiliar buildings, use a separate evaluation that holds out buildings as well as time. Chapter 32's deployment question has changed.
+
+### How much can a random split flatter you?
+
+Take a city where the price per square metre rises at a steady rate. Give a tree the month and ask it to predict the rate.
+
+```python
+import numpy as np
+from sklearn.model_selection import train_test_split
+from sklearn.tree import DecisionTreeRegressor
+
+rng = np.random.default_rng(12)
+month = np.repeat(np.arange(40), 30)
+rate = 2.0 + .10 * month + rng.normal(0, .015, len(month))
+x = month.reshape(-1, 1)
+indices = np.arange(len(month))
+random_fit, random_test = train_test_split(
+    indices, test_size=.25, random_state=12
+)
+
+for name, fit, test in [
+    ("Random", random_fit, random_test),
+    ("Later months", indices[month < 30], indices[month >= 30]),
+]:
+    model = DecisionTreeRegressor(random_state=12)
+    model.fit(x[fit], rate[fit])
+    error = np.abs(model.predict(x[test]) - rate[test])
+    print(f"{name}: {error.mean():.3f} thousand euros per m²")
+```
+
+```text title="Output"
+Random: 0.012 thousand euros per m²
+Later months: 0.548 thousand euros per m²
+```
+
+The random split makes the same tree look about 45 times better. It gives the tree examples from almost every month it must predict. The chronological split asks for ten months beyond its experience.
+
+Both scores answer legitimate questions. Only the second resembles the job Riya has offered you.
+
+## 34.7 Set a baseline worth beating
+
+Rahul, an experienced agent, starts with recent local sales. He divides each price by the area, takes a typical rate for the district and multiplies by the new home's area.
+
+Implement a simple version using the training period. Require 25 sales before trusting a district median. Otherwise use the city median.
+
+```python
+import pandas as pd
+
+sales = pd.DataFrame({
+    "district": ["Aster", "Aster", "Aster", "Birch", "Elm"],
+    "area": [50, 70, 80, 60, 100],
+    "price": [200, 294, 304, 180, 200],
+})
+rate = sales["price"] / sales["area"]
+groups = rate.groupby(sales["district"])
+local = groups.median()
+counts = groups.size()
+city = rate.median()
+
+for district in ["Aster", "Elm", "Grove"]:
+    per_metre = local[district] if counts.get(district, 0) >= 3 else city
+    print(f"{district}: €{80 * per_metre * 1000:,.0f}")
+```
+
+```text title="Output"
+Aster: €320,000
+Elm: €304,000
+Grove: €304,000
+```
+
+The example uses three sales as its minimum. The project uses 25. In both cases an unseen district has a defined answer.
+
+<KeyIdea>A simple rule that everybody understands is the opponent you must beat.</KeyIdea>
+
+This baseline captures two major sources of variation, location and size, with very little estimation. It is easy to inspect and cheap to maintain. It will particularly trouble a complicated model that has learnt small differences between homes and missed the large ones.
+
+It also has a weakness. A median across several years prices today's home using yesterday's money. Include a recent-sales baseline in a serious follow-up experiment.
+
+## 34.8 Build the candidates
+
+Use area on a log scale, the age of the building at listing, rooms, floor, distance and time. Keep the recorded categories, including the missing condition.
+
+Leave building identifiers out of the features. They remain useful when you measure uncertainty. A building effect would be worth a separate trial if you had reliable histories available at listing.
+
+### Ridge first
+
+The first candidate is Ridge on the log price. With log area as a feature, a coefficient near one means that doubling the area roughly doubles the fitted price, holding other features fixed.
+
+Keep the time feature linear. It gives the model a way to extend an estimated trend beyond the final training month.
+
+### Histogram gradient boosting
+
+A gradient boosting regressor builds a succession of small trees. Each tree tries to correct errors left by the current prediction. The learning rate controls how much of each correction it keeps.
+
+`HistGradientBoostingRegressor` groups numerical values into bins to make the search for splits cheaper. It can capture combinations such as a particularly large penalty for poor condition in older homes.
+
+Our second candidate fits Ridge first and uses boosting to predict the remaining log-price errors. This preserves the linear trend. The next section explains why that choice matters.
+
+### A budget you can explain
+
+Try two Ridge strengths and two sizes of boosted tree. Keep the number of boosting iterations fixed and disable internal early stopping. That avoids another random validation split inside the time experiment.
+
+<KeyIdea>Extra parts must pay for themselves.</KeyIdea>
+
+If boosting improves validation MdAPE by less than one percentage point over Ridge, take Ridge. Set that rule now. It prices in the extra moving parts of a two-stage predictor.
+
+### The file `house_model.py`
+
+```python title="house_model.py"
+import numpy as np
+import pandas as pd
+from sklearn.base import BaseEstimator, RegressorMixin
+from sklearn.compose import ColumnTransformer, TransformedTargetRegressor
+from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
+
+
+def features(frame: pd.DataFrame) -> pd.DataFrame:
+    x = frame.copy()
+    day = pd.to_datetime(x.pop("listed"))
+    x["time"] = (day - pd.Timestamp("2021-01-01")).dt.days / 365.25
+    x["age"] = day.dt.year - x.pop("year_built")
+    x["log_area"] = np.log(x.pop("area"))
+    x["condition"] = x["condition"].astype("string").fillna("missing")
+    return x
+
+
+class DistrictMedian(RegressorMixin, BaseEstimator):
+    def __init__(self, minimum: int = 25) -> None:
+        self.minimum = minimum
+
+    def fit(self, X: pd.DataFrame, y: np.ndarray) -> "DistrictMedian":
+        rate = pd.Series(np.asarray(y) / X["area"].to_numpy(), index=X.index)
+        group = rate.groupby(X["district"])
+        self.local_ = group.median()[group.size() >= self.minimum].to_dict()
+        self.city_ = float(rate.median())
+        return self
+
+    def predict(self, X: pd.DataFrame) -> np.ndarray:
+        rate = X["district"].map(self.local_).fillna(self.city_)
+        return (rate * X["area"]).to_numpy()
+
+
+class TrendBoost(RegressorMixin, BaseEstimator):
+    def __init__(self, leaves: int = 7) -> None:
+        self.leaves = leaves
+
+    def fit(self, X: np.ndarray, y: np.ndarray) -> "TrendBoost":
+        self.trend_ = Ridge(alpha=1.0).fit(X, y)
+        residual = y - self.trend_.predict(X)
+        self.trees_ = HistGradientBoostingRegressor(
+            max_leaf_nodes=self.leaves, max_iter=80,
+            learning_rate=.05, min_samples_leaf=25,
+            early_stopping=False, random_state=34,
+        ).fit(X, residual)
+        return self
+
+    def predict(self, X: np.ndarray) -> np.ndarray:
+        return self.trend_.predict(X) + self.trees_.predict(X)
+
+
+def candidate(name: str, setting: int) -> TransformedTargetRegressor:
+    numeric = ["log_area", "rooms", "floor", "distance", "time", "age"]
+    categorical = ["kind", "energy", "district", "condition"]
+    columns = ColumnTransformer([
+        ("numbers", StandardScaler(), numeric),
+        ("categories", OneHotEncoder(
+            handle_unknown="infrequent_if_exist",
+            min_frequency=25, sparse_output=False,
+        ), categorical),
+    ])
+    if name == "ridge":
+        estimator = Ridge(alpha=float(setting))
+    elif name == "boost":
+        estimator = TrendBoost(leaves=setting)
+    else:
+        raise ValueError("Unknown candidate")
+    pipeline = Pipeline([
+        ("features", FunctionTransformer(features, validate=False)),
+        ("columns", columns),
+        ("estimator", estimator),
+    ])
+    return TransformedTargetRegressor(
+        regressor=pipeline, func=np.log, inverse_func=np.exp,
+    )
+
+
+def scores(y: np.ndarray, prediction: np.ndarray) -> tuple[float, float]:
+    error = np.abs(prediction - y) / y
+    return float(100 * np.median(error)), float(100 * np.mean(error <= .10))
+
+
+def radius(y: np.ndarray, prediction: np.ndarray, level: float = .90) -> float:
+    errors = np.abs(np.log(y) - np.log(prediction))
+    k = int(np.ceil((len(errors) + 1) * level))
+    if not 1 <= k <= len(errors):
+        raise ValueError("Too few calibration sales for this level")
+    return float(np.sort(errors)[k - 1])
+
+
+def bounds(prediction: np.ndarray, q: float) -> tuple[np.ndarray, np.ndarray]:
+    return prediction * np.exp(-q), prediction * np.exp(q)
+```
+
+The encoded matrix is dense. With these few categories and a few thousand sales, that is a reasonable expense. A city with 80,000 street names would require a different decision.
+
+The encoder can place an unknown district in an infrequent group if one exists. Otherwise its district indicators are all zero. Neither behaviour supplies evidence about the value of a home in a new district.
+
+## 34.9 Prices that rise
+
+A regression tree returns the value stored in a leaf. Once a date passes its last time split, every later date takes the same branch, provided the other features stay fixed.
+
+An ordinary squared-error regression tree predicts leaf averages within the range of its training targets. A boosted ensemble can exceed that range because it adds corrections. It still cannot continue a rising straight line indefinitely using time splits alone.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.linear_model import LinearRegression
+
+month = np.arange(48)
+x = month.reshape(-1, 1)
+price = 180 + 4 * month
+fit = month < 32
+
+tree = HistGradientBoostingRegressor(
+    max_iter=150, max_leaf_nodes=7, min_samples_leaf=2,
+    learning_rate=.1, early_stopping=False, random_state=34,
+)
+tree.fit(x[fit], price[fit])
+line = LinearRegression().fit(x[fit], price[fit])
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.scatter(month, price, s=15, color="#6B7280", label="Observed")
+ax.plot(month, tree.predict(x), color="#D55E00", linewidth=2,
+        label="Boosted trees")
+ax.plot(month, line.predict(x), color="#0072B2", linestyle="--",
+        label="Linear trend")
+ax.axvline(31.5, color="#6B7280", linestyle=":")
+ax.set(xlabel="Time since first listing (months)",
+       ylabel="Sale price (€1,000)",
+       title="The trees flatten beyond the training period")
+ax.legend()
+fig.savefig("future-prices.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="34/future-prices" alt="Prices rise in a straight line. After the training period ends, the boosted trees stay flat at about 302,000 euros, while the linear trend follows the prices up to 368,000." />
+
+To the right of the dotted line, the orange-red prediction stays flat. The fitted line continues through the later observations.
+
+`TrendBoost` gives the continuing part of the prediction to Ridge. The trees can still correct the estimated price for groups of homes that Ridge handles poorly.
+
+<KeyIdea>Trees remember. They do not continue a line.</KeyIdea>
+
+There is a price for this remedy. If the market turns down, the extrapolated trend can keep climbing. An alternative is to predict the ratio of a sale price to a local price index, provided you can reconstruct the index as published on each listing day.
+
+## 34.10 Give Riya an interval
+
+A seller will reasonably ask how much confidence to place in €300,000. A range of €280,000 to €322,000 leads to a different conversation from a range of €200,000 to €450,000.
+
+Use split conformal prediction on the log scale. Fit the model, freeze it, then calculate absolute log errors on a separate calibration period. For 90% coverage, take the error at position `ceil((n + 1) * 0.90)` in the sorted errors, counting from one.
+
+For a prediction `p` and selected error `q`, the interval runs from `p * exp(-q)` to `p * exp(q)`. Expensive homes get wider intervals in euros.
+
+```python
+import numpy as np
+
+errors = np.array([.02, .03, .04, .05, .06, .07, .08, .09, .10])
+k = int(np.ceil((len(errors) + 1) * .90))
+q = np.sort(errors)[k - 1]
+prediction = 300.0
+low, high = prediction * np.exp(np.array([-q, q]))
+
+print(f"Radius: {q:.2f}")
+print(f"Interval: €{low * 1000:,.0f} to €{high * 1000:,.0f}")
+print(f"Width: €{(high - low) * 1000:,.0f}")
+```
+
+```text title="Output"
+Radius: 0.10
+Interval: €271,451 to €331,551
+Width: €60,100
+```
+
+The familiar finite-sample coverage guarantee needs exchangeability of the calibration and future examples. A changing housing market and repeated buildings make that assumption doubtful. Treat 90% as an aim and measure coverage on later sales.
+
+### What does a miss look like?
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+prediction = np.array([140, 170, 200, 230, 260, 290, 320, 350, 380, 410])
+actual = np.array([145, 155, 211, 223, 282, 301, 340, 349, 405, 480])
+low = prediction * np.exp(-.10)
+high = prediction * np.exp(.10)
+inside = (actual >= low) & (actual <= high)
+home = np.arange(1, 11)
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.vlines(home, low, high, color="#0072B2", linewidth=3,
+          label="Prediction interval")
+ax.scatter(home[inside], actual[inside], color="#009E73",
+           label="Sale inside", zorder=3)
+ax.scatter(home[~inside], actual[~inside], color="#D55E00",
+           marker="x", s=65, label="Sale outside", zorder=3)
+ax.set(xlabel="Home (example number)", ylabel="Price (€1,000)",
+       title="Nine of ten later sales fall inside their intervals",
+       xticks=home)
+ax.legend()
+fig.savefig("price-intervals.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="34/price-intervals" alt="Ten homes with their price ranges. Nine sale prices lie inside. The tenth, at 480,000 euros, lies above its range." />
+
+The last sale misses its interval. The vertical lines also show how much wider the range becomes for an expensive property.
+
+<KeyIdea>A price without a range hides what you do not know.</KeyIdea>
+
+A model can obtain excellent coverage by returning enormous intervals. Show Riya the median width in euros and several individual ranges. Agree how wide a range can be before an agent needs a second opinion.
+
+## 34.11 Train and evaluate once
+
+Keep two commands. `train` reads the development records, compares four trials, selects a candidate, refits both families and calibrates the selected model. `evaluate` opens the sealed period and produces the agreed report.
+
+The program saves both fitted families so that you can publish the comparison you promised. The selected family is already recorded before evaluation. A surprising test result is a reason to investigate the project, not an invitation to pick another winner.
+
+### What uncertainty should you report?
+
+Use the paired bootstrap from Chapter 29. Sample building identifiers with replacement and include every test sale in each sampled building. Use the same sampled rows for both predictors.
+
+The statistic is the difference between two medians. Taking the median of the individual differences estimates something else. The interval here describes variation across buildings in this test period. It cannot tell you what next year's market will do.
+
+### The file `house_train.py`
+
+```python title="house_train.py"
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+from sklearn.inspection import permutation_importance
+
+from house_data import clean, generate, inputs
+from house_model import DistrictMedian, bounds, candidate, radius, scores
+
+
+def periods(data: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    day, sold = data["listed"], data["sold"]
+    return {
+        "fit": data[(day < "2023-01-01") & (sold < "2023-03-01")],
+        "validation": data[(day >= "2023-03-01") & (day < "2023-07-01")],
+        "final": data[(day < "2023-07-01") & (sold < "2023-09-01")],
+        "calibration": data[
+            (day >= "2023-09-01") & (day < "2023-11-01")
+            & (sold < "2024-01-01")
+        ],
+        "test": data[(day >= "2024-01-01") & (day < "2025-01-01")],
+    }
+
+
+def xy(frame: pd.DataFrame) -> tuple[pd.DataFrame, np.ndarray]:
+    return frame[inputs()], frame["price"].to_numpy()
+
+
+def paired(y: np.ndarray, pred: np.ndarray, base: np.ndarray,
+           buildings: np.ndarray) -> tuple[float, float]:
+    rng = np.random.default_rng(34)
+    groups = [np.flatnonzero(buildings == b) for b in np.unique(buildings)]
+    first = np.abs(pred - y) / y
+    second = np.abs(base - y) / y
+    changes = np.empty(2000)
+    for i in range(len(changes)):
+        draw = rng.integers(0, len(groups), size=len(groups))
+        rows = np.concatenate([groups[j] for j in draw])
+        changes[i] = 100 * (np.median(first[rows]) - np.median(second[rows]))
+    lo, hi = np.percentile(changes, [2.5, 97.5])
+    return float(lo), float(hi)
+
+
+def train(path: Path) -> None:
+    raw = generate()
+    data, counts = clean(raw[raw["listed"] < "2024-01-01"])
+    print("Development", counts)
+    parts = periods(data)
+    x, y = xy(parts["fit"])
+    xv, yv = xy(parts["validation"])
+    best = {}
+    for name, settings in [("ridge", [1, 10]), ("boost", [7, 15])]:
+        trials = []
+        for setting in settings:
+            model = candidate(name, setting).fit(x, y)
+            error, hit = scores(yv, model.predict(xv))
+            print(f"{name} {setting}: MdAPE {error:.2f}% within {hit:.2f}%")
+            trials.append((error, setting))
+        best[name] = min(trials)
+    choice = "boost" if best["boost"][0] <= best["ridge"][0] - 1 else "ridge"
+    print("Selected", choice)
+    selected = candidate(choice, best[choice][1]).fit(x, y)
+    importance = permutation_importance(
+        selected, xv, yv, scoring="neg_median_absolute_error",
+        n_repeats=10, random_state=34,
+    )
+    for key, change in zip(inputs(), importance.importances_mean):
+        print(f"Shuffle {key}: {change:.2f} thousand euros")
+
+    xf, yf = xy(parts["final"])
+    models = {"baseline": DistrictMedian().fit(xf, yf)}
+    for name in best:
+        models[name] = candidate(name, best[name][1]).fit(xf, yf)
+    xc, yc = xy(parts["calibration"])
+    q = radius(yc, models[choice].predict(xc))
+    numeric = ["area", "rooms", "floor", "year_built", "distance"]
+    limits = {k: (float(xf[k].min()), float(xf[k].max())) for k in numeric}
+    digest = hashlib.sha256(data.to_csv(index=False).encode()).hexdigest()
+    settings = json.dumps(best, sort_keys=True)
+    code = b"".join(
+        Path(__file__).with_name(f).read_bytes()
+        for f in ["house_data.py", "house_model.py", "house_train.py"]
+    )
+    version = hashlib.sha256(code + (digest + settings).encode()).hexdigest()[:12]
+    bundle = {
+        "models": models, "choice": choice, "q": q, "limits": limits,
+        "districts": xf["district"].value_counts().to_dict(),
+        "version": version, "data_hash": digest, "trials": best,
+        "fit_end": str(xf["listed"].max().date()),
+    }
+    joblib.dump(bundle, path)
+    print(f"Version {version}, radius {q:.4f}")
+
+
+def evaluate(path: Path) -> None:
+    bundle = joblib.load(path)
+    log = path.with_suffix(".test-look")
+    try:
+        with log.open("x", encoding="utf-8") as handle:
+            handle.write(bundle["version"] + "\n")
+    except FileExistsError:
+        raise SystemExit("Refused: this model has already had its test look")
+    raw = generate()
+    test, counts = clean(periods(raw)["test"])
+    print("Test", counts)
+    x, y = xy(test)
+    predictions = {k: m.predict(x) for k, m in bundle["models"].items()}
+    base = predictions["baseline"]
+    buildings = test["building_id"].to_numpy()
+    choice = bundle["choice"]
+    print("Version", bundle["version"], "selected", choice)
+    print("Model  MdAPE%  Within10%  Difference95% (points)")
+    intervals = {}
+    for name, pred in predictions.items():
+        error, hit = scores(y, pred)
+        lo, hi = paired(y, pred, base, buildings)
+        intervals[name] = (lo, hi)
+        print(f"{name} {error:.2f} {hit:.2f} [{lo:.2f}, {hi:.2f}]")
+
+    pred = predictions[choice]
+    low, high = bounds(pred, bundle["q"])
+    covered = (y >= low) & (y <= high)
+    coverage = 100 * covered.mean()
+    width = 1000 * np.median(high - low)
+    print(f"Coverage {coverage:.2f}% median width €{width:,.0f}")
+    gain = scores(y, base)[0] - scores(y, pred)[0]
+    passed = gain >= 2 and intervals[choice][1] < 0 and coverage >= 85
+    bands = pd.cut(y, [0, 150, 250, 400, np.inf], right=False,
+                   labels=["under150", "150-249", "250-399", "400plus"])
+    for label, values in [("district", x["district"].to_numpy()),
+                          ("price", np.asarray(bands))]:
+        for value in sorted(set(values)):
+            mask = values == value
+            n = int(mask.sum())
+            error, hit = scores(y[mask], pred[mask])
+            cover = 100 * covered[mask].mean()
+            status = ""
+            if label == "district":
+                if n < 40:
+                    status = "REVIEW"
+                elif error > 15 or hit < 55:
+                    status = "FAIL"
+                    passed = False
+            print(f"{label} {value} n={n} MdAPE={error:.2f}% "
+                  f"within={hit:.2f}% coverage={cover:.2f}% {status}")
+    print("Decision", "ELIGIBLE FOR REVIEW" if passed else "STOP")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("command", choices=["train", "evaluate"])
+    parser.add_argument("--model", type=Path, default=Path("house.joblib"))
+    args = parser.parse_args()
+    if args.command == "train":
+        train(args.model)
+    else:
+        evaluate(args.model)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+Run the commands in this order, with the four project modules in the same directory.
+
+```bash
+python house_train.py train
+python house_train.py evaluate
+```
+
+```text title="Output"
+Development {'repaired': 1, 'bad_area': 3, 'bad_dates': 1, 'bad_price': 0, 'rejected': 4, 'kept': 2300}
+ridge 1: MdAPE 6.96% within 66.02%
+ridge 10: MdAPE 7.42% within 64.45%
+boost 7: MdAPE 7.56% within 64.45%
+boost 15: MdAPE 7.57% within 64.84%
+Selected ridge
+Shuffle listed: 0.29 thousand euros
+Shuffle kind: 2.07 thousand euros
+Shuffle area: 73.17 thousand euros
+Shuffle rooms: 0.27 thousand euros
+Shuffle floor: 0.31 thousand euros
+Shuffle year_built: 2.78 thousand euros
+Shuffle energy: 2.08 thousand euros
+Shuffle district: 45.57 thousand euros
+Shuffle distance: 2.46 thousand euros
+Shuffle condition: 12.96 thousand euros
+Version 69046f52f4e6, radius 0.1680
+Test {'repaired': 0, 'bad_area': 0, 'bad_dates': 0, 'bad_price': 0, 'rejected': 0, 'kept': 768}
+Version 69046f52f4e6 selected ridge
+Model  MdAPE%  Within10%  Difference95% (points)
+baseline 15.27 31.77 [0.00, 0.00]
+ridge 6.97 68.10 [-9.52, -7.02]
+boost 6.81 66.02 [-9.67, -7.18]
+Coverage 89.97% median width €109,130
+district Aster n=201 MdAPE=7.29% within=65.67% coverage=87.06%
+district Birch n=189 MdAPE=6.74% within=71.43% coverage=89.42%
+district Copper n=168 MdAPE=7.73% within=64.88% coverage=88.69%
+district Dawn n=96 MdAPE=6.62% within=68.75% coverage=97.92%
+district Elm n=83 MdAPE=5.91% within=72.29% coverage=90.36%
+district Flint n=20 MdAPE=3.61% within=75.00% coverage=95.00% REVIEW
+district Grove n=11 MdAPE=9.44% within=54.55% coverage=90.91% REVIEW
+price 150-249 n=178 MdAPE=6.69% within=69.10% coverage=93.26%
+price 250-399 n=287 MdAPE=7.11% within=67.94% coverage=88.85%
+price 400plus n=258 MdAPE=6.90% within=68.22% coverage=89.92%
+price under150 n=45 MdAPE=7.51% within=64.44% coverage=84.44%
+Decision ELIGIBLE FOR REVIEW
+```
+
+Your version code may differ, because it also covers the exact bytes of your files.
+
+Training contains four selection trials. The later fits reuse the selected settings. They do not add candidates to the search.
+
+### Read the result
+
+| Predictor | Test MdAPE | Within 10% | Paired 95% interval for the difference |
+|---|---:|---:|---:|
+| District baseline | 15.27% | 31.77% | |
+| Ridge, selected | 6.97% | 68.10% | [−9.52, −7.02] |
+| Trend plus boosting | 6.81% | 66.02% | [−9.67, −7.18] |
+
+Ridge halves the error of the baseline, and the interval is far below zero. Every district with at least 40 test sales passes its guardrail. The range covers 89.97% of the later sales, close to the 90% you aimed for.
+
+Three details deserve a second look.
+
+- **Boosting has the lower test error.** You still ship Ridge. The rule was written before the test, and 0.16 points would not pay for a second stage.
+- **The range is wide.** Its median width is about €109,000. An agent can use that in a conversation. A seller should not read it as a promise.
+- **Flint and Grove have 20 and 11 test sales.** Their scores look good and bad mostly by luck. Send them to an agent.
+
+### Was the opponent strong enough?
+
+A careful reviewer asks this first. The baseline is wrong by −13.9% in the middle, because it uses prices from up to three and a half years ago. Part of the win is only the calendar.
+
+A baseline from the last six months before training ended reaches 12.43%. The interval for Ridge minus this stronger opponent is [−6.43, −4.13] points, so Ridge still wins clearly.
+
+This check came after the test look. It explains the result. It must not change which model you ship.
+
+<KeyIdea>Beat the strongest simple opponent, not the most convenient one.</KeyIdea>
+
+### If a guardrail fails
+
+Suppose Ridge had missed a district guardrail. You would stop the release. Switching to boosting because you liked its sealed results would turn the test into another validation set.
+
+The `.test-look` file prevents an accidental second evaluation at the same path. It is a modest safeguard. Chapter 33's shared run log is the right place to record every look across versions, machines and developers.
+
+Keep the original artefact, environment versions and report together. A production registry should also retain the full hashes and dependency versions.
+
+## 34.12 Explain a price
+
+Riya asks why the estimate for one flat is €312,000. Answer two different questions.
+
+First, what does the fitted model rely on across many listings? The training command shuffles each original validation column and reports the increase in median absolute error in thousands of euros.
+
+That measure makes the explanation easy to discuss with agents. The selection measure remains MdAPE. If you want an importance ranking for exactly that measure, give `permutation_importance` a corresponding scorer.
+
+In this run, area leads with 73.17, then district with 45.57 and condition with 12.96. The listing date reaches only 0.29, although prices rise all the time. The validation period is four months long, so shuffling dates inside it changes little. Importance describes the data you measured it on, not the whole truth about a feature.
+
+A small importance for rooms may mean that area already carries much of the same information. Shuffling area can also create unlikely combinations of area and room count. Read the ranking alongside the data.
+
+### A comparison an agent can inspect
+
+Find sales that had already completed by the listing date. Match the district and type, then look for similar size, age and condition. Show the actual records and their dates.
+
+```python
+import pandas as pd
+
+sold = pd.DataFrame({
+    "id": [41, 57, 63, 78, 92],
+    "district": ["Aster", "Aster", "Aster", "Birch", "Aster"],
+    "kind": ["flat"] * 5,
+    "area": [78, 82, 80, 80, 79],
+    "price": [304.2, 328.0, 312.0, 240.0, 355.5],
+    "sold": pd.to_datetime([
+        "2023-12-01", "2023-12-10", "2023-12-19",
+        "2023-12-22", "2024-02-01",
+    ]),
+})
+
+available = sold[
+    (sold["sold"] < "2024-01-10")
+    & (sold["district"] == "Aster")
+    & (sold["kind"] == "flat")
+    & ((sold["area"] - 80).abs() <= 5)
+].copy()
+available["rate"] = available["price"] / available["area"]
+
+for row in available.itertuples():
+    print(f"Sale {row.id}: {row.sold.date()}, "
+          f"{row.area:.0f} m², €{row.rate * 1000:,.0f}/m²")
+print(f"Comparable estimate: €{available['rate'].median() * 80 * 1000:,.0f}")
+```
+
+```text title="Output"
+Sale 41: 2023-12-01, 78 m², €3,900/m²
+Sale 57: 2023-12-10, 82 m², €4,000/m²
+Sale 63: 2023-12-19, 80 m², €3,900/m²
+Comparable estimate: €312,000
+```
+
+Here the recent local evidence agrees with the prediction. A disagreement would be useful too. It might reveal a renovation, an unusual lease or a change in local demand.
+
+<KeyIdea>An explanation of the model is not an explanation of the market.</KeyIdea>
+
+Neither the comparison nor permutation importance establishes cause. You cannot tell a seller that improving the energy class will add exactly the fitted difference to the sale price.
+
+## 34.13 Predict in service
+
+The agency needs a predictable failure mode. A negative area is invalid. A valid 400 m² house might be perfectly real, yet be far beyond the examples the model saw.
+
+Use a conservative policy for this release. Refuse measurements outside the fitted numerical ranges. Accept an unfamiliar district through the encoder, mark it for review and never present the result as an approved automatic valuation.
+
+<KeyIdea>A refusal is an answer. A confident guess is a debt.</KeyIdea>
+
+The time feature is deliberately allowed to go beyond training. Give it an expiry date. This historical demonstration accepts requests for 2024, the period that the evaluation covers.
+
+### The file `house_predict.py`
+
+```python title="house_predict.py"
+import argparse
+import json
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+
+from house_data import listing
+from house_model import bounds
+
+
+def predict(record: dict[str, object], bundle: dict) -> dict[str, object]:
+    version = bundle["version"]
+    try:
+        x = listing(record)
+        day = x.at[0, "listed"]
+        if not pd.Timestamp("2024-01-01") <= day < pd.Timestamp("2025-01-01"):
+            raise ValueError("Outside the approved prediction period")
+        for key, (low, high) in bundle["limits"].items():
+            if not low <= x.at[0, key] <= high:
+                raise ValueError(f"{key} outside the fitted range")
+        district = x.at[0, "district"]
+        count = bundle["districts"].get(district, 0)
+        model = bundle["models"][bundle["choice"]]
+        p = model.predict(x)
+        low, high = bounds(p, bundle["q"])
+        if not np.isfinite([low[0], p[0], high[0]]).all():
+            raise ValueError("Non-finite prediction")
+        return {
+            "version": version,
+            "status": "review" if count < 40 else "estimate",
+            "district_training_sales": int(count),
+            "price_eur": round(float(p[0]) * 1000),
+            "low_eur": round(float(low[0]) * 1000),
+            "high_eur": round(float(high[0]) * 1000),
+        }
+    except (ValueError, TypeError, OverflowError) as exc:
+        return {"version": version, "status": "refused", "reason": str(exc)}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("listing", type=Path)
+    parser.add_argument("--model", type=Path, default=Path("house.joblib"))
+    args = parser.parse_args()
+    bundle = joblib.load(args.model)
+    try:
+        record = json.loads(args.listing.read_text(encoding="utf-8"))
+        if not isinstance(record, dict):
+            raise ValueError("Expected a JSON object")
+        result = predict(record, bundle)
+    except (OSError, ValueError) as exc:
+        result = {
+            "version": bundle["version"],
+            "status": "refused",
+            "reason": str(exc),
+        }
+    print(json.dumps(result, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
+```
+
+Save the following request as `listing.json`.
+
+```json
+{
+  "listed": "2024-05-14",
+  "kind": "flat",
+  "area": 80,
+  "rooms": 3,
+  "floor": 2,
+  "year_built": 1998,
+  "energy": "B",
+  "district": "Aster",
+  "distance": 2.4,
+  "condition": null
+}
+```
+
+```bash
+python house_predict.py listing.json
+```
+
+```text title="Output"
+{"version": "69046f52f4e6", "status": "estimate", "district_training_sales": 495, "price_eur": 420707, "low_eur": 355640, "high_eur": 497679}
+```
+
+On the 768 listings of 2024, the service answers 757 as an estimate, sends 11 to review and refuses none. The 757 have an MdAPE of 6.95%. Those listings were already clean, so expect more refusals from real forms.
+
+The service uses training counts as an initial review rule. The release decision also needs the list of districts with insufficient test evidence. Flint shows why. It has 55 training sales and gets an estimate, but its 20 test sales are too few to approve it. In production, store that approved list in the registry and apply the stricter of the two rules.
+
+The command is a local demonstration. It does not enforce registry approval. Only load a `joblib` artefact from a trusted source, since loading one can execute Python code.
+
+## 34.14 Test the promises
+
+Amit asks for a test that will still make sense if you replace Ridge next year. Test the behaviour promised at the boundary.
+
+Changing an agent's fee must make no difference to the selected training inputs. A bad area must lead to refusal. A saved predictor must survive a round trip through storage.
+
+### The file `test_house.py`
+
+```python title="test_house.py"
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+import pytest
+
+from house_data import clean, generate, inputs, listing
+from house_model import bounds, candidate, radius
+from house_predict import predict
+from house_train import periods, xy
+
+
+@pytest.fixture
+def record() -> dict[str, object]:
+    return {
+        "listed": "2024-05-14", "kind": "flat", "area": 80,
+        "rooms": 3, "floor": 2, "year_built": 1998,
+        "energy": "B", "district": "Aster", "distance": 2.4,
+        "condition": None,
+    }
+
+
+@pytest.fixture(scope="module")
+def bundle() -> dict:
+    data, _ = clean(generate())
+    parts = periods(data)
+    x, y = xy(parts["final"])
+    model = candidate("ridge", 1).fit(x, y)
+    xc, yc = xy(parts["calibration"])
+    q = radius(yc, model.predict(xc))
+    numeric = ["area", "rooms", "floor", "year_built", "distance"]
+    return {
+        "version": "test", "choice": "ridge", "models": {"ridge": model},
+        "q": q,
+        "limits": {k: (x[k].min(), x[k].max()) for k in numeric},
+        "districts": x["district"].value_counts().to_dict(),
+    }
+
+
+def test_no_fee_reaches_model() -> None:
+    data = generate().head(20)
+    before, _ = xy(data)
+    changed = data.assign(agent_fee=999999)
+    after, _ = xy(changed)
+    pd.testing.assert_frame_equal(before, after)
+    assert {"agent_fee", "sold", "price"}.isdisjoint(inputs())
+
+
+def test_time_boundary() -> None:
+    data, _ = clean(generate())
+    parts = periods(data)
+    first_test = parts["test"]["listed"].min()
+    assert parts["final"]["listed"].max() < first_test
+    assert parts["final"]["sold"].max() < parts["calibration"]["listed"].min()
+    assert parts["calibration"]["sold"].max() < first_test
+    assert parts["fit"]["sold"].max() < parts["validation"]["listed"].min()
+
+
+def test_missing_condition(record: dict, bundle: dict) -> None:
+    record.pop("condition")
+    result = predict(record, bundle)
+    assert result["status"] == "estimate"
+    assert result["price_eur"] > 0
+
+
+def test_unknown_district(record: dict, bundle: dict) -> None:
+    record["district"] = "New Quarter"
+    result = predict(record, bundle)
+    assert result["status"] == "review"
+    assert result["district_training_sales"] == 0
+    assert result["price_eur"] > 0
+
+
+@pytest.mark.parametrize("area", [0, -1, 400, None, "large"])
+def test_wrong_area(area: object, record: dict, bundle: dict) -> None:
+    record["area"] = area
+    result = predict(record, bundle)
+    assert result["status"] == "refused"
+    assert result["version"] == "test"
+
+
+def test_round_trip(tmp_path: Path, record: dict, bundle: dict) -> None:
+    path = tmp_path / "model.joblib"
+    joblib.dump(bundle, path)
+    loaded = joblib.load(path)
+    assert predict(record, loaded) == predict(record, bundle)
+    x = listing(record)
+    np.testing.assert_allclose(
+        loaded["models"]["ridge"].predict(x),
+        bundle["models"]["ridge"].predict(x),
+        rtol=1e-12,
+    )
+
+
+def test_seed() -> None:
+    pd.testing.assert_frame_equal(generate(17), generate(17))
+
+
+def test_ordered_intervals(record: dict, bundle: dict) -> None:
+    result = predict(record, bundle)
+    assert 0 < result["low_eur"] <= result["price_eur"] <= result["high_eur"]
+    p = np.array([100., 200., 400.])
+    low, high = bounds(p, bundle["q"])
+    assert np.all((low <= p) & (p <= high))
+```
+
+```bash
+python -m pytest -q
+```
+
+```text title="Example output"
+............                                                   [100%]
+12 passed in 9.44s
+```
+
+The tests fit a small Ridge model and use the same public prediction function as the command line.
+
+Add a golden request to the release record once you approve an artefact. A round-trip test catches storage problems. A golden request can also catch a change in preprocessing between releases.
+
+## 34.15 Write the model card
+
+Keep the card short enough for an agent to read before a meeting. This one is filled in from the run above. Use your own numbers, including any failed checks.
+
+### Listing-day house price predictor
+
+| Field | Record |
+|---|---|
+| Owner | Riya, estate agency operations |
+| Technical contact | Amit, prediction service |
+| Version | 69046f52f4e6 |
+| Intended use | An agent's first estimate of eventual sale price for an existing-city listing |
+| Excluded uses | Mortgage decisions, automatic offers, tax assessments, guaranteed prices and other cities |
+| Data | 3,072 invented sales from 2021 to 2024, with four rejected records and one repaired unit error |
+| Final training window | January 2021 to June 2023 |
+| Calibration window | September and October 2023 |
+| Evaluation | Listings in 2024, including repeat buildings, after labels have settled |
+| Selected predictor | Ridge with a linear time trend |
+| MdAPE and baseline MdAPE | 6.97% and 15.27% |
+| Paired 95% interval for the difference | −9.52 to −7.02 points |
+| Within 10% | 68.10% |
+| Interval coverage and median width | 89.97% and about €109,000 |
+| District failures and review groups | No failures. Review Flint and Grove |
+| Service acceptance rate | 757 of 768 as an estimate, 11 for review |
+| Known weaknesses | Only completed sales, rising-market assumption, missing condition, rare districts possible changes in agent recording habits, and a stale baseline |
+| Release decision | Eligible for review by Riya, not yet approved |
+| Next check | 1 April 2025, after the final 2024 labels have arrived |
+
+The dates describe this historical exercise. A current deployment needs a fresh training window, a later evaluation and a new approval period.
+
+## 34.16 When it is live
+
+Log a request identifier, listing date, model version, permitted input snapshot, prediction, interval, review status and refusal reason. Keep the eventual sale linked by identifier. Restrict access and keep personal details out of the prediction log.
+
+The first dashboard can run immediately. Track request volume, unknown districts, missing condition, out-of-range measurements and the distribution of predictions. Compare them with the approved development population.
+
+<KeyIdea>Live accuracy arrives months late. Watch the inputs until then.</KeyIdea>
+
+The accuracy dashboard must wait. If you score last month's listings using only sales already completed, you favour homes that sell quickly. Report results by listing month and show how many labels are still outstanding.
+
+| Signal | Example response agreed with Riya |
+|---|---|
+| Missing condition rises from 30% to 55% | Check the listing form and agent workflow |
+| Unknown districts exceed 5% of requests | Investigate new coverage and route affected cases to review |
+| Two mature monthly groups miss the accuracy target | Investigate the market and start a retraining trial |
+| Coverage drops below 85% | Review the residuals and suspend automatic interval use |
+| A new release produces implausible prices | Restore the last approved artefact and inspect affected requests |
+
+These are proposed operating rules. Small monthly groups can move sharply by chance. Show their counts and uncertainty before treating a change as a lasting trend.
+
+Train a replacement on a fresh calendar and compare it in shadow mode. Keep the previous version available until the replacement has passed its checks. If the old version has expired too, fall back to human valuation.
+
+## 34.17 Fairness and harm
+
+District can stand in for income, ethnicity and access to services. A predictor trained on past transactions can repeat a history of undervaluation and give that history the appearance of an independent judgement.
+
+Check signed percentage errors as well as absolute errors. A district where estimates repeatedly come in too low deserves attention even if its MdAPE passes. Compare interval coverage, missing inputs, refusals and the availability of comparable sales.
+
+Ask local agents which homes the data misses. Ask sellers how they would challenge an estimate. Involve the people responsible for fair treatment and data protection before collecting any additional sensitive information for an audit.
+
+Removing the district column alone will leave distance, property type and other clues. Test the change and examine who gains and who loses.
+
+## 34.18 Common mistakes and debugging
+
+| Symptom | Likely cause | First check |
+|---|---|---|
+| Almost perfect validation results | A fee or later valuation entered the features | Print the actual columns passed to `fit` |
+| Excellent random split, poor future results | Time drift or repeated buildings | Compare listing dates and building overlap |
+| The latest homes are nearly all undervalued | The fitted trend is too weak | Plot signed errors by listing month |
+| The model refuses a normal listing | Different units or an overly narrow fitted range | Compare raw input with stored limits |
+| Prices are around 5 or 6 | A log prediction escaped into the response | Inspect the target transformer |
+| Missing condition breaks prediction | Training and JSON use different missing values | Pass an omitted field and an explicit `null` |
+| An unknown district gets a confident answer | The encoder accepted it without a review rule | Inspect the district count and response status |
+| Bootstrap intervals are surprisingly narrow | Individual sales were sampled independently | Inspect sampled building identifiers |
+| Coverage is good but agents ignore the ranges | The intervals are too wide | Report width in euros by price band |
+| A corrected model has the same impressive test score | Repeated selection on the sealed period | Read the test-look log |
+| Live accuracy appears best in the newest month | Slow sales have no labels yet | Count outstanding labels by listing month |
+| A loaded model behaves differently | A transformer or dependency changed | Replay the golden request in both environments |
+
+## 34.19 Practical exercises
+
+### Baselines and labels
+
+**Exercise 1.** Add a signed median percentage error to the report. Construct five sales for which MdAPE is 10% and every prediction is too low. Explain why the existing report could miss the problem.
+
+**Exercise 2.** A district has sale prices of €180,000, €240,000 and €350,000. The corresponding areas are 60, 80 and 100 m². The minimum local sample size is three.
+
+What does the district baseline predict for a 90 m² flat? What happens if the minimum rises to four and the city median is €2,700 per m²?
+
+<Question ask="Solution for exercise 2">
+
+The three rates are €3,000, €3,000 and €3,500 per m². The median is €3,000, so the estimate is €270,000.
+
+With a minimum of four, the district has too few observations. The city rate gives €243,000.
+
+</Question>
+
+**Exercise 3.** You freeze a training run at midnight on 1 September. Which records can supply labels for that run?
+
+| Home | Listed | Sold |
+|---|---|---|
+| A | 10 June | 4 August |
+| B | 14 August | 3 September |
+| C | 20 July | 31 August |
+| D | 1 September | 18 September |
+
+Assume the agency receives a sale price on the sale date. Apply only the label-availability rule.
+
+<Question ask="Solution for exercise 3">
+
+A and C supply labels. B was already listed, but its price was still unknown. D had yet to enter the usable history.
+
+A separate listing-date rule could exclude C as well. Write both conditions explicitly when defining a training window.
+
+</Question>
+
+### Choosing and slicing
+
+**Exercise 4.** Implement a second baseline using the last six months of available sales in each district. Decide what to do when the recent local sample is too small.
+
+Compare it with the original baseline on validation, not on the test period. Explain which baseline a senior reviewer should expect you to beat.
+
+**Exercise 5.** Ridge has validation MdAPE of 8.7%. Boosting has 8.1%. The selected candidate later achieves test MdAPE of 9.2% against a baseline of 12.1%.
+
+The paired 95% interval for model minus baseline is `[-4.0, -1.6]` percentage points. Every sufficiently large district passes, and interval coverage is 87%.
+
+Which candidate qualifies for release review under the brief?
+
+<Question ask="Solution for exercise 5">
+
+Ridge wins the selection rule. Boosting improves validation MdAPE by only 0.6 percentage points.
+
+Ridge beats the baseline by 2.9 percentage points. The paired interval is below zero, the districts pass and coverage exceeds 85%. Ridge qualifies for review, subject to the remaining operational checks.
+
+</Question>
+
+**Exercise 6.** Add a report for buildings seen during fitting and buildings absent from fitting. Include the sales count, building count, MdAPE and interval coverage in each group.
+
+Explain which result you would show Riya if she planned to expand into a newly built neighbourhood.
+
+### Ranges and refusals
+
+**Exercise 7.** A calibration set has 19 absolute log errors. The three largest errors, in increasing order, are 0.13, 0.18 and 0.31.
+
+Find the conformal radius for 90% coverage. Calculate the interval for a prediction of €250,000.
+
+<Question ask="Solution for exercise 7">
+
+The required position is `ceil(20 * 0.90)`, which is 18. The eighteenth observation is the second largest, so the radius is 0.18.
+
+```python
+import numpy as np
+
+price = 250_000
+q = .18
+low, high = price * np.exp(np.array([-q, q]))
+print(f"€{low:,.0f} to €{high:,.0f}")
+```
+
+```text title="Output"
+€208,818 to €299,304
+```
+
+</Question>
+
+**Exercise 8.** Design an evaluation for the service's refusal policy. Compare two versions, one using observed training minima and maxima, and one using wider limits agreed with agents.
+
+Report how many requests each accepts and how often each makes an error above 25%. Include the rejected population in your discussion. Decide which policy you would approve.
+
+## 34.20 Challenge: a second city with 90 sales
+
+Riya wants to open a second office in another fictional city. She has 90 completed sales there. The office has already reserved the latest 30 as a chronological evaluation set.
+
+The first 60 sales support a small local model and a local adjustment to the old city's predictions. The adjustment multiplies the old prediction by the median ratio of actual to predicted price in those 60 sales.
+
+| Evidence | Original city | Second city |
+|---|---:|---:|
+| Median area | 76 m² | 68 m² |
+| Houses | 28% | 12% |
+| Missing condition | 34% | 58% |
+| Median price per m² | €3,400 | €2,650 |
+| Shared district names | None | None |
+
+The office ran a single comparison on the 30 later sales.
+
+| Approach | MdAPE | Within 10% | Median signed percentage error |
+|---|---:|---:|---:|
+| Old model without adjustment | 24% | 6 of 30 | +22% |
+| Local median price per m² | 13% | 12 of 30 | −3% |
+| New local Ridge model | 11% | 14 of 30 | +2% |
+| Old model with local adjustment | 10% | 16 of 30 | −1% |
+
+The adjusted model's errors vary across districts.
+
+| District | Evaluation sales | MdAPE | Within 10% |
+|---|---:|---:|---:|
+| Harbour | 16 | 7% | 11 of 16 |
+| Orchard | 10 | 14% | 4 of 10 |
+| Mill | 4 | 26% | 1 of 4 |
+
+The paired bootstrap interval for adjusted model minus local Ridge MdAPE is `[-6, +5]` percentage points. No independent interval calibration set remains.
+
+Write a one-page recommendation. Choose the old model, a new model, a mixture of local and transferred information, or no model for now.
+
+State what agents would actually see on Monday morning. Address the lack of shared district names, the small evaluation groups, the missing calibration evidence and the cost of a large overestimate.
+
+Finally, specify what evidence would change your decision. You might defend a restricted shadow trial or a period of wholly manual valuation. Your argument should make clear who carries the risk while the agency gathers more sales.
+
+## 34.21 Ready to show
+
+Check your own project against these ten lines before you show it to anybody.
+
+- I can name the user, decision and exact prediction time.
+- I can account for every input available at that time.
+- I can reproduce the data and explain every repair and rejection.
+- My evaluation respects time, label delays and repeated buildings.
+- I have a credible baseline and a fixed trial budget.
+- I selected the model before opening the sealed period.
+- I reported paired uncertainty, district results and price bands.
+- I measured later interval coverage and width.
+- My saved predictor handles invalid, missing and unfamiliar inputs.
+- I can trace a prediction, explain its limits and withdraw a release.
+
+### Present it to an employer in five sentences
+
+I built a listing-day house price predictor on four years of invented property sales. I compared a district price-per-square-metre baseline with Ridge and a model that adds boosted corrections to a linear trend. I selected the model on earlier sales and evaluated it once on a later year, accounting for delayed labels and repeated buildings. The selected model achieved **[MdAPE]**, compared with **[baseline MdAPE]**, and its intervals covered **[coverage]** of later sales. I recommended **[release decision]** because **[the most important evidence or failed guardrail]**.
+
+## 34.22 Further reading
+
+- [Scikit-learn's guide to common pitfalls](https://scikit-learn.org/stable/common_pitfalls.html) covers leakage and inconsistent preprocessing.
+- [Scikit-learn's ensemble methods guide](https://scikit-learn.org/stable/modules/ensemble.html) describes histogram gradient boosting.
+- [Scikit-learn's permutation importance guide](https://scikit-learn.org/stable/modules/permutation_importance.html) discusses interpretation and correlated features.
+- [An introductory guide to conformal prediction](https://arxiv.org/abs/2107.07511) by Angelopoulos and Bates gives the statistical background to prediction sets and intervals.
+- [Model Cards for Model Reporting](https://arxiv.org/abs/1810.03993) describes how to document intended uses, evaluation and limitations.
+
+## 34.23 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="Why was an R squared of 0.99 a warning here?">
+  The agent's fee revealed the eventual sale price.
+</Question>
+<Question ask="Why split on listing date and also check sale date?">
+  Listing date determines when you predict. Sale date determines when the label becomes available.
+</Question>
+<Question ask="Why allow a building to appear in training and test?">
+  The agency expects future listings in buildings it already knows.
+</Question>
+<Question ask="Why keep homes with a missing condition?">
+  Missing reports are more common among some homes, so dropping them changes the population.
+</Question>
+<Question ask="Why use a district price-per-square-metre baseline?">
+  It captures location and size with a simple, inspectable calculation.
+</Question>
+<Question ask="Why put a linear trend alongside trees?">
+  The line can continue an estimated trend beyond the final training date.
+</Question>
+<Question ask="Why resample buildings in the bootstrap?">
+  Sales in one building can share sources of error.
+</Question>
+<Question ask="Does a 90% interval promise coverage for every district?">
+  No. Overall coverage can hide poor coverage in particular groups.
+</Question>
+<Question ask="What should happen if the chosen model fails a sealed guardrail?">
+  Stop the release, investigate and arrange fresh evaluation evidence.
+</Question>
+<Question ask="What makes a prediction traceable?">
+  A recorded input, prediction time, artefact version and link to the corresponding training run.
+</Question>
+
+The next phase leaves tables behind and teaches a network to learn its own features.

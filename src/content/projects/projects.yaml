@@ -213,3 +213,9 @@ run-tracker:
   summary: Remember every training run, compare two of them fairly, and put a model live only with proof.
   uses: sqlite3, scikit-learn, pytest
   icon: NotebookPen
+
+house-price-predictor:
+  section: phase-02/machine-learning-engineering/house-price-predictor#342-project-a-house-price-predictor
+  summary: Predict what a home will sell for, give an honest range, and refuse what the model cannot judge.
+  uses: pandas, scikit-learn, pytest
+  icon: House
