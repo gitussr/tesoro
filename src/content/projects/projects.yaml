@@ -189,3 +189,9 @@ metric-report-card:
   summary: Compare two models on the same tickets, put an interval around the difference, and print ship, keep or not enough evidence.
   uses: scikit-learn, pandas, pytest
   icon: Scale
+
+feature-builder:
+  section: phase-02/machine-learning-engineering/features#3015-project-a-point-in-time-feature-builder
+  summary: Give each ticket only what was known when it arrived, and prove it with an audit that hides the future.
+  uses: pandas, point-in-time data, pytest
+  icon: History

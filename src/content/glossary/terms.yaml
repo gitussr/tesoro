@@ -1187,6 +1187,66 @@ root-mean-squared-error:
   learn: phase-02/machine-learning-fundamentals/metrics#four-summaries
   related: [mean-absolute-error, r-squared]
 
+ablation:
+  term: Ablation
+  definition: "Removing one part, such as a feature, and measuring again, to see what that part was worth."
+  learn: phase-02/machine-learning-engineering/features#ablation
+  related: [feature, metric]
+
+data-drift:
+  term: Data drift
+  definition: "A change over time in the data that a live system receives, compared with the data it was built on."
+  learn: phase-02/machine-learning-engineering/features#monitoring-a-distribution
+  related: [feature, training-serving-skew]
+
+feature:
+  term: Feature
+  definition: "One input of a model, such as the length of a message. It must be known at the moment of the prediction."
+  learn: phase-02/machine-learning-engineering/features#302-what-a-feature-is
+  related: [model, data-leakage]
+
+feature-hashing:
+  term: Feature hashing
+  definition: "Putting many categories into a fixed number of columns with a hash function. Some categories then share a column."
+  learn: phase-02/machine-learning-engineering/features#high-cardinality-and-hashing
+  related: [one-hot-encoding, target-encoding]
+
+feature-store:
+  term: Feature store
+  definition: "A shared service that keeps the definitions and values of features, for training and for live predictions."
+  learn: phase-02/machine-learning-engineering/features#freshness
+  related: [feature, training-serving-skew]
+
+permutation-importance:
+  term: Permutation importance
+  definition: "How much worse a model gets when the values of one feature are shuffled. Features that say the same thing can hide each other."
+  learn: phase-02/machine-learning-engineering/features#permutation-importance
+  related: [feature, ablation]
+
+point-in-time-join:
+  term: Point-in-time join
+  definition: "Joining each row only to facts that were already known at its own moment, never to later ones."
+  learn: phase-02/machine-learning-engineering/features#a-point-in-time-join
+  related: [data-leakage, table-join]
+
+standardisation:
+  term: Standardisation
+  definition: "Subtracting the mean of the training rows and dividing by their standard deviation, so that columns have a similar size."
+  learn: phase-02/machine-learning-engineering/features#scaling
+  related: [feature, regularisation]
+
+target-encoding:
+  term: Target encoding
+  definition: "Replacing a category by the average label of its rows. Each row must be left out of its own average."
+  learn: phase-02/machine-learning-engineering/features#306-target-encoding
+  related: [one-hot-encoding, data-leakage]
+
+training-serving-skew:
+  term: Training-serving skew
+  definition: "A feature is calculated in one way for training and in another way for live predictions."
+  learn: phase-02/machine-learning-engineering/features#3013-features-in-production
+  related: [feature, data-drift]
+
 # ---------- Deep learning ----------
 
 backpropagation:

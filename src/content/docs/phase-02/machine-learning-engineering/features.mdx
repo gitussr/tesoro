@@ -1,0 +1,1690 @@
+---
+title: Features
+description: Give a model inputs that exist when it has to answer. Encode numbers, categories, dates, history and text, find leaks early, and measure which features earn their cost.
+chapter: 30
+difficulty: intermediate
+studyTime: 6–8 hours
+prerequisites: [Chapter 29]
+tags: [feature engineering, data leakage, target encoding, pandas, scikit-learn]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Decide whether a value may be used as a feature by asking when it was known.
+- Scale, transform and bend numerical inputs to suit a model family.
+- Encode categories, including rare, unknown and very numerous ones.
+- Use target encoding without letting a row see its own label.
+- Build history features that contain only the past.
+- Hunt for leaks in a table that looks too good.
+- Measure what a feature adds, and keep training and live values the same.
+
+You should know leakage and pipelines from [Chapter 26](/docs/phase-02/machine-learning-fundamentals/regression), group splits and cross-validation from [Chapter 28](/docs/phase-02/machine-learning-fundamentals/overfitting), and paired intervals from [Chapter 29](/docs/phase-02/machine-learning-fundamentals/metrics).
+
+## 30.1 Problem first
+
+Amit built a model to predict how long a help desk ticket would take to resolve. Its mean absolute error was under an hour in his notebook. In production, it barely beat the median resolution time.
+
+The most useful feature in his training data was the number of replies on the ticket. Difficult tickets tended to have long conversations. The database contained the entire conversation for every historical ticket.
+
+The production service made its prediction when the ticket arrived. At that moment, every ticket had zero replies.
+
+Amit had built a good model for a different question. Given the conversation that eventually took place, how long did the ticket take to resolve?
+
+The question behind every feature is **what is known at prediction time?**
+
+<KeyIdea>A feature is allowed only if the live service could read it at the moment of the prediction.</KeyIdea>
+
+You need to answer it before you choose a transformation, fit a model or calculate a metric. A column can be accurate, clean and strongly associated with the target and still be useless for your application.
+
+## 30.2 What a feature is
+
+A feature is an input to a model. It might be a value copied from an event, a calculation over several events or one coordinate of a vector produced by another model.
+
+Start with three decisions.
+
+| Decision | Help desk example |
+|---|---|
+| Unit of prediction | One newly created ticket |
+| Prediction time | The instant the help desk accepts the ticket |
+| Label window | The 24 hours following creation, for a model predicting resolution within 24 hours |
+
+For a regression model predicting total resolution time, the label becomes available when the ticket closes. A ticket still open at the end of your data collection period has an unknown final duration. Treating its current age as its final duration gives you the wrong target.
+
+### From events to rows
+
+A help desk database might contain one table of tickets, another of messages and a third of changes to customer plans. You need one row per prediction.
+
+Suppose Priya opens a ticket at 09:00, adds an attachment at 09:15 and upgrades her plan at 10:00. A model running at 09:00 can use her original message and her plan at 09:00. Both later changes belong outside that row.
+
+<Diagram
+  code={`flowchart TD
+  A["09:00 Ticket opens: message, plan"] --> P["09:00 The model predicts"]
+  P --> B["09:15 Attachment added"]
+  B --> C["10:00 Plan upgraded"]
+  C --> D["Next day: ticket closes"]
+  D --> L["The label is known"]
+  A -. "allowed" .-> F["Feature row"]
+  B -. "too late" .-> X["Leak"]
+  C -. "too late" .-> X
+  D -. "too late" .-> X`}
+  caption="Only what happened before the prediction may enter the row."
+  description="A timeline of one ticket. The message and the plan at 9:00 exist before the prediction, so they may go into the feature row. The attachment at 9:15, the plan upgrade at 10:00 and the closing of the ticket come later, so using them is a leak."
+/>
+
+Write a small feature specification before you build the table.
+
+| Name | Meaning | Source | Known when | Missing means |
+|---|---|---|---|---|
+| `message_chars` | Characters in the opening message | Creation event | At creation | Message unavailable |
+| `attachments` | Files submitted with the opening message | Creation event | At creation | File count unavailable |
+| `plan` | Customer plan at creation | Plan history | When the plan takes effect and is recorded | Plan unknown |
+| `tickets_30d` | Earlier tickets in the preceding 30 days | Ticket events | At creation, if history is current | History unavailable |
+| `mean_resolution_h` | Mean duration of previously closed tickets | Resolution events | After each closure is recorded | No usable past closures |
+
+An empty history and an unavailable history are different. If you know that Rahul has never opened a ticket, his count is zero. If the history service is down, you do not know his count.
+
+The specification also tells you what the prediction service must be able to retrieve. A feature that takes two seconds to fetch may be unsuitable for a service with a 100 millisecond response budget.
+
+## 30.3 Numbers
+
+The representation of a number affects what a model can learn and how easily it can learn it.
+
+### Scaling
+
+Standardisation subtracts the training mean and divides by the training standard deviation.
+
+```text
+scaled value = (value - training mean) / training standard deviation
+```
+
+An attachment count might range from 0 to 5. Message length might range from 10 to 20,000 characters. Without scaling, a small coefficient on message length can produce a large change in the prediction.
+
+This matters for Ridge. Its penalty depends on the sizes of the coefficients. Changing the units of a feature changes the penalty needed to produce the same predictions.
+
+Here is the same set of messages measured in hundreds of characters and in tens of characters.
+
+```python
+import numpy as np
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.tree import DecisionTreeRegressor
+
+X = np.array([[0.0], [1.0], [2.0]])
+y = np.array([2.0, 4.0, 6.0])
+
+for factor in (1, 10):
+    features = X * factor
+    models = {
+        "Ridge": Ridge(alpha=2.0),
+        "Scaled Ridge": make_pipeline(
+            StandardScaler(), Ridge(alpha=2.0)
+        ),
+        "Tree": DecisionTreeRegressor(random_state=42),
+    }
+
+    for name, model in models.items():
+        model.fit(features, y)
+        prediction = model.predict(features)[-1]
+        print(f"{factor:2d}  {name:12s}  {prediction:.3f}")
+```
+
+```text title="Output"
+ 1  Ridge         5.000
+ 1  Scaled Ridge  5.200
+ 1  Tree          6.000
+10  Ridge         5.980
+10  Scaled Ridge  5.200
+10  Tree          6.000
+```
+
+The unscaled Ridge model changes its prediction for the longest message. The scaled model gives the same answer in both units.
+
+The tree can separate the same observations with different thresholds. Scaling by a positive constant preserves their order.
+
+| Model family | Why scaling matters |
+|---|---|
+| Ordinary least squares with an intercept | Changing units usually preserves fitted predictions, although numerical conditioning can change |
+| Ridge, Lasso and regularised logistic regression | Coefficient penalties depend on units |
+| Nearest neighbours | Large numerical ranges can dominate distances |
+| Neural networks | Input scale can affect optimisation |
+| Decision trees and random forests | Ordinary threshold splits generally depend on order |
+
+<KeyIdea>Scaling changes what a penalty or a distance sees. A tree only sees the order.</KeyIdea>
+
+Fit the scaler on training rows. Putting it inside a pipeline ensures that each fit learns its own scaling statistics.
+
+### Log transforms
+
+Adding 100 characters to a ten-character message might tell you more than adding 100 characters to a ten-thousand-character message.
+
+A logarithm gives a linear model a way to express this diminishing effect. For non-negative counts, `np.log1p(x)` calculates the natural logarithm of `1 + x` and accepts zero.
+
+```python
+import numpy as np
+
+lengths = np.array([0, 9, 99, 999, 9999])
+
+for length, value in zip(lengths, np.log1p(lengths)):
+    print(f"{length:4d} characters  {value:.3f}")
+```
+
+```text title="Output"
+   0 characters  0.000
+   9 characters  2.303
+  99 characters  4.605
+ 999 characters  6.908
+9999 characters  9.210
+```
+
+Each tenfold increase in `1 + length` now produces the same increase in the feature. You have changed the shape of the relationship a linear model can fit.
+
+### Clipping
+
+Clipping replaces values beyond a boundary with the boundary itself. With an upper limit of 10,000 characters, both a 12,000-character message and a 100,000-character message become 10,000.
+
+This can protect a model from unusually large inputs, such as pasted log files. It also destroys information. If exceptionally long messages identify expensive incidents, consider keeping a separate flag for values above the limit.
+
+A limit imposed by the product can be fixed in advance. A limit chosen as the 99th percentile must be estimated from training data and reused unchanged on new data.
+
+## 30.4 Bins, splines and interactions
+
+A linear model is linear in its coefficients. You can give it features that are nonlinear functions of the original inputs.
+
+### Giving a line a bend
+
+Suppose very short tickets take a long time because the agent must ask for details. Medium-length tickets contain enough information. Very long tickets often describe complicated failures.
+
+A straight line cannot express both sides of this pattern.
+
+**Bins** divide a numerical feature into intervals. One-hot encoding the intervals gives the model a separate level for each interval.
+
+**Splines** use overlapping basis functions. The model learns a weighted sum of them, giving you a smooth curve. The locations where polynomial pieces meet are called knots.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.linear_model import LinearRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import KBinsDiscretizer, SplineTransformer
+
+X = np.arange(100, 2100, 100, dtype=float).reshape(-1, 1)
+y = 2 + 8 * ((X[:, 0] - 1050) / 950) ** 2
+grid = np.linspace(100, 2000, 500).reshape(-1, 1)
+
+models = {
+    "Straight line": (
+        LinearRegression(),
+        "#0072B2",
+    ),
+    "Five bins": (
+        make_pipeline(
+            KBinsDiscretizer(
+                n_bins=5,
+                encode="onehot-dense",
+                strategy="uniform",
+                quantile_method="averaged_inverted_cdf",
+                subsample=None,
+            ),
+            LinearRegression(),
+        ),
+        "#E69F00",
+    ),
+    "Spline": (
+        make_pipeline(
+            SplineTransformer(
+                n_knots=5,
+                degree=3,
+                include_bias=False,
+            ),
+            LinearRegression(),
+        ),
+        "#009E73",
+    ),
+}
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.scatter(X[:, 0], y, color="#6B7280", label="Tickets", s=28)
+
+for name, (model, colour) in models.items():
+    model.fit(X, y)
+    ax.plot(
+        grid[:, 0],
+        model.predict(grid),
+        color=colour,
+        linewidth=2,
+        label=name,
+    )
+
+ax.set(
+    xlabel="Opening message length (characters)",
+    ylabel="Resolution time (hours)",
+    title="A straight line misses the rise at both ends",
+)
+ax.legend()
+fig.savefig("feature-curves.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="30/feature-curves" alt="Resolution time against message length, a curve that is high at both ends. The straight line is flat at 5 hours, the five bins follow in steps, and the spline passes through the points." />
+
+The straight line runs through the middle of the observations. The bins follow the broad shape in steps, while the spline follows the smooth bend.
+
+More bins or knots give the model more freedom. They also give it more opportunities to fit noise, particularly in regions with few observations.
+
+<KeyIdea>A linear model can follow a curve if you give it curved features.</KeyIdea>
+
+Consider behaviour outside the training range too. The spline transformer above uses constant extrapolation by default. Its prediction beyond the longest training message stays at the fitted boundary value.
+
+### Interactions
+
+An interaction allows the effect of one feature to depend on another.
+
+Suppose an attachment adds two hours of work to a routine ticket. On an urgent ticket, it adds six hours because the agent must inspect it immediately and prepare an incident report.
+
+| Urgent | Attachment | Expected hours |
+|---:|---:|---:|
+| 0 | 0 | 3 |
+| 0 | 1 | 5 |
+| 1 | 0 | 4 |
+| 1 | 1 | 10 |
+
+Adding the two individual effects gives `3 + 2 + 1 = 6` hours for the last row. You need another four hours when both conditions hold.
+
+```text
+hours = 3 + 2 × attachment + urgent + 4 × attachment × urgent
+```
+
+The product `attachment × urgent` is another column in the feature matrix. Its coefficient describes the extra effect of having both features together.
+
+A tree can learn an interaction by splitting on urgency and then learning different attachment splits underneath it. A linear model needs you to supply the interaction or an equivalent representation.
+
+## 30.5 Categories
+
+A customer plan, an assigned team and a language are all categories. Their storage format tells you little about how a model should use them.
+
+### One-hot and ordinal encoding
+
+For plans named Basic, Plus and Enterprise, one-hot encoding gives you three binary columns.
+
+| Plan | Basic | Plus | Enterprise |
+|---|---:|---:|---:|
+| Basic | 1 | 0 | 0 |
+| Plus | 0 | 1 | 0 |
+| Enterprise | 0 | 0 | 1 |
+
+An ordinal encoding might give them values 0, 1 and 2. A linear model using this single column assumes that moving from Basic to Plus has the same effect as moving from Plus to Enterprise.
+
+That might be a reasonable approximation for a carefully defined service level. It makes little sense for teams named Billing, Accounts and Infrastructure.
+
+For a tree, integer codes restrict a single threshold split to adjacent groups in the chosen order. An arbitrary order can make useful groups harder to separate.
+
+### Rare and unknown levels
+
+A category seen twice offers little evidence about its typical outcome. Grouping rare levels can reduce variance and limit the number of columns.
+
+```python
+import numpy as np
+from sklearn.preprocessing import OneHotEncoder
+
+train = np.array([
+    ["Billing"],
+    ["Billing"],
+    ["Billing"],
+    ["Accounts"],
+    ["Accounts"],
+    ["Mobile"],
+])
+
+encoder = OneHotEncoder(
+    min_frequency=2,
+    handle_unknown="infrequent_if_exist",
+    sparse_output=False,
+    dtype=np.int64,
+)
+
+encoder.fit(train)
+new = np.array([["Billing"], ["Mobile"], ["Security"]])
+
+print(encoder.get_feature_names_out(["team"]).tolist())
+
+for team, row in zip(new[:, 0], encoder.transform(new)):
+    print(team, row.tolist())
+```
+
+```text title="Output"
+['team_Accounts', 'team_Billing', 'team_infrequent_sklearn']
+Billing [0, 1, 0]
+Mobile [0, 0, 1]
+Security [0, 0, 1]
+```
+
+Mobile is rare. Security was absent from training. Both use the infrequent column because the encoder created one during fitting.
+
+If no infrequent column exists, this setting handles an unknown category like `handle_unknown="ignore"`. It produces zeros across that feature's columns. With a dropped reference category, that representation can be indistinguishable from the reference.
+
+<KeyIdea>Decide what an unknown category becomes before the first one arrives.</KeyIdea>
+
+Monitor unknown levels separately. A sudden increase might mean someone renamed every team in the source system.
+
+### High cardinality and hashing
+
+A feature has high cardinality when it has many distinct values. A customer ID column with a million customers can produce a million one-hot columns.
+
+Sparse storage helps because each row contains mostly zeros. You still need a vocabulary, model parameters and a sensible policy for customers you have never seen.
+
+Hashing maps a category into a fixed number of columns. Consider a toy hash that adds the character codes and takes the remainder after division by four.
+
+| Category | Sum | Bucket |
+|---|---:|---:|
+| AB | 65 + 66 = 131 | 3 |
+| BA | 66 + 65 = 131 | 3 |
+| AC | 65 + 67 = 132 | 0 |
+
+AB and BA collide. With unsigned hashing, a row containing both produces `[0, 0, 0, 2]`. The model cannot assign them separate coefficients.
+
+Production implementations such as scikit-learn's `FeatureHasher` use a better hash function. Signed hashing can make unrelated contributions cancel on average. It cannot recover the identity of two features that share a bucket.
+
+More buckets reduce collisions at the cost of a wider representation. Hashing is useful when the vocabulary changes rapidly or storing it would be expensive.
+
+## 30.6 Target encoding
+
+Suppose you want to predict whether a ticket is urgent. Instead of creating a column for every team, you could represent each team by its historical fraction of urgent tickets.
+
+That representation is called **target encoding**. It compresses many categories into a small number of numerical features, but its construction uses labels.
+
+### Smoothing by hand
+
+Suppose the overall urgent rate is 20%. You choose a smoothing weight of ten observations.
+
+```text
+encoded rate = (urgent count + 10 × 0.20) / (ticket count + 10)
+```
+
+| Team | Tickets | Urgent | Raw rate | Smoothed rate |
+|---|---:|---:|---:|---:|
+| Billing | 100 | 30 | 30% | 32 / 110 = 29.1% |
+| Mobile | 5 | 4 | 80% | 6 / 15 = 40.0% |
+| Accounts | 1 | 1 | 100% | 3 / 11 = 27.3% |
+
+The small teams move further towards the overall rate. A previously unseen team receives the overall rate.
+
+Smoothing reduces the effect of small samples. It does not remove leakage.
+
+<KeyIdea>Smoothing repairs small samples. It does not repair a leak.</KeyIdea>
+
+### How a label gets into its own features
+
+Imagine a customer who appears once. Without smoothing, the customer's historical urgent rate is exactly the label of that row if you include the row itself.
+
+Even with smoothing, a positive label moves the encoding upwards and a negative label moves it downwards. A model can exploit that difference.
+
+Cross-fitting gives each training row an encoding calculated from other rows. Scikit-learn's `TargetEncoder.fit_transform` performs this step internally. Calling `fit` followed by `transform` on the same training rows gives a different result.
+
+Here is an experiment with unique customer IDs and randomly assigned labels. Exactly half the labels are positive, so every stratified fold has the same base rate.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.metrics import roc_auc_score
+from sklearn.model_selection import StratifiedKFold
+from sklearn.preprocessing import TargetEncoder
+
+rng = np.random.default_rng(42)
+
+X_train = np.array([[f"customer-{i}"] for i in range(1000)])
+X_new = np.array([[f"new-{i}"] for i in range(1000)])
+
+y_train = rng.permutation(np.repeat([0, 1], 500))
+y_new = rng.permutation(np.repeat([0, 1], 500))
+
+folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+
+naive = TargetEncoder(
+    target_type="binary",
+    smooth=1.0,
+    cv=folds,
+)
+naive.fit(X_train, y_train)
+naive_train = naive.transform(X_train)[:, 0]
+naive_new = naive.transform(X_new)[:, 0]
+
+safe = TargetEncoder(
+    target_type="binary",
+    smooth=1.0,
+    cv=folds,
+)
+safe_train = safe.fit_transform(X_train, y_train)[:, 0]
+safe_new = safe.transform(X_new)[:, 0]
+
+train_scores = [
+    roc_auc_score(y_train, naive_train),
+    roc_auc_score(y_train, safe_train),
+]
+new_scores = [
+    roc_auc_score(y_new, naive_new),
+    roc_auc_score(y_new, safe_new),
+]
+
+for name, train, new in zip(
+    ["Naive", "Cross-fitted"], train_scores, new_scores
+):
+    print(f"{name}: train={train:.2f}, new={new:.2f}")
+
+x = np.arange(2)
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.bar(x - 0.18, train_scores, 0.36, color="#0072B2", label="Training")
+ax.bar(x + 0.18, new_scores, 0.36, color="#E69F00", label="New")
+ax.axhline(0.5, color="#6B7280", linestyle="--")
+ax.set_xticks(x, ["Naive", "Cross-fitted"])
+ax.set(
+    xlabel="Encoding method",
+    ylabel="ROC AUC (unitless)",
+    ylim=(0, 1.1),
+    title="A leaked encoding ranks random training labels perfectly",
+)
+ax.legend()
+fig.savefig("encoding-leak.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="30/encoding-leak" alt="ROC AUC on random labels. The naive encoding reaches 1.0 on training rows and 0.5 on new rows. The cross-fitted encoding stays at 0.5 on both." />
+
+```text
+Naive: train=1.00, new=0.50
+Cross-fitted: train=0.50, new=0.50
+```
+
+The naive encoding separates the training labels perfectly. On new customers, both methods return the same constant score.
+
+Here the encoding itself serves as a score. With a smoothing weight of one, each training customer in the naive version receives either 0.25 or 0.75. You do not even need a classifier to expose the leak.
+
+### Using the encoder in a model
+
+Put the encoder inside the pipeline so that it is fitted again whenever the model is fitted on a training subset.
+
+```python
+import numpy as np
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import StratifiedKFold
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import TargetEncoder
+
+X = np.array([["Billing"]] * 6 + [["Mobile"]] * 6)
+y = np.array([0, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 1])
+
+model = make_pipeline(
+    TargetEncoder(
+        target_type="binary",
+        smooth=2.0,
+        cv=StratifiedKFold(
+            n_splits=3, shuffle=True, random_state=42
+        ),
+    ),
+    LogisticRegression(alpha=0.1, max_iter=2000),
+)
+
+model.fit(X, y)
+scores = model.predict_proba([["Billing"], ["Mobile"]])[:, 1]
+
+print(f"Mobile ranks higher: {bool(scores[1] > scores[0])}")
+```
+
+```text title="Output"
+Mobile ranks higher: True
+```
+
+Ordinary internal cross-fitting can still use future observations to encode earlier ones. It can also mix related observations across folds. For a historical rate that must exist at a particular time, build it from labels already available at that time.
+
+## 30.7 Dates and times
+
+A timestamp contains several possible signals. The hour might describe staffing levels. The weekday might describe demand. A holiday might change both.
+
+Extract the components that match the process you are modelling.
+
+### Putting hours on a circle
+
+An hour represented as an integer puts 23 and 0 far apart. On a clock, they are neighbours.
+
+Map each hour to a point on a circle.
+
+```text
+angle = 2 × pi × hour / 24
+hour_sin = sin(angle)
+hour_cos = cos(angle)
+```
+
+At 06:00, the angle is `pi / 2`. Its sine is 1 and its cosine is 0. At 18:00, the angle is `3 × pi / 2`, giving -1 and 0.
+
+| Hour | Sine | Cosine |
+|---:|---:|---:|
+| 0 | 0.000 | 1.000 |
+| 6 | 1.000 | 0.000 |
+| 12 | 0.000 | -1.000 |
+| 18 | -1.000 | 0.000 |
+| 23 | -0.259 | 0.966 |
+
+You need both coordinates. Midnight and noon have the same sine, but their cosines differ.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+hours = np.arange(24)
+angles = 2 * np.pi * hours / 24
+x = np.sin(angles)
+y = np.cos(angles)
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.plot(
+    np.r_[x, x[0]],
+    np.r_[y, y[0]],
+    color="#6B7280",
+    linewidth=1,
+)
+ax.scatter(x, y, color="#0072B2", s=30)
+ax.scatter(x[[23, 0]], y[[23, 0]], color="#D55E00", s=70)
+
+for hour in [0, 6, 12, 18, 23]:
+    ax.text(
+        1.18 * x[hour],
+        1.18 * y[hour],
+        f"{hour:02d}",
+        ha="center",
+        va="center",
+    )
+
+ax.set(
+    xlabel="Sine of hour angle (unitless)",
+    ylabel="Cosine of hour angle (unitless)",
+    title="23:00 and midnight are neighbours on the clock",
+    xlim=(-1.35, 1.35),
+    ylim=(-1.35, 1.35),
+)
+ax.set_aspect("equal")
+fig.savefig("hour-circle.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="30/hour-circle" alt="The 24 hours as points on a circle. 23 and 00 sit next to each other at the top, 06 is on the right, 12 at the bottom and 18 on the left." />
+
+The two vermillion points sit next to each other across midnight. Every one-hour step covers the same distance around the circle.
+
+<KeyIdea>Hours form a circle, so give the model both coordinates of the circle.</KeyIdea>
+
+A linear model with this pair can fit one smooth daily rise and fall. Two separate rush periods may require more harmonics, hour categories or another flexible representation.
+
+For weekday, use a period of seven. If only weekends behave differently, a single weekend flag may be enough.
+
+### Whose clock?
+
+Store event instants in UTC. Convert them to the relevant local time before deriving local hour, weekday or holiday features.
+
+A customer in India and an agent in London may experience different working hours. You might need both local clocks. Use named time zones so that historical daylight saving rules are applied correctly.
+
+Elapsed time is a separate calculation. Subtract UTC instants to find the hours since the previous ticket. A local calendar day containing a clock change can last 23 or 25 hours.
+
+Holiday features need a location and a calendar available at prediction time. An unexpected office closure announced tomorrow cannot explain a prediction you made today.
+
+## 30.8 History features
+
+Past behaviour often carries more information than a customer's identity. You might count tickets in the last seven days, calculate the fraction marked urgent in the last 30 days or measure the time since the last incident.
+
+Define the boundaries precisely. For a prediction at time `t`, use this 30-day window.
+
+```text
+t - 30 days <= event time < t
+```
+
+The left boundary is included. The current event and any other event at exactly the same timestamp are excluded.
+
+### A point-in-time join
+
+Suppose a history service produces a snapshot each time a customer opens a ticket. The snapshot contains the customer's cumulative ticket count including that event.
+
+You want the latest snapshot strictly before each new ticket. `pandas.merge_asof` can perform that join.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "ticket_id": [101, 102, 103, 104],
+    "customer": ["Priya", "Rahul", "Priya", "Priya"],
+    "created_at": pd.to_datetime(
+        ["2026-01-01", "2026-01-02", "2026-01-05", "2026-01-10"],
+        utc=True,
+    ),
+})
+
+history = tickets[["customer", "created_at"]].copy()
+history["count"] = history.groupby("customer").cumcount() + 1
+history = history.rename(columns={"created_at": "snapshot_at"})
+
+for exact in (True, False):
+    joined = pd.merge_asof(
+        tickets.sort_values("created_at"),
+        history.sort_values("snapshot_at"),
+        by="customer",
+        left_on="created_at",
+        right_on="snapshot_at",
+        direction="backward",
+        allow_exact_matches=exact,
+    )
+    counts = joined["count"].fillna(0).astype(int)
+    print(f"Exact matches {exact}: {counts.tolist()}")
+```
+
+```text title="Output"
+Exact matches True: [1, 1, 2, 3]
+Exact matches False: [0, 0, 1, 2]
+```
+
+Check ticket 103 by hand. Priya opened ticket 101 on 1 January. When ticket 103 arrives on 5 January, she has one earlier ticket. Allowing an exact match gives her two.
+
+<KeyIdea>Strictly before. One equals sign is enough to let the current ticket count itself.</KeyIdea>
+
+The snapshots above contain lifetime counts. To get a 30-day count, subtract the cumulative count strictly before `t - 30 days` from the cumulative count strictly before `t`.
+
+For example, at noon on 31 January, a ticket opened at noon on 1 January still counts. A ticket opened one second earlier falls outside the window.
+
+### Rates and delayed labels
+
+Suppose Riya opened ten previous tickets. Seven have closed, four of those within 24 hours. The observed fraction among closed tickets is `4 / 7`.
+
+That fraction can be misleading. Recently opened tickets that take a long time are more likely to remain open. If you want the fraction resolved within 24 hours, you can restrict the calculation to tickets whose full 24-hour observation window has elapsed.
+
+Keep the denominator as a feature too. A rate of 50% based on two tickets carries different evidence from 50% based on two hundred.
+
+In a real system, an event may arrive late. A resolution recorded at 10:15 with an effective time of 10:00 was unavailable to a prediction at 10:05. When this matters, retain both the event time and the time it became available.
+
+## 30.9 Missing values as information
+
+A missing attachment count might mean that an older mobile application never submitted the field. A missing previous resolution time might mean that the customer is new.
+
+Replacing both values with zero makes them usable by many estimators. It can also remove a useful distinction.
+
+You can keep an indicator column alongside an imputed value.
+
+```python
+import numpy as np
+from sklearn.impute import SimpleImputer
+
+X = np.array([[2.0], [4.0], [np.nan], [6.0]])
+
+imputer = SimpleImputer(
+    strategy="median",
+    add_indicator=True,
+    keep_empty_features=True,
+)
+result = imputer.fit_transform(X)
+
+for value, missing in result:
+    print(f"Hours={value:.1f}, missing={missing:.0f}")
+```
+
+```text title="Output"
+Hours=2.0, missing=0
+Hours=4.0, missing=0
+Hours=4.0, missing=1
+Hours=6.0, missing=0
+```
+
+The third row now has the training median and a flag identifying the substitution. A linear model can learn a separate adjustment for rows with missing values.
+
+`SimpleImputer` creates indicators only for features that had missing values during fitting. If your application requires a permanent flag for every field, define those flags explicitly.
+
+<KeyIdea>A gap in the data has a reason, and the reason can change.</KeyIdea>
+
+Missingness can also change its meaning. Suppose the older mobile application was used mainly by customers on the Basic plan. The model might learn that an absent attachment count predicts a routine ticket.
+
+After a software update, the field becomes mandatory. That association disappears. Monitor the frequency of missing values and investigate changes in the systems that produce them.
+
+## 30.10 Text features
+
+A help desk message can supply several kinds of features at once.
+
+| Representation | Example signal | Main limitation |
+|---|---|---|
+| Counts and lengths | Characters, words, URLs, code blocks | Little information about meaning |
+| TF-IDF | Terms such as `timeout` and `invoice` | Different wording can hide similarity |
+| Embedding | Similar meanings expressed in different words | More computation and less direct interpretation |
+
+A count can capture a useful signal surprisingly cheaply. A message containing a long stack trace might require a different workflow from a short billing question.
+
+TF-IDF gives you a sparse representation weighted towards terms that distinguish documents. Fit its vocabulary and document frequencies on training messages. Use the same fitted vectoriser for new messages.
+
+### Embeddings as features
+
+An embedding model converts a text into a vector of numbers. You can append that vector to a table of numerical and encoded categorical features, then train a classifier or regressor on the combined representation.
+
+Keep structured fields that carry information outside the text. A message saying “I cannot sign in” tells you little about the customer's support contract, previous failures or remaining response deadline.
+
+Keep useful simple text features too, at least until you measure their contribution. An embedding model may truncate a long message or make two differently sized messages look similar.
+
+A million embeddings with 768 coordinates stored as 32-bit floats require:
+
+```text
+1,000,000 × 768 × 4 bytes = 3,072,000,000 bytes
+```
+
+That is about 3.07 GB before row identifiers, indexes and other storage costs. Combining dense embeddings with a large sparse TF-IDF matrix also requires care. Accidentally converting the entire matrix to dense storage can exhaust memory.
+
+<Callout type="warning" title="Two embedding models do not mix">
+  Vectors from different models live in different spaces. When you change the model, calculate all the vectors again.
+</Callout>
+
+Record the embedding model, input preparation and truncation rules. Changing any of them can change the coordinates expected by a downstream model.
+
+## 30.11 Leakage hunting
+
+A suspiciously good metric deserves an investigation. Start with the features that have the strongest connection to the outcome.
+
+| Kind of leakage | Help desk example |
+|---|---|
+| Target leakage | A closure reason used to predict whether a ticket will close |
+| Time leakage | The customer's current plan copied into tickets from last year |
+| Group leakage | Tickets from the same incident appear on both sides of an evaluation intended to measure performance on new incidents |
+| Duplicate leakage | A copied ticket appears in training and evaluation under different IDs |
+| Preprocessing leakage | A target encoding calculated from all rows before evaluation |
+
+Whether a group overlap is a problem depends on the prediction you want to measure. Existing customers may legitimately return. A model intended for entirely new customers needs evidence about entirely new customers.
+
+### The single-feature test
+
+Train a small model on each suspicious feature separately. Evaluate each on the same held-out rows.
+
+If the full model reaches 0.91 ROC AUC and a field called `last_status_code` reaches 0.90 alone, inspect how that field was produced. Find the event that wrote it and the earliest time you could have read it.
+
+A strong feature can be legitimate. A service contract might genuinely determine queue priority. The test tells you where to investigate.
+
+<KeyIdea>A result that is too good is a question, not a success.</KeyIdea>
+
+### A leakage checklist
+
+- Write down the prediction time for every row.
+- Find the source event and availability time of every feature.
+- Check whether historical values were overwritten by later updates.
+- Check both ends of every history window.
+- Confirm that outcome-based features use available labels.
+- Fit learned transformations on training rows only.
+- Look for repeated IDs, copied text and related incidents.
+- Compare a few historical rows with what the live service could have returned.
+- Remove suspicious features and measure the change.
+
+Removing one leak can expose another. Several columns may contain different versions of the same future event.
+
+## 30.12 Which features help?
+
+A useful feature improves a decision enough to justify its cost. You need a comparison that keeps other conditions as similar as possible.
+
+### Ablation
+
+In an ablation, you remove a feature or group of features, refit the model and measure the difference.
+
+Suppose you compare two fitted models on six held-out tickets. One uses message features alone. The other also uses customer history.
+
+```python
+import numpy as np
+
+actual = np.array([4, 8, 12, 16, 20, 24], dtype=float)
+without_history = np.array([7, 11, 15, 19, 23, 27], dtype=float)
+with_history = np.array([5, 9, 13, 18, 22, 26], dtype=float)
+
+old_error = np.abs(actual - without_history)
+new_error = np.abs(actual - with_history)
+gain = old_error - new_error
+
+rng = np.random.default_rng(42)
+indices = rng.integers(0, len(gain), size=(20000, len(gain)))
+sample_gains = gain[indices].mean(axis=1)
+low, high = np.percentile(sample_gains, [2.5, 97.5])
+
+print(f"Without history: {old_error.mean():.2f} hours")
+print(f"With history: {new_error.mean():.2f} hours")
+print(f"MAE reduction: {gain.mean():.2f} hours")
+print(f"95% paired interval: [{low:.2f}, {high:.2f}] hours")
+```
+
+```text title="Output"
+Without history: 3.00 hours
+With history: 1.50 hours
+MAE reduction: 1.50 hours
+95% paired interval: [1.17, 1.83] hours
+```
+
+Each sampled index selects both errors for the same ticket. Pairing preserves the fact that some tickets are difficult for both models.
+
+These six constructed examples illustrate the calculation. A production decision needs a representative evaluation sample. If tickets belong to shared incidents, you may need to resample incidents together.
+
+The interval describes uncertainty from the evaluation rows for these fitted models. It does not include all the variation you might see after retraining.
+
+### Permutation importance
+
+Permutation importance asks how much a fitted model's score deteriorates when you shuffle one feature across evaluation rows.
+
+Shuffling breaks the relationship between that feature and the target. It also breaks relationships between that feature and the other inputs, which can create unrealistic combinations.
+
+Suppose message length appears twice, once in characters and once in bytes. For messages containing only ASCII characters, the two columns are identical.
+
+A model might rely on either copy. Another model might distribute its reliance across both. Shuffling just one column can therefore give a misleading picture of how much message length matters.
+
+Here the target depends on message length with a weight of 3 and on attachments with a weight of 2.
+
+```python
+import numpy as np
+from sklearn.linear_model import Ridge
+from sklearn.metrics import mean_absolute_error
+
+rng = np.random.default_rng(42)
+length = rng.normal(0, 1, 1000)
+attachments = rng.normal(0, 1, 1000)
+noise = rng.normal(0, 0.2, 1000)
+hours = 10 + 3 * length + 2 * attachments + noise
+
+# Columns: length in characters, length in bytes, attachments
+X = np.column_stack([length, length, attachments])
+model = Ridge(alpha=1.0).fit(X[:500], hours[:500])
+X_test, y_test = X[500:], hours[500:]
+base = mean_absolute_error(y_test, model.predict(X_test))
+
+groups = {
+    "Characters": [0],
+    "Bytes": [1],
+    "Both lengths": [0, 1],
+    "Attachments": [2],
+}
+for name, columns in groups.items():
+    losses = []
+    for _ in range(50):
+        shuffled = X_test.copy()
+        order = rng.permutation(len(X_test))
+        shuffled[:, columns] = X_test[order][:, columns]
+        error = mean_absolute_error(y_test, model.predict(shuffled))
+        losses.append(error - base)
+    print(f"{name:12s}  MAE rises by {np.mean(losses):.1f} hours")
+```
+
+```text title="Output"
+Characters    MAE rises by 1.6 hours
+Bytes         MAE rises by 1.6 hours
+Both lengths  MAE rises by 3.3 hours
+Attachments   MAE rises by 2.1 hours
+```
+
+Read one column at a time and attachments look like the most important input. Shuffle both lengths together and message length takes first place, as it should.
+
+Shuffle related columns together using the same row permutation to measure their combined contribution. You can also remove both and refit to see how well the remaining features compensate.
+
+Importance describes the behaviour of a particular fitted model on particular data. It does not establish cause. Shortening a customer's message will not necessarily make their incident easier to resolve.
+
+### When fewer features are better
+
+A feature that improves MAE by a minute might require an expensive network request, introduce failures and make historical training data harder to reproduce.
+
+Measure the cost alongside the score. Removing a weak feature can improve latency, reliability and sometimes predictive performance too.
+
+## 30.13 Features in production
+
+Training and serving skew occurs when the model receives different representations during training and live prediction.
+
+A training job might count every character in a message. The live service might strip whitespace, remove quoted replies and truncate the result before counting. Both systems call the column `message_chars`.
+
+Use one definition in both places. A small shared function is often enough.
+
+```python
+def message_features(message: str | None) -> dict[str, int]:
+    return {
+        "message_chars": len(message) if message is not None else 0,
+        "message_missing": int(message is None),
+    }
+
+
+for message in ["Help", " Help ", "", None]:
+    print(message_features(message))
+```
+
+```text title="Output"
+{'message_chars': 4, 'message_missing': 0}
+{'message_chars': 6, 'message_missing': 0}
+{'message_chars': 0, 'message_missing': 0}
+{'message_chars': 0, 'message_missing': 1}
+```
+
+This definition counts Python Unicode code points, including spaces. It distinguishes an empty message from a missing one.
+
+<KeyIdea>One definition, used in training and in production.</KeyIdea>
+
+Keep a few representative inputs and expected outputs as tests. Run them wherever the feature is calculated.
+
+### Freshness
+
+A correctly calculated value can still be too old. A count updated every night will miss several recent tickets during a busy incident.
+
+Record when the feature was last updated and the latest event time included in it. Decide how stale it may become before the service falls back to another value or model.
+
+A feature store can help when several teams need shared definitions, historical point-in-time retrieval and low-latency access to current values. It also brings infrastructure, operational work and consistency problems of its own. For one model with a daily update and a modest amount of data, a tested function and a table may be enough.
+
+### Monitoring a distribution
+
+Compare training and live inputs using the same units and boundaries. Include missing and unknown values in the comparison.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+labels = ["0–99", "100–499", "500–999", "1,000+", "Missing"]
+training = np.array([200, 500, 200, 80, 20])
+live = np.array([100, 300, 200, 200, 200])
+
+training_pct = 100 * training / training.sum()
+live_pct = 100 * live / live.sum()
+
+x = np.arange(len(labels))
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.bar(x - 0.19, training_pct, 0.38, color="#0072B2", label="Training")
+ax.bar(x + 0.19, live_pct, 0.38, color="#E69F00", label="Live")
+ax.set_xticks(x, labels)
+ax.set(
+    xlabel="Opening message length (characters)",
+    ylabel="Share of tickets (%)",
+    title="Missing messages rise from 2% to 20% in live traffic",
+)
+ax.legend()
+fig.savefig("message-drift.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="30/message-drift" alt="Share of tickets by message length, training against live. Missing messages rise from 2 to 20 percent, and messages of 1,000 characters or more from 8 to 20 percent." />
+
+The live service receives more long messages and ten times the proportion of missing messages. The missing values deserve an immediate check of the data collection path.
+
+A distribution change is called drift. It does not by itself prove that model quality has fallen. Check the affected slices when labels arrive, and compare equivalent periods if traffic has a weekly or seasonal pattern.
+
+## 30.14 Features for LLM work
+
+Suppose you operate an LLM service with a small model and a more capable, expensive model. You want to route each incoming prompt to the cheaper model when it is likely to produce an acceptable answer.
+
+You can treat routing as a supervised learning problem. One possible target is whether the small model's answer would fail a defined quality check.
+
+| Feature | Why it might help |
+|---|---|
+| Prompt token count | Long inputs may exceed a model's useful context or increase cost |
+| Code present | Programming requests may require different capabilities |
+| Language | Quality may differ across languages |
+| Previous failed attempts | A repeated request may need a more capable model |
+| Retrieved document count | A task may require combining several sources |
+| Remaining context capacity | The prompt and expected answer must fit |
+
+These features have different availability times. You can count prompt tokens before routing. You can only use a retrieval result if retrieval runs first.
+
+A failed answer to the current prompt is unavailable to an initial router. It becomes a legitimate feature for a second decision about whether to retry with the large model.
+
+<Callout type="note" title="Logs remember the old router">
+  To learn how the small model handles hard prompts, send it a small random share of them and grade the answers.
+</Callout>
+
+There is also a label problem. If you always send difficult prompts to the large model, you rarely observe how the small model would have handled them. Your historical logs may describe the old routing policy as much as the capabilities of the models.
+
+### Context as an input
+
+For a language model, the context supplies much of the task-specific information. Instructions, earlier messages, retrieved documents and tool results all affect the next-token distribution.
+
+You still make feature engineering decisions when you choose which documents to retrieve, how much conversation history to include and where to place relevant evidence.
+
+Document metadata can improve retrieval before the language model sees any text. A product version can exclude outdated instructions. A language field can narrow the search. Access permissions must be enforced during retrieval so that unauthorised documents never enter the context.
+
+Deep learning can learn useful representations of language from examples. It cannot recover a missing customer record, establish which facts were available yesterday or decide your application's acceptable cost of failure. Those remain engineering decisions.
+
+## 30.15 Project: a point-in-time feature builder
+
+Build a command-line program that reads `tickets.csv` and produces one feature row per ticket.
+
+The input contains six columns.
+
+| Column | Contract |
+|---|---|
+| `ticket_id` | Unique, non-empty identifier |
+| `customer_id` | Non-empty identifier |
+| `created_at` | ISO 8601 timestamp with a UTC offset |
+| `resolved_at` | Timestamp with an offset, or blank while open |
+| `plan` | Plan recorded at creation, possibly missing |
+| `message` | Opening message, possibly missing |
+
+For this project, assume creation and resolution events become available immediately. The plan and message are immutable creation-time values. An empty CSV field represents a missing value.
+
+Use UTC for hour and weekday, with Monday numbered zero. Exclude all events at the prediction timestamp from history. Include the left boundary of the 30-day window.
+
+The mean resolution time uses every earlier resolution for the customer, regardless of when the ticket opened. Keep it missing if there are no earlier resolutions.
+
+### The implementation
+
+The program uses sorted timestamps and binary searches to avoid scanning a customer's entire history for every ticket.
+
+```python title="feature_builder.py"
+import argparse
+from collections.abc import Callable
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+
+COLUMNS = [
+    "ticket_id",
+    "customer_id",
+    "created_at",
+    "resolved_at",
+    "plan",
+    "message",
+]
+
+Builder = Callable[[pd.DataFrame], pd.DataFrame]
+
+
+def parse_instant(value: object) -> pd.Timestamp:
+    try:
+        stamp = pd.Timestamp(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"Invalid timestamp: {value!r}") from exc
+
+    if pd.isna(stamp) or stamp.tzinfo is None:
+        raise ValueError(f"Expected timestamp with offset: {value!r}")
+
+    return stamp.tz_convert("UTC")
+
+
+def validate(data: pd.DataFrame) -> pd.DataFrame:
+    missing = set(COLUMNS) - set(data.columns)
+    if missing:
+        raise ValueError(f"Missing columns: {sorted(missing)}")
+    if not data.columns.is_unique:
+        raise ValueError("Duplicate column names")
+
+    result = data[COLUMNS].copy().reset_index(drop=True)
+
+    for name in ["ticket_id", "customer_id"]:
+        values = result[name].astype("string").str.strip()
+        if values.isna().any() or values.eq("").any():
+            raise ValueError(f"Missing {name}")
+        result[name] = values
+
+    if result["ticket_id"].duplicated().any():
+        raise ValueError("Duplicate ticket_id")
+
+    for name in ["message", "plan"]:
+        result[name] = result[name].astype("string").replace("", pd.NA)
+
+    for name in ["created_at", "resolved_at"]:
+        parsed: list[pd.Timestamp | None] = []
+        for value in result[name]:
+            if pd.isna(value) or str(value).strip() == "":
+                if name == "created_at":
+                    raise ValueError("Missing created_at")
+                parsed.append(None)
+            else:
+                parsed.append(parse_instant(value))
+
+        result[name] = pd.Series(
+            parsed, dtype="datetime64[ns, UTC]"
+        )
+
+    if (result["resolved_at"] < result["created_at"]).any():
+        raise ValueError("Resolution before creation")
+
+    return result
+
+
+def read_tickets(path: Path) -> pd.DataFrame:
+    data = pd.read_csv(path, dtype="string", keep_default_na=False)
+    return validate(data)
+
+
+def build_features(data: pd.DataFrame) -> pd.DataFrame:
+    tickets = validate(data)
+    tickets = tickets.sort_values(
+        ["created_at", "ticket_id"]
+    ).reset_index(drop=True)
+
+    result = tickets[["ticket_id", "customer_id", "plan"]].copy()
+    result["plan_missing"] = tickets["plan"].isna().astype(int)
+    result["message_chars"] = (
+        tickets["message"].str.len().fillna(0).astype(int)
+    )
+    result["message_missing"] = tickets["message"].isna().astype(int)
+    result["hour"] = tickets["created_at"].dt.hour
+    result["weekday"] = tickets["created_at"].dt.day_of_week
+
+    counts = np.zeros(len(tickets), dtype=np.int64)
+    means = np.full(len(tickets), np.nan)
+    gaps = np.full(len(tickets), np.nan)
+
+    for _, group in tickets.groupby("customer_id", sort=False):
+        positions = group.index.to_numpy()
+        created = pd.DatetimeIndex(group["created_at"])
+
+        end = created.searchsorted(created, side="left")
+        start = created.searchsorted(
+            created - pd.Timedelta(days=30), side="left"
+        )
+        counts[positions] = end - start
+
+        has_previous = end > 0
+        previous = created[end[has_previous] - 1]
+        gaps[positions[has_previous]] = (
+            created[has_previous] - previous
+        ) / pd.Timedelta(hours=1)
+
+        closed = group.dropna(subset=["resolved_at"]).sort_values(
+            ["resolved_at", "ticket_id"]
+        )
+        resolution_times = pd.DatetimeIndex(closed["resolved_at"])
+        hours = (
+            (closed["resolved_at"] - closed["created_at"])
+            / pd.Timedelta(hours=1)
+        ).to_numpy(dtype=float)
+
+        cumulative = np.r_[0.0, np.cumsum(hours)]
+        available = resolution_times.searchsorted(
+            created, side="left"
+        )
+        known = available > 0
+        means[positions[known]] = (
+            cumulative[available[known]] / available[known]
+        )
+
+    result["tickets_30d"] = counts
+    result["mean_resolution_h"] = means
+    result["mean_resolution_missing"] = np.isnan(means).astype(int)
+    result["hours_since_previous"] = gaps
+    result["previous_missing"] = np.isnan(gaps).astype(int)
+
+    return result
+
+
+def audit(
+    data: pd.DataFrame,
+    cutoff: str,
+    builder: Builder = build_features,
+) -> list[str]:
+    tickets = validate(data)
+    moment = parse_instant(cutoff)
+
+    past = tickets.loc[tickets["created_at"] <= moment].copy()
+    past.loc[past["resolved_at"] > moment, "resolved_at"] = pd.NaT
+
+    full = builder(tickets.copy()).set_index("ticket_id")
+    rebuilt = builder(past.copy()).set_index("ticket_id")
+
+    expected = pd.Index(past["ticket_id"])
+    if not full.index.is_unique or not rebuilt.index.is_unique:
+        raise ValueError("Builder returned duplicate ticket IDs")
+    if set(full.columns) != set(rebuilt.columns):
+        raise ValueError("Feature columns changed")
+
+    left = full.reindex(expected)
+    right = rebuilt.reindex(
+        index=expected, columns=left.columns
+    )
+
+    same = left.eq(right).fillna(False)
+    same = same | (left.isna() & right.isna())
+    changed = ~same.all(axis=1)
+
+    absent = ~expected.isin(full.index) | ~expected.isin(rebuilt.index)
+    return sorted(expected[changed.to_numpy() | absent].tolist())
+
+
+def generate_demo(path: Path, seed: int, size: int = 100) -> None:
+    if size < 1:
+        raise ValueError("Size must be positive")
+
+    rng = np.random.default_rng(seed)
+    origin = pd.Timestamp("2026-01-01T00:00:00Z")
+    rows: list[dict[str, str]] = []
+
+    for i in range(size):
+        created = origin + pd.Timedelta(
+            hours=int(rng.integers(0, 24 * 90))
+        )
+        duration = pd.Timedelta(hours=int(rng.integers(1, 73)))
+        resolved = created + duration
+
+        rows.append({
+            "ticket_id": f"T{i:04d}",
+            "customer_id": f"C{int(rng.integers(1, 9)):02d}",
+            "created_at": created.isoformat(),
+            "resolved_at": (
+                "" if rng.random() < 0.2 else resolved.isoformat()
+            ),
+            "plan": str(rng.choice(["Basic", "Plus", "Enterprise"])),
+            "message": str(rng.choice([
+                "Cannot sign in",
+                "Invoice missing",
+                "Timeout during upload",
+                "",
+            ])),
+        })
+
+    pd.DataFrame(rows, columns=COLUMNS).to_csv(
+        path, index=False, lineterminator="\n"
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    demo = commands.add_parser("demo")
+    demo.add_argument("output", type=Path)
+    demo.add_argument("--seed", type=int, default=42)
+    demo.add_argument("--size", type=int, default=100)
+
+    build = commands.add_parser("build")
+    build.add_argument("input", type=Path)
+    build.add_argument("output", type=Path)
+
+    check = commands.add_parser("audit")
+    check.add_argument("input", type=Path)
+    check.add_argument("--at", required=True)
+
+    args = parser.parse_args()
+
+    if args.command == "demo":
+        generate_demo(args.output, args.seed, args.size)
+        print(f"Wrote {args.size:d} tickets")
+    elif args.command == "build":
+        features = build_features(read_tickets(args.input))
+        features.to_csv(
+            args.output, index=False, float_format="%.10g"
+        )
+        print(f"Wrote {len(features):d} feature rows")
+    else:
+        changed = audit(read_tickets(args.input), args.at)
+        print(f"Changed rows: {len(changed):d}")
+        for ticket_id in changed:
+            print(ticket_id)
+        if changed:
+            raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+### How the history calculation works
+
+For one customer, suppose the creation days are `[1, 5, 5, 10]`. Searching for day 5 with `side="left"` returns position 1. Both tickets on day 5 therefore see just one previous ticket.
+
+The resolution calculation uses a separate ordering. A ticket opened first can close last. Sorting by creation time and taking a running mean of final durations would allow long-running tickets to contribute before they close.
+
+Suppose the available resolution durations, ordered by closure, are `[2, 6, 4]` hours. Their cumulative totals, with an initial zero, are `[0, 2, 8, 12]`. If two closures precede the prediction, the mean is `8 / 2 = 4` hours.
+
+The audit repeats the build after removing future tickets and clearing future resolution timestamps. Every feature for every retained ticket should be unchanged.
+
+A single cutoff cannot expose every leak. Try several, particularly during busy periods. The audit also cannot detect an overwritten plan if both input copies already contain the same incorrect value.
+
+### The tests
+
+Keep this file beside the program. The tests describe behaviour, so they still hold if you rewrite the searches.
+
+```python title="test_feature_builder.py"
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from feature_builder import (
+    COLUMNS,
+    audit,
+    build_features,
+    generate_demo,
+    read_tickets,
+)
+
+
+def sample() -> pd.DataFrame:
+    return pd.DataFrame([
+        [
+            "A", "Priya", "2026-01-01T09:00:00Z",
+            "2026-01-01T11:00:00Z", "Basic", "Help",
+        ],
+        [
+            "B", "Priya", "2026-01-02T09:00:00Z",
+            "2026-01-05T09:00:00Z", "Basic", "Login",
+        ],
+        [
+            "C", "Priya", "2026-01-03T09:00:00Z",
+            "", "Plus", "",
+        ],
+        [
+            "D", "Rahul", "2026-01-03T10:00:00Z",
+            "", "Basic", "Invoice",
+        ],
+    ], columns=COLUMNS)
+
+
+def test_hand_counted_case():
+    rows = build_features(sample()).set_index("ticket_id")
+
+    assert rows.loc["A", "message_chars"] == 4
+    assert rows.loc["A", "tickets_30d"] == 0
+    assert rows.loc["A", "previous_missing"] == 1
+    assert rows.loc["C", "tickets_30d"] == 2
+    assert rows.loc["C", "hours_since_previous"] == 24
+    assert rows.loc["C", "mean_resolution_h"] == 2
+    assert rows.loc["C", "message_missing"] == 1
+    assert rows.loc["C", "hour"] == 9
+    assert rows.loc["C", "weekday"] == 5
+    assert rows.loc["D", "tickets_30d"] == 0
+    assert rows.loc["D", "mean_resolution_missing"] == 1
+
+
+def test_future_ticket_changes_nothing_earlier():
+    original = sample()
+    extended = original.copy()
+    extended.loc[len(extended)] = [
+        "E", "Priya", "2026-02-01T09:00:00Z",
+        "2026-02-01T13:00:00Z", "Plus", "Again",
+    ]
+
+    before = build_features(original)
+    after = build_features(extended)
+    after = after[after["ticket_id"] != "E"].reset_index(drop=True)
+
+    pd.testing.assert_frame_equal(before, after)
+
+
+def test_open_ticket_has_no_resolution_duration():
+    data = sample()
+    data.loc[0, "resolved_at"] = ""
+    rows = build_features(data).set_index("ticket_id")
+
+    assert pd.isna(rows.loc["C", "mean_resolution_h"])
+    assert rows.loc["C", "mean_resolution_missing"] == 1
+
+
+def test_window_and_simultaneous_events():
+    data = sample().iloc[:3].copy()
+    data.loc[1, "created_at"] = "2026-01-31T09:00:00Z"
+    data.loc[1, "resolved_at"] = ""
+    data.loc[2, "created_at"] = "2026-01-31T09:00:00Z"
+
+    rows = build_features(data).set_index("ticket_id")
+    assert rows.loc["B", "tickets_30d"] == 1
+    assert rows.loc["C", "tickets_30d"] == 1
+    assert rows.loc["C", "hours_since_previous"] == 720
+
+    data.loc[2, "created_at"] = "2026-01-31T09:00:01Z"
+    rows = build_features(data).set_index("ticket_id")
+    assert rows.loc["C", "tickets_30d"] == 1
+
+
+def test_resolution_at_prediction_is_excluded():
+    data = sample()
+    data.loc[0, "resolved_at"] = "2026-01-02T09:00:00Z"
+
+    rows = build_features(data).set_index("ticket_id")
+    assert pd.isna(rows.loc["B", "mean_resolution_h"])
+    assert rows.loc["C", "mean_resolution_h"] == 24
+
+
+def test_audit_passes_for_safe_builder():
+    assert audit(sample(), "2026-01-02T12:00:00Z") == []
+
+
+def test_audit_catches_future_resolution():
+    def leaky(data: pd.DataFrame) -> pd.DataFrame:
+        result = build_features(data)
+        resolved = data.set_index("ticket_id")["resolved_at"].notna()
+        result["eventually_closed"] = result["ticket_id"].map(resolved)
+        return result
+
+    changed = audit(
+        sample(), "2026-01-02T12:00:00Z", builder=leaky
+    )
+    assert changed == ["B"]
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("ticket_id", "B"),
+        ("customer_id", ""),
+        ("created_at", "invalid"),
+        ("created_at", "2026-01-01T09:00:00"),
+        ("resolved_at", "2025-12-01T09:00:00Z"),
+    ],
+)
+def test_bad_input_raises(column: str, value: str):
+    data = sample()
+    data.loc[0, column] = value
+
+    with pytest.raises(ValueError):
+        build_features(data)
+
+
+def test_required_column():
+    with pytest.raises(ValueError):
+        build_features(sample().drop(columns=["plan"]))
+
+
+def test_same_seed_gives_same_file(tmp_path: Path):
+    first = tmp_path / "first.csv"
+    second = tmp_path / "second.csv"
+
+    generate_demo(first, seed=42)
+    generate_demo(second, seed=42)
+
+    assert first.read_bytes() == second.read_bytes()
+    assert len(read_tickets(first)) == 100
+```
+
+Run the generator, build the features and perform an audit from the directory containing both files.
+
+```bash
+python feature_builder.py demo tickets.csv --seed 42
+python feature_builder.py build tickets.csv features.csv
+python feature_builder.py audit tickets.csv --at 2026-02-01T00:00:00Z
+```
+
+```text title="Output"
+Wrote 100 tickets
+Wrote 100 feature rows
+Changed rows: 0
+```
+
+Run the tests separately.
+
+```bash
+python -m pytest -q test_feature_builder.py
+```
+
+```text title="Example output"
+..............                                                 [100%]
+14 passed in 1.50s
+```
+
+The deliberately leaky builder uses the eventual closure status of each ticket. At the audit cutoff, ticket B is still open. Its feature changes when the audit removes the future closure.
+
+## 30.16 Common mistakes and debugging
+
+| Symptom | Likely cause | First check |
+|---|---|---|
+| Excellent offline score, poor live score | Future information in training | Inspect the source time of the strongest feature |
+| Ridge changes when you change units | Unscaled regularised inputs | Compare predictions after standardisation |
+| Predictions jump near a boundary | Coarse numerical bins | Plot predictions around the boundary |
+| A new team causes an exception | Unknown category | Transform a deliberately unseen team |
+| Random labels look predictable | Target encoding includes each row's label | Compare `fit_transform` with `fit` followed by `transform` |
+| Every new customer has one previous ticket | Current event included | Inspect exact timestamp matches |
+| Recent customers appear unusually easy | Open tickets excluded from the denominator | Check label availability and observation windows |
+| Midnight predictions look strange | Raw hour treated as a continuous line | Inspect the transition from 23 to 0 |
+| Importance is low for two useful columns | Redundant information | Remove or shuffle both together |
+| Live features suddenly become zero | Missing values silently replaced | Inspect missing rates before imputation |
+| Training exhausts memory | Sparse features converted to dense arrays | Check matrix shape, data type and storage format |
+| Rebuilding history changes old rows | Future events or overwritten records | Run the cutoff audit and trace changed columns |
+
+## 30.17 Practical exercises
+
+### Representing a value
+
+**Exercise 1.** A help desk predicts urgency when a ticket arrives. Its candidate features are opening message length, final assigned team, initial customer plan, number of agent replies, opening attachment count and time until the first response.
+
+Write a feature specification for all six. Identify the source event you would need to verify before accepting each feature.
+
+**Exercise 2.** A message has 999 characters. Calculate its `log1p` value to three decimal places. Repeat for 9,999 characters.
+
+How much does the transformed feature increase?
+
+<Question ask="Solution for exercise 2">
+
+`log1p(999)` is the natural logarithm of 1,000, approximately 6.908. `log1p(9999)` is the natural logarithm of 10,000, approximately 9.210.
+
+The increase is approximately 2.303 when calculated before rounding. It is the natural logarithm of ten.
+
+</Question>
+
+**Exercise 3.** The global urgent rate is 10%. A team has three urgent tickets among five tickets.
+
+Calculate its target encoding with a smoothing weight of 15. What encoding should an unseen team receive?
+
+<Question ask="Solution for exercise 3">
+
+The smoothed rate is `(3 + 15 × 0.10) / (5 + 15) = 0.225`, or 22.5%.
+
+An unseen team receives 10%. For a training row, calculate the relevant statistics without allowing its own label to contribute.
+
+</Question>
+
+### Time and history
+
+**Exercise 4.** Create a numerical feature that represents a 24-hour cycle using sine and cosine. Plot the values for every hour.
+
+Then construct a synthetic resolution pattern with peaks at 09:00 and 18:00. Compare a linear model using the two cyclical features with one using 24 one-hot hour categories. Explain their different behaviour.
+
+**Exercise 5.** A customer opens tickets at the following UTC times.
+
+| Ticket | Created | Resolved |
+|---|---|---|
+| A | 1 January, 09:00 | 1 January, 13:00 |
+| B | 20 January, 09:00 | 2 February, 09:00 |
+| C | 31 January, 09:00 | Still open |
+
+Calculate the previous 30-day ticket count, mean previous resolution time and hours since the previous ticket for C. Use the project's boundary rules.
+
+<Question ask="Solution for exercise 5">
+
+Both A and B count. A lies exactly on the included left boundary, giving a count of two.
+
+Only A has resolved, so the mean is four hours. B opened 11 days earlier, giving `11 × 24 = 264` hours since the previous ticket.
+
+</Question>
+
+**Exercise 6.** Add a feature to `feature_builder.py` that counts tickets opened by the same customer in the preceding seven days.
+
+Write tests covering an event exactly seven days earlier, an event one second outside the window and two tickets with the same creation timestamp. Confirm that the new feature passes the audit.
+
+### Choosing features
+
+**Exercise 7.** A model uses message length in characters and message length in bytes. Removing either feature individually changes MAE by less than 0.01 hours. Removing both increases MAE by 0.8 hours.
+
+Explain the result and propose a permutation importance experiment.
+
+<Question ask="Solution for exercise 7">
+
+The two features contain much of the same information. When you remove one and refit, the remaining feature can compensate.
+
+Shuffle both columns together using the same permutation of evaluation rows. This preserves their relationship to each other while breaking their association with the original tickets. Compare the resulting MAE with the unshuffled MAE.
+
+</Question>
+
+**Exercise 8.** Design a feature table for an LLM router that makes two decisions. The first chooses a model before generation. The second decides whether to retry after receiving an answer.
+
+Give each decision at least five features. Include availability times, missing-value rules and the cost of obtaining each feature. Identify one feature that is legitimate for the second decision but would leak information into the first.
+
+## 30.18 Challenge: the churn model that knew the future
+
+A subscription service predicts whether an active customer will cancel within the next 30 days. It scores customers at midnight on the first day of every month.
+
+The new model achieves 0.97 ROC AUC offline. After deployment, the retention team finds that it performs no better than the old rules.
+
+The training table contains twelve features.
+
+| Feature | Description |
+|---|---|
+| `account_age_days` | Days from registration to the scoring date |
+| `plan` | Customer plan copied from today's accounts table |
+| `logins_30d` | Login count in the 30 days preceding the scoring date |
+| `support_tickets_30d` | Tickets opened during the preceding 30 days |
+| `mean_ticket_resolution_h` | Mean final duration of tickets opened before scoring |
+| `last_payment_status` | Most recent payment status in the billing export |
+| `discount_active` | Whether a discount was active at the scoring instant |
+| `cancellation_reason` | Reason recorded when a cancellation request is processed |
+| `customer_id_encoded` | Customer cancellation rate calculated across the complete training and evaluation table |
+| `days_since_last_login` | Days from the latest recorded login to the scoring date |
+| `retention_offer_sent` | Whether the retention team sent an offer during the scoring month |
+| `monthly_usage` | Total usage in the calendar month containing the scoring date |
+
+You receive a few more figures.
+
+- The historical table contains 480,000 monthly rows for 62,000 customers.
+- A random row split puts 91% of evaluation customers in training too.
+- The observed cancellation rate is 4%.
+- `cancellation_reason` alone achieves 0.93 ROC AUC offline.
+- `days_since_last_login` is negative on 18% of historical rows.
+- `last_payment_status` is missing on 3% of training rows and 27% of live rows.
+- The live service calculates usage from the previous completed month.
+- The retention team can contact only 2% of active customers each month.
+
+Identify definite leaks, suspicious features and legitimate features. For each suspicious feature, specify what evidence would settle the question.
+
+Order your first five investigations. Write a plan to rebuild the historical table, reproduce the live feature calculations and evaluate the replacement model against the old rules. Include a metric that reflects the retention team's capacity.
+
+## 30.19 Further reading
+
+- [scikit-learn preprocessing guide](https://scikit-learn.org/stable/modules/preprocessing.html) covers scaling, categorical encoding, discretisation and nonlinear transformations.
+- [scikit-learn TargetEncoder](https://scikit-learn.org/stable/modules/generated/sklearn.preprocessing.TargetEncoder.html) documents smoothing, cross-fitting and the distinction between fitting and transforming.
+- [scikit-learn feature extraction](https://scikit-learn.org/stable/modules/feature_extraction.html) covers feature hashing and text representations.
+- [pandas merge_asof](https://pandas.pydata.org/docs/reference/api/pandas.merge_asof.html) explains ordered joins, matching direction and exact matches.
+- [scikit-learn permutation feature importance](https://scikit-learn.org/stable/modules/permutation_importance.html) discusses interpretation and correlated features.
+- [Google's Rules of Machine Learning](https://developers.google.com/machine-learning/guides/rules-of-ml) describes practical problems including training and serving skew.
+- [Feast point-in-time joins](https://docs.feast.dev/getting-started/concepts/point-in-time-joins) describes historical feature retrieval in a feature store.
+
+## 30.20 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="What question should you ask before accepting a feature?">
+  Could the prediction service have obtained this value at the prediction time?
+</Question>
+<Question ask="Why can changing units alter a Ridge prediction?">
+  The units change the coefficient sizes needed for the same effect, which changes the regularisation penalty.
+</Question>
+<Question ask="How can a linear model fit a curved relationship?">
+  Supply nonlinear transformations such as spline basis functions as input columns.
+</Question>
+<Question ask="What information is lost in a hashing collision?">
+  The model cannot learn fully independent effects for features sharing the same bucket.
+</Question>
+<Question ask="Why is smoothing insufficient to prevent target leakage?">
+  A row's own label can still influence its encoded value.
+</Question>
+<Question ask="Why use both sine and cosine for an hour?">
+  Together they identify a unique position on the daily cycle and preserve proximity across midnight.
+</Question>
+<Question ask="Which events belong in a previous 30-day count at time t?">
+  Events at or after `t - 30 days` and strictly before `t`, provided they were available.
+</Question>
+<Question ask="Why keep a missing-value indicator after imputation?">
+  It lets the model distinguish a substituted value from an observed one.
+</Question>
+<Question ask="Why might a useful feature have low permutation importance?">
+  A correlated feature may supply much of the same information.
+</Question>
+<Question ask="What does a point-in-time audit test?">
+  It checks whether removing future information changes features for earlier predictions.
+</Question>
+
+The next chapter turns these steps into one pipeline that behaves the same in training and in production.
