@@ -40,6 +40,8 @@ Chapters can use these components without importing them:
 - `<Question ask="...">answer</Question>` for checkpoints. The answer is hidden until opened.
 - `<Diagram code={...} caption="..." description="..." />`, where `code` is Mermaid source and
   `description` is the text alternative.
+- `<Chart name="25/loss" alt="..." caption="..." />` for a picture in `src/assets/charts`. Put it directly
+  after the code that draws it. `alt` says what the chart shows. The caption is optional.
 
 ## Adding a glossary term
 

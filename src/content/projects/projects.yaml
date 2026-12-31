@@ -133,3 +133,8 @@ ticket-cleaner:
   section: phase-02/data-science-with-python/cleaning-data#2414-project-clean-a-ticket-export
   summary: Clean a messy ticket export, set bad rows aside with a reason, and prove that every row is accounted for.
   uses: pandas, validation, pytest
+
+chart-report:
+  section: phase-02/data-science-with-python/visualization#2514-project-a-ticket-report
+  summary: Write a report that draws its own four charts, describes them in words, and is tested without looking at pixels.
+  uses: Matplotlib, pandas, pytest

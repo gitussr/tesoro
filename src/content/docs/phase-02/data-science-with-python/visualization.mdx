@@ -1,0 +1,1480 @@
+---
+title: Visualization
+description: How to choose a chart that answers a question, show how certain a result is, avoid the tricks that mislead, and test charts like any other code.
+chapter: 25
+difficulty: intermediate
+studyTime: 6–8 hours
+prerequisites: [Chapter 24]
+tags: [matplotlib, charts, distributions, uncertainty, reporting]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Choose a chart from the question it must answer.
+- Draw and save a labelled chart with Matplotlib.
+- Read a histogram, a box plot and a cumulative curve, and know what each one hides.
+- Show uncertainty and say exactly what an error bar means.
+- Spot the common ways in which a chart misleads, and fix them.
+- Read loss curves, a confusion matrix and a calibration plot.
+- Build a report that draws and tests its own charts without a screen.
+
+You should know `groupby` and dates from [Chapter 23](/docs/phase-02/data-science-with-python/pandas), and standard error and calibration from [Chapter 21](/docs/phase-02/mathematics-for-ai/probability).
+
+## 25.1 Start with a question
+
+Riya runs a help desk. Customers complained about slow replies in the second week of June. She checks the time taken to send the first reply to each ticket.
+
+Her summary table gives her little to go on.
+
+| Week | Tickets | Mean (minutes) | Sample standard deviation (minutes) |
+|---|---:|---:|---:|
+| First | 5 | 10 | 4.47 |
+| Second | 5 | 10 | 4.47 |
+
+The calculations are correct. Here are the original observations, along with two more sets of response times for comparison.
+
+| Set | Response times (minutes) | Mean (minutes) |
+|---|---|---:|
+| First week | 4, 8, 10, 12, 16 | 10 |
+| Second week | 8, 8, 8, 8, 18 | 10 |
+| Steady | 9, 9, 10, 11, 11 | 10 |
+| Two clusters | 4, 4, 10, 16, 16 | 10 |
+
+Each row adds up to 50. In the first two rows, the squared distances from the mean also add up to the same number, 80.
+
+Riya wants to know how long individual customers waited. With five observations per row, you can draw every one of them. Stack repeated values so that no ticket disappears behind another.
+
+```python
+from collections import Counter
+
+import matplotlib.pyplot as plt
+
+groups = {
+    "First week": [4, 8, 10, 12, 16],
+    "Second week": [8, 8, 8, 8, 18],
+    "Steady": [9, 9, 10, 11, 11],
+    "Two clusters": [4, 4, 10, 16, 16],
+}
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+
+for row, (name, values) in enumerate(groups.items()):
+    for value, count in Counter(values).items():
+        for i in range(count):
+            offset = (i - (count - 1) / 2) * 0.16
+            ax.scatter(value, row + offset, s=45, color="#0072B2")
+
+ax.axvline(10, color="#6B7280", linestyle="--", label="Mean")
+ax.set_yticks(range(len(groups)), labels=list(groups))
+ax.set_ylim(len(groups) - 0.5, -0.5)
+ax.set_xlim(0, 21)
+ax.set_xlabel("Time to first reply (minutes)")
+ax.set_ylabel("Ticket sample")
+ax.set_title("Four different patterns share a mean of 10 minutes")
+ax.legend(loc="lower right")
+
+fig.savefig("patterns.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="25/patterns" alt="Dot plot of four samples. All have a mean of 10 minutes. The first week is spread evenly from 4 to 16. The second week has four tickets at 8 and one at 18." />
+
+Four customers in the second week waited eight minutes each. The fifth waited longer than anyone in the first week.
+
+A slow reply is worth investigating. Five tickets give you little evidence about how often such delays occur, or whether the service is getting worse.
+
+<KeyIdea>Start with the question. It decides what you draw.</KeyIdea>
+
+ If Riya wants to investigate a complaint, individual observations matter. If she wants to plan staffing for next month, the daily volume of incoming tickets might matter more.
+
+## 25.2 Your first Matplotlib chart
+
+Install the plotting library in the environment you use for the course.
+
+```bash
+python -m pip install "matplotlib==3.11.*" "pandas==3.1.*" "numpy==2.6.*"
+```
+
+The examples use Python 3.13. You can run each chart in a separate Python file and open the resulting image.
+
+### Figures and axes
+
+A `Figure` is the whole picture. It contains one or more `Axes` objects. An `Axes` is a plotting area with its own scales, labels and data.
+
+The name `Axes` refers to a single plotting area. Its horizontal and vertical scales are managed by separate `Axis` objects.
+
+Priya counts the tickets opened on five consecutive working days.
+
+```python
+import matplotlib.pyplot as plt
+
+days = ["Mon", "Tue", "Wed", "Thu", "Fri"]
+tickets = [12, 15, 14, 21, 24]
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+
+ax.plot(days, tickets, color="#0072B2", marker="o", linewidth=2)
+ax.set_xlabel("Day of the working week")
+ax.set_ylabel("Tickets opened (count)")
+ax.set_title("Friday had twice as many new tickets as Monday")
+ax.set_ylim(bottom=0)
+ax.grid(axis="y", alpha=0.25, color="#6B7280")
+
+fig.savefig("week.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="25/week" alt="Line chart of new tickets from Monday to Friday: 12, 15, 14, 21 and 24." />
+
+The line dips slightly on Wednesday, then rises to 24 tickets on Friday. Each circle marks an observed daily count.
+
+`plt.subplots()` creates the figure and its plotting area. `figsize` gives the width and height in inches. The constrained layout makes room for labels and titles.
+
+`ax.plot()` connects points in the order you supply them. It returns a list of line objects, which you can inspect or change later. Other chart methods return different objects.
+
+A title such as "Weekly tickets" names the subject. A title such as "Friday had twice as many new tickets as Monday" tells the reader what to look for. Use a descriptive title when you are still exploring the data.
+
+### Saving and closing
+
+At 150 dots per inch, a 7 by 4 inch figure produces a PNG measuring 1,050 by 600 pixels. PNG works well in reports, chat messages and web pages.
+
+For a diagram that needs to stay sharp when enlarged, save an SVG with `fig.savefig("week.svg")`. SVG stores lines and shapes as drawing instructions. A scatter plot with hundreds of thousands of points can produce a very large SVG.
+
+Matplotlib keeps references to figures created through `pyplot`. Saving a figure leaves it open. Call `plt.close(fig)` when you have finished with it, especially in a loop that produces many reports.
+
+## 25.3 Choose the chart from the question
+
+Decide what the reader needs to compare. Then choose a visual feature that makes the comparison easy.
+
+| Question | Good starting point | Usually avoid |
+|---|---|---|
+| Which team handled the most tickets? | Sorted horizontal bars | Pie with many slices |
+| How did demand change over time? | Line chart | Bars sorted by value |
+| How widely do response times vary? | Histogram or dot plot | A single bar for the mean |
+| Do longer prompts take longer to process? | Scatter plot | A line connecting unrelated requests |
+| What share of tickets came from each channel? | Stacked bar or labelled bars | Several pies of different sizes |
+
+You can compare positions along a common scale quite accurately. Judging angles, areas and volumes is harder. This is one reason simple bars work well for so many comparisons.
+
+Sometimes a table is the best answer. If Rahul needs the exact monthly cost of each service to check an invoice, give him the figures.
+
+## 25.4 Compare categories with bars
+
+Horizontal bars leave room for long names. Sort them by value when the ranking matters. Keep a natural order, such as low, medium and high, when that order carries information.
+
+```python
+import matplotlib.pyplot as plt
+import pandas as pd
+
+counts = pd.Series({
+    "Accounts": 18,
+    "Technical support": 32,
+    "Returns": 12,
+    "Delivery": 25,
+}).sort_values()
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+
+bars = ax.barh(counts.index, counts.values, color="#0072B2")
+ax.bar_label(bars, padding=4, fmt="%d")
+ax.set_xlim(0, 37)
+ax.set_xlabel("Tickets resolved (count)")
+ax.set_ylabel("Team")
+ax.set_title("Technical support resolved the most tickets")
+
+fig.savefig("teams.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="25/teams" alt="Horizontal bars sorted by size. Technical support 32, Delivery 25, Accounts 18, Returns 12 tickets." />
+
+Technical support appears at the top with 32 tickets. The labels let you read the exact counts without tracing each bar back to the scale.
+
+### Why start at zero?
+
+<KeyIdea>The length of a bar is its value, so a bar must start at zero.</KeyIdea>
+
+ A bar for 20 tickets should be twice as long as one for 10. Starting the scale at eight would make their visible lengths 12 and two.
+
+Suppose two models score 94% and 95% on an evaluation. Bars starting at zero make the difference hard to see. Cutting the bars at 93% exaggerates it.
+
+Use a dot plot instead. Draw one dot per model with `ax.scatter(scores, names)` and label the scale clearly. A dot represents a position, so you can use a narrower range when small differences matter.
+
+## 25.5 Show change over time
+
+A line suggests continuity between observations. If your data contains January and March but no February, Matplotlib will happily draw a line from January to March.
+
+First decide what the absent month means. A working ticket system with no new tickets recorded might justify a zero. A failed data export leaves the count unknown.
+
+### Gaps, trends and releases
+
+Amit has monthly median response times. The April export failed. A new routing system went live in July.
+
+```python
+import matplotlib.pyplot as plt
+import matplotlib.dates as mdates
+import pandas as pd
+
+monthly = pd.Series(
+    [18, 16, 20, 19, 17, 13, 12, 14, 11],
+    index=pd.to_datetime([
+        "2026-01-01", "2026-02-01", "2026-03-01",
+        "2026-05-01", "2026-06-01", "2026-07-01",
+        "2026-08-01", "2026-09-01", "2026-10-01",
+    ]),
+).asfreq("MS")
+
+trend = monthly.rolling(3, min_periods=3).median()
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+
+ax.plot(
+    monthly.index, monthly, marker="o",
+    color="#0072B2", label="Monthly median",
+)
+ax.plot(
+    trend.index, trend, marker="s", linestyle="--",
+    color="#D55E00", label="Three-month rolling median",
+)
+ax.axvline(
+    pd.Timestamp("2026-07-01"), color="#6B7280",
+    linestyle=":", label="Routing release",
+)
+ax.xaxis.set_major_locator(mdates.MonthLocator())
+ax.xaxis.set_major_formatter(mdates.DateFormatter("%b"))
+ax.set_xlabel("Month in 2026")
+ax.set_ylabel("Time to first reply (minutes)")
+ax.set_title("Monthly response times fell around the July release")
+ax.legend()
+
+fig.savefig("monthly.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="25/monthly" alt="Line chart of monthly median reply times in 2026. They are 16 to 20 minutes before the July release and 11 to 14 minutes from July on. The line has a gap in April." />
+
+The blue line breaks at April. The rolling median has a point in March and resumes in July, once three consecutive monthly values are available.
+
+`asfreq("MS")` creates an index at the start of every month. The missing April value becomes `NaN`, which breaks the line.
+
+The rolling median at July is the median of 19, 17 and 13. It equals 17 minutes. A trailing window uses only information available up to that date, but it reacts slowly to sudden changes.
+
+A median of monthly medians gives each month equal weight. To find the median across all tickets in the three months, calculate it from the individual tickets.
+
+### The last period
+
+Imagine running a monthly ticket report on 6 November. November has had six days to collect tickets. Putting that total beside October's full count can suggest a sudden fall in demand.
+
+<KeyIdea>Never compare part of a month with a whole month.</KeyIdea>
+
+Exclude the unfinished month, mark it as partial, or compare the first six days of each month. For a live report, record the cut-off time and time zone too.
+
+## 25.6 Inspect a distribution
+
+An LLM service receives requests of different lengths. Some return quickly. Others wait in a queue or generate long answers.
+
+A single average gives you little information about the experience of the slowest requests.
+
+### Histograms and bin width
+
+A histogram divides a numeric range into intervals called bins. The height of each bar can show how many observations fall into that interval.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+latency = np.array([
+    110, 120, 125, 130, 135, 140, 145, 150,
+    210, 215, 220, 225, 230, 240, 245, 250,
+    310, 340, 410, 480,
+])
+
+fig, axes = plt.subplots(
+    1, 2, figsize=(7, 4), sharex=True, sharey=True,
+    layout="constrained",
+)
+
+for ax, width in zip(axes, [100, 25], strict=True):
+    edges = np.arange(100, 501, width)
+    ax.hist(
+        latency, bins=edges, color="#0072B2",
+        edgecolor="white", linewidth=0.8,
+    )
+    ax.set_title(f"{width} ms bins")
+    ax.set_xlabel("Latency (ms)")
+    ax.set_xticks([100, 200, 300, 400, 500])
+
+axes[0].set_ylabel("Requests (count)")
+fig.suptitle("The same 20 requests at two bin widths")
+
+fig.savefig("bins.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="25/bins" alt="Two histograms of the same 20 latencies. With bins of 100 ms the first two bars are equal. With bins of 25 ms two separate groups appear, with a gap between them." />
+
+The first two wide bins contain eight requests each. The narrower bins reveal an empty interval between the two main groups.
+
+Most bins include their left edge and exclude their right edge. The final bin includes both edges. A value of 200 therefore enters the second 100 ms bin.
+
+Wide bins can hide structure. Very narrow bins can turn a small sample into a collection of isolated spikes. Try several widths and check whether the feature you care about survives a change of bin boundaries.
+
+### Box plots
+
+A box plot gives you a compact comparison across groups. The box spans the middle half of the observations, from the first quartile to the third. The line inside marks the median.
+
+```python
+import matplotlib.pyplot as plt
+
+fast = [90, 95, 100, 105, 110, 115, 120, 125, 250]
+standard = [130, 140, 150, 160, 170, 180, 190, 200, 210]
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+
+ax.boxplot(
+    [fast, standard],
+    tick_labels=["Fast", "Standard"],
+    patch_artist=True,
+    boxprops={"facecolor": "#0072B2", "alpha": 0.35},
+    medianprops={"color": "#D55E00", "linewidth": 2},
+    flierprops={
+        "marker": "o",
+        "markeredgecolor": "#6B7280",
+    },
+)
+ax.set_xlabel("Service tier")
+ax.set_ylabel("Latency (ms)")
+ax.set_title("The fast tier has a lower median and one slow request")
+
+fig.savefig("boxes.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="25/boxes" alt="Two box plots. The fast tier has a median of 110 ms and one point at 250 ms. The standard tier has a median of 170 ms and no separate points." />
+
+The medians are 110 and 170 ms. The fast tier has a separate point at 250 ms.
+
+The interquartile range, or IQR, is the height of the box. By default, each whisker reaches the most extreme observation within 1.5 IQRs of the corresponding quartile.
+
+Points beyond the whiskers are worth checking. They may be genuine requests that matter a great deal to a customer.
+
+A box plot can hide clusters, gaps and differences in sample size. With only nine observations per group, you could also show the individual points.
+
+### The empirical cumulative distribution
+
+Rahul wants to know what fraction of requests finish within 300 ms. An empirical cumulative distribution function, or ECDF, answers this directly.
+
+At each value on the horizontal axis, the curve gives the fraction of observations less than or equal to that value. You can also read it in the other direction to find a percentile.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.ticker import PercentFormatter
+
+latency = np.array([
+    80, 90, 100, 110, 120, 130, 140, 150, 160, 170,
+    180, 190, 200, 210, 220, 230, 250, 280, 320, 600,
+])
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+
+ax.ecdf(latency, color="#0072B2", linewidth=2)
+
+for q, colour in [(0.50, "#009E73"), (0.95, "#D55E00")]:
+    value = np.quantile(latency, q, method="inverted_cdf")
+    ax.hlines(q, 0, value, color=colour, linestyles="--")
+    ax.vlines(value, 0, q, color=colour, linestyles="--")
+    ax.scatter(value, q, color=colour, zorder=3)
+    ax.annotate(
+        f"p{q * 100:.0f} = {value:.0f} ms",
+        (value, q), xytext=(8, -16),
+        textcoords="offset points",
+    )
+
+ax.yaxis.set_major_formatter(PercentFormatter(xmax=1))
+ax.set_xlim(0, 650)
+ax.set_ylim(0, 1.05)
+ax.set_xlabel("Latency (ms)")
+ax.set_ylabel("Requests completed (%)")
+ax.set_title("95% of requests finished within 320 ms")
+
+fig.savefig("latency.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="25/latency" alt="Cumulative curve of 20 latencies. It reaches 50% at 170 ms and 95% at 320 ms, and the last request takes 600 ms." />
+
+The curve reaches 50% at 170 ms and 95% at 320 ms. At 300 ms, it stands at 90%.
+
+Here p95 is the smallest observed value at which the ECDF reaches 95%. For 20 requests, that is the 19th value in sorted order.
+
+NumPy's default quantile method interpolates between observations. It gives 334 ms for p95 in this example. Agree on a percentile definition before comparing a chart with a monitoring dashboard.
+
+With only 20 requests, each observation accounts for five percentage points. You need a much larger sample to estimate the behaviour of the far tail reliably.
+
+## 25.7 Explore relationships
+
+A scatter plot represents each observation with a point. Its two coordinates show two measurements from the same observation.
+
+For an LLM request, you might plot the number of input tokens against the time to the first output token. Look for curves, clusters, gaps and changes in spread.
+
+### A relationship that reverses
+
+Priya compares requests served by two machines. The token counts are in hundreds to keep the arithmetic small.
+
+| Machine | Input (hundreds of tokens) | Latency (100 ms units) |
+|---|---:|---:|
+| A | 1 | 7 |
+| A | 2 | 8 |
+| B | 3 | 2 |
+| B | 4 | 3 |
+
+On machine A, adding 100 tokens goes with an increase of 100 ms. The same is true on machine B. What happens when you combine the observations?
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+tokens = np.array([100, 200, 300, 400])
+latency = np.array([700, 800, 200, 300])
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+
+for name, rows, colour, marker in [
+    ("Machine A", slice(0, 2), "#0072B2", "o"),
+    ("Machine B", slice(2, 4), "#D55E00", "s"),
+]:
+    ax.scatter(
+        tokens[rows], latency[rows], color=colour,
+        marker=marker, s=65, label=name,
+    )
+    ax.plot(tokens[rows], latency[rows], color=colour)
+
+slope, intercept = np.polyfit(tokens, latency, 1)
+ax.plot(
+    tokens, slope * tokens + intercept,
+    color="#6B7280", linestyle="--", label="Combined fit",
+)
+
+ax.set_xlabel("Input length (tokens)")
+ax.set_ylabel("Time to first token (ms)")
+ax.set_title("Latency rises within each machine but falls overall")
+ax.legend()
+
+fig.savefig("machines.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="25/machines" alt="Scatter plot of input length and latency. Latency rises with length on machine A and on machine B, but the line fitted to all four points falls." />
+
+Both coloured lines slope upwards. The dashed line fitted to all four observations slopes downwards.
+
+You can check the direction by hand using the smaller units in the table. The mean input is 2.5 and the mean latency is 5.
+
+| Input minus mean | Latency minus mean | Product |
+|---:|---:|---:|
+| −1.5 | 2 | −3 |
+| −0.5 | 3 | −1.5 |
+| 0.5 | −3 | −1.5 |
+| 1.5 | −2 | −3 |
+
+The products sum to −9, so the overall covariance is negative. Within each machine, both observations give positive products when you subtract that machine's means.
+
+This reversal is an example of Simpson's paradox. The faster machine handled the longer inputs. The combined comparison mixes the effect of machine choice with differences in input length.
+
+<KeyIdea>A pattern in the combined data can reverse inside every group. Check the groups before you explain the pattern.</KeyIdea>
+
+Correlation alone cannot tell you whether changing the input length causes a change in latency. A controlled test could vary the length while keeping the machine, model, load and other relevant conditions fixed.
+
+### When points overlap
+
+A plot of a million requests can turn into a solid patch. Start with smaller markers and partial transparency, such as `ax.scatter(x, y, s=5, alpha=0.15)`. Areas with many overlapping points become darker.
+
+Once those areas become opaque, additional points make little visible difference. `ax.hexbin(x, y, gridsize=40, mincnt=1, cmap="Blues")` groups points into hexagons and colours them by count. Add a colour bar with `fig.colorbar()` and label it.
+
+### Long tails and logarithms
+
+If input lengths range from 10 to 100,000 tokens, most short requests may occupy a narrow strip. Try `ax.set_xscale("log")`.
+
+On a logarithmic axis, the distance from 10 to 100 equals the distance from 100 to 1,000. Equal distances represent equal ratios. Label the units as usual and make the logarithmic scale clear.
+
+Zero and negative values have no ordinary logarithm. Investigate them before changing the scale. Adding one to every value changes the ratios, especially near zero.
+
+## 25.8 Show uncertainty
+
+Amit evaluates two models on the same 100 cases. Model A gets 80 right and model B gets 84 right.
+
+A four percentage point difference might matter. How much could the result vary if Amit drew another sample of cases?
+
+### Error bars need a definition
+
+| Quantity | What it describes |
+|---|---|
+| Standard deviation | Spread of individual observations |
+| Standard error | Estimated variation of a statistic across repeated samples |
+| Confidence interval | A range produced by a procedure with a stated long-run coverage |
+
+For a proportion `p` from `n` independent cases, a common estimate of its standard error is `sqrt(p * (1 - p) / n)`. The chart below shows one standard error on either side of each score.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+names = ["Model A", "Model B"]
+scores = np.array([80, 84]) / 100
+se = np.sqrt(scores * (1 - scores) / 100)
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+
+ax.errorbar(
+    scores * 100, names, xerr=se * 100,
+    fmt="o", color="#0072B2", capsize=5, markersize=8,
+)
+ax.set_xlim(70, 95)
+ax.set_ylim(-0.5, 1.5)
+ax.set_xlabel("Accuracy on 100 cases (%)")
+ax.set_ylabel("Model")
+ax.set_title("Accuracy estimates with ±1 standard error")
+ax.grid(axis="x", color="#6B7280", alpha=0.25)
+
+fig.savefig("scores.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="25/scores" alt="Two dots with error bars of one standard error. Model A is at 80% and model B at 84%, and the bars overlap." />
+
+The dots sit at 80% and 84%. The error bars extend about four percentage points on either side of each dot.
+
+<Callout type="warning" title="Say what the error bar is">
+  A standard deviation, a standard error and a confidence interval have very different lengths. A bar without a definition tells the reader nothing.
+</Callout>
+
+These bars measure uncertainty in each score separately. Their overlap does not settle whether the difference between the models is convincing.
+
+### Use the pairing
+
+The same cases went to both models. You can examine where their answers differed.
+
+| Outcome | Cases |
+|---|---:|
+| Both correct | 74 |
+| Only A correct | 6 |
+| Only B correct | 10 |
+| Both wrong | 10 |
+
+B gained ten correct answers and lost six. Its net gain was four.
+
+To estimate uncertainty in the difference, give each case a value of `1` for a B-only success, `-1` for an A-only success and `0` otherwise. Calculate the standard error of the mean of those 100 values. It is about four percentage points.
+
+You could also bootstrap the difference by resampling whole pairs of answers. If several cases come from the same conversation, consider resampling conversations together. The independence assumption matters more than the choice of error bar colour.
+
+## 25.9 Compare several panels
+
+Small multiples repeat the same chart for different groups. Shared scales let the reader compare both the shapes and the sizes of the changes.
+
+```python
+import matplotlib.pyplot as plt
+
+days = ["Mon", "Tue", "Wed", "Thu", "Fri"]
+teams = {
+    "Accounts": [8, 11, 10, 13, 12],
+    "Delivery": [18, 21, 20, 23, 22],
+    "Returns": [5, 8, 7, 10, 9],
+}
+
+fig, axes = plt.subplots(
+    1, 3, figsize=(7, 4), sharex=True, sharey=True,
+    layout="constrained",
+)
+
+for ax, (name, values) in zip(axes, teams.items(), strict=True):
+    ax.plot(days, values, marker="o", color="#0072B2")
+    ax.set_title(name)
+    ax.set_ylim(0, 25)
+    ax.tick_params(axis="x", labelrotation=45)
+    ax.grid(axis="y", color="#6B7280", alpha=0.25)
+
+fig.supxlabel("Day of the working week")
+fig.supylabel("Tickets opened (count)")
+fig.suptitle("Delivery receives more tickets on every day")
+
+fig.savefig("panels.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="25/panels" alt="Three line charts with the same vertical scale. Accounts, Delivery and Returns follow the same daily pattern, and Delivery is highest on every day." />
+
+All three teams follow the same daily pattern. Delivery receives ten more tickets than Accounts each day.
+
+With independent vertical scales, the three lines could fill their panels in almost identical positions. You would lose the difference in volume.
+
+### The trouble with two vertical axes
+
+Suppose you draw ticket volume on the left axis and response time on the right. By changing either range, you can make the lines cross almost anywhere or make two changes look equally large.
+
+Use two panels with a shared time axis. If the question concerns relative growth, another option is to set both series to 100 at a common starting date and plot their subsequent index values.
+
+## 25.10 Use colour with a purpose
+
+<KeyIdea>Give colour a job, and never let colour do that job alone.</KeyIdea>
+
+Use it to identify a group, draw attention to an exception or encode a numeric value. Keep the meaning consistent across a report.
+
+The following palette gives you a useful starting point.
+
+| Colour | Hex code | Possible role |
+|---|---|---|
+| Blue | `#0072B2` | Main series |
+| Orange | `#E69F00` | Highlight |
+| Green | `#009E73` | Second category |
+| Vermillion | `#D55E00` | Comparison series |
+| Grey | `#6B7280` | Reference line |
+
+Colour alone can fail when someone prints a chart in greyscale or has difficulty distinguishing particular colours. Combine it with marker shapes, line styles or direct labels.
+
+Check contrast at the size the reader will see. Orange works well as a large filled area but can be hard to read as small text on white. Use dark text for labels.
+
+### Choosing a colour map
+
+A colour map turns values into colours. The order of those colours should match the meaning of the data.
+
+| Map type | Use | Example |
+|---|---|---|
+| Sequential | Values from low to high | Request counts, light to dark blue |
+| Diverging | Distance either side of a meaningful centre | Change in accuracy around zero |
+| Categorical | Groups with no numeric order | Support teams |
+
+For a diverging map, make sure the neutral colour falls at the intended centre. Matplotlib's `TwoSlopeNorm` lets you specify that centre even when the two ends of the range differ in magnitude.
+
+Rainbow maps can introduce bright bands where values change smoothly. Their lightness also rises and falls, making the ordering difficult to recover without frequent visits to the colour bar.
+
+### Alt text
+
+An image description should convey the chart's purpose and the evidence for its main finding. Mention an important exception or missing period where it affects interpretation.
+
+For the monthly chart, you could write the following.
+
+> Monthly median reply times ranged from 16 to 20 minutes before the July routing release and from 11 to 14 minutes from July to October. April data is missing.
+
+Give readers access to the underlying table when they need every value.
+
+## 25.11 How charts mislead
+
+A chart can contain correct numbers and still encourage a poor conclusion. Check the choices that determine what is visible.
+
+| Problem | What can go wrong | Fix |
+|---|---|---|
+| Cut bar axis | A small difference looks several times larger | Start bars at zero or use dots |
+| Chosen time window | A recovery looks like sustained growth | Include the earlier fall and explain the date range |
+| 3D perspective | Objects at the front look larger | Use a flat chart with a common scale |
+| Pie with many slices | Similar shares are hard to rank | Use sorted, labelled bars |
+| Unequal histogram bins | Wide bins collect more values simply because they cover more ground | Use equal widths or plot density |
+| Totals compared across unequal groups | A large team appears to make more mistakes | Compare rates and show the denominators |
+
+### A cut axis
+
+The help desk resolved 480 tickets last month and 500 this month. That is an increase of about 4%.
+
+```python
+import matplotlib.pyplot as plt
+
+names = ["Last month", "This month"]
+resolved = [480, 500]
+
+fig, axes = plt.subplots(1, 2, figsize=(7, 4), layout="constrained")
+
+for ax, start in zip(axes, [470, 0], strict=True):
+    bars = ax.bar(names, resolved, color=["#6B7280", "#0072B2"])
+    ax.bar_label(bars, padding=3)
+    ax.set_ylim(start, 510 if start else 560)
+    ax.set_title(f"Axis starts at {start}")
+
+axes[0].set_ylabel("Tickets resolved (count)")
+fig.suptitle("The same two numbers, drawn twice")
+
+fig.savefig("cut-axis.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="25/cut-axis" alt="The numbers 480 and 500 drawn twice as bars. With an axis from 470 the second bar looks three times as long. With an axis from 0 the bars look almost equal." />
+
+On the left, the second bar is three times as long as the first. On the right, the two bars are almost equal, which is what the numbers say.
+
+### Counts and rates
+
+Accounts reopened 12 of 600 tickets. Delivery reopened eight of 200. Accounts had more reopened tickets, but its reopening rate was 2% against Delivery's 4%.
+
+The count matters when planning how much work remains. The rate helps you compare how often tickets return. Differences in case difficulty may still affect that comparison.
+
+### Unequal bins
+
+Suppose one latency bin covers 0 to 100 ms and another covers 100 to 500 ms. With the same number of requests per millisecond, the second bin would contain four times as many requests.
+
+With `density=True`, Matplotlib divides each count by the total count included in the bins and the bin width. The area of a bar then represents a fraction of the observations. Label the vertical axis "Probability density (per ms)".
+
+## 25.12 Charts for machine learning
+
+Three charts will appear frequently as you begin training and evaluating models. Each answers a different question about model behaviour.
+
+### Training and validation loss
+
+An epoch is one pass through the training data. After each epoch, you can measure loss on the training examples and on a separate validation set.
+
+```python
+import matplotlib.pyplot as plt
+
+epochs = list(range(1, 9))
+training = [0.90, 0.68, 0.52, 0.40, 0.31, 0.25, 0.20, 0.16]
+validation = [0.94, 0.74, 0.61, 0.55, 0.53, 0.56, 0.62, 0.70]
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+
+ax.plot(
+    epochs, training, color="#0072B2",
+    marker="o", label="Training",
+)
+ax.plot(
+    epochs, validation, color="#D55E00",
+    marker="s", linestyle="--", label="Validation",
+)
+ax.axvline(5, color="#6B7280", linestyle=":")
+ax.set_xticks(epochs)
+ax.set_xlabel("Training epoch (count)")
+ax.set_ylabel("Mean cross-entropy loss (nats per example)")
+ax.set_title("Validation loss is lowest at epoch 5")
+ax.legend()
+
+fig.savefig("loss.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="25/loss" alt="Training loss falls from 0.90 to 0.16 over eight epochs. Validation loss falls to 0.53 at epoch 5 and then rises to 0.70." />
+
+Training loss falls throughout the run. Validation loss reaches 0.53 at epoch five and then rises.
+
+This pattern is a warning sign for overfitting. The model continues to improve on its training examples while its performance on held-out examples deteriorates.
+
+You might keep the saved model from epoch five. If you use validation results to choose an epoch, reserve a separate test set for the final assessment.
+
+### A confusion matrix
+
+A ticket classifier predicts whether a case is urgent. A confusion matrix shows how often each actual category receives each prediction.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+counts = np.array([
+    [82, 3],
+    [9, 6],
+])
+labels = ["Routine", "Urgent"]
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+
+image = ax.imshow(counts, cmap="Blues", vmin=0, vmax=82)
+fig.colorbar(image, ax=ax, label="Tickets (count)")
+
+for row, column in np.ndindex(counts.shape):
+    value = counts[row, column]
+    ax.text(
+        column, row, str(value),
+        ha="center", va="center",
+        color="white" if value > 45 else "black",
+        fontsize=13,
+    )
+
+ax.set_xticks([0, 1], labels=labels)
+ax.set_yticks([0, 1], labels=labels)
+ax.set_xlabel("Predicted ticket category")
+ax.set_ylabel("Actual ticket category")
+ax.set_title("The classifier misses 9 of 15 urgent tickets")
+
+fig.savefig("confusion.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="25/confusion" alt="Confusion matrix. Of 85 routine tickets, 82 are predicted routine and 3 urgent. Of 15 urgent tickets, 9 are predicted routine and 6 urgent." />
+
+The top-left cell contains 82 correct routine predictions. The bottom-left cell contains nine urgent tickets that the model marked as routine.
+
+The diagonal adds up to 88 correct predictions out of 100. Yet the model detects only six of the 15 urgent cases, giving it an urgent-case recall of 40%.
+
+Read the axis labels before interpreting a confusion matrix. Some tools put predicted categories on the rows. If class sizes differ greatly, a second matrix showing percentages within each actual class can help.
+
+### A calibration plot
+
+A calibrated model that assigns a probability near 0.8 to many events should see roughly 80% of those events occur. Group predictions into probability bins and compare the mean prediction in each bin with its observed event rate.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.ticker import PercentFormatter
+
+mean_prediction = np.array([0.1, 0.3, 0.5, 0.7, 0.9])
+cases = np.array([20, 20, 20, 20, 20])
+urgent = np.array([2, 5, 8, 11, 14])
+observed = urgent / cases
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+
+ax.plot(
+    [0, 1], [0, 1], color="#6B7280",
+    linestyle="--", label="Perfect calibration",
+)
+ax.plot(
+    mean_prediction, observed, color="#0072B2",
+    marker="o", label="Classifier",
+)
+ax.set_xlim(0, 1)
+ax.set_ylim(0, 1)
+ax.set_aspect("equal")
+ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))
+ax.yaxis.set_major_formatter(PercentFormatter(xmax=1))
+ax.set_xlabel("Mean predicted probability of urgency (%)")
+ax.set_ylabel("Observed urgent cases (%)")
+ax.set_title("High predicted probabilities exceed observed rates")
+ax.legend()
+
+fig.savefig("calibration.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="25/calibration" alt="Calibration plot. The classifier starts on the diagonal at 10% and falls below it. At a predicted 90%, only 70% of tickets are urgent." />
+
+In the highest bin, the mean prediction is 90%, but only 14 of 20 tickets are urgent. The point sits below the diagonal at 70%.
+
+Points below the diagonal indicate that the model assigns too much probability to the event in those bins. Points above it indicate too little.
+
+Use the actual mean prediction in each bin. The midpoint of a bin can be a poor substitute when predictions cluster near one edge. Show bin counts because a point based on five cases carries much less information than one based on 5,000.
+
+## 25.13 Charts in code that runs without a screen
+
+A nightly report may run on a server with no desktop. Matplotlib's Agg backend renders raster images without opening a window.
+
+Select the backend before importing `matplotlib.pyplot`. You can also set the environment variable `MPLBACKEND=Agg` for the reporting process.
+
+### Separate drawing from saving
+
+A reusable drawing function takes an `Axes`, draws on it and returns it. The caller owns the figure and decides whether the chart belongs in a single image or a larger panel.
+
+```python
+import matplotlib
+
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
+from matplotlib.axes import Axes
+
+STYLE = {
+    "font.size": 10,
+    "axes.spines.top": False,
+    "axes.spines.right": False,
+    "axes.titleweight": "bold",
+}
+
+
+def draw_cost(ax: Axes, costs: list[float]) -> Axes:
+    days = list(range(1, len(costs) + 1))
+    ax.plot(days, costs, color="#0072B2", marker="o")
+    ax.set_xticks(days)
+    ax.set_ylim(bottom=0)
+    ax.set_xlabel("Day of service (count)")
+    ax.set_ylabel("Daily cost (GBP)")
+    ax.set_title("Service cost across five days")
+    return ax
+
+
+with matplotlib.rc_context(STYLE):
+    fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+    draw_cost(ax, [12.50, 14.00, 13.50, 16.00, 18.00])
+    fig.savefig("cost.png", dpi=150)
+    plt.close(fig)
+```
+
+<Chart name="25/cost" alt="Line chart of daily service cost: 12.50, 14.00, 13.50, 16.00 and 18.00 pounds." />
+
+The chart shows a small fall on day three and a final daily cost of £18. The top and right borders are absent.
+
+`rc_context` applies the style inside the `with` block and restores the previous settings afterwards. This avoids changing the appearance of unrelated charts in the same process.
+
+### Test the information
+
+A line exposes its coordinates through `get_xdata()` and `get_ydata()`. Bars expose their dimensions through methods such as `get_width()` and `get_height()`. You can also inspect titles, labels and axis limits.
+
+These checks survive small changes in font rendering. Pixel comparisons are useful when the appearance itself is part of the contract, but they require a controlled rendering environment.
+
+Check file size when reports grow. Doubling the DPI doubles each pixel dimension and quadruples the pixel count. For dense vector charts, setting `rasterized=True` on a scatter plot can keep the points compact while preserving vector text.
+
+## 25.14 Project: a ticket report
+
+Build a report that a scheduled job can run each morning. It will read one tidy CSV file and write four PNG files and a Markdown report.
+
+Each input row represents one ticket. `opened` is a calendar date, `minutes` is the time to first reply and `cost` is the handling cost in pounds.
+
+```csv title="tickets.csv"
+team,opened,minutes,cost
+Accounts,2026-06-01,8,4
+Delivery,2026-06-01,12,6
+Accounts,2026-06-02,10,5
+Returns,2026-06-02,20,9
+Delivery,2026-06-02,14,7
+Accounts,2026-06-03,6,3
+Delivery,2026-06-03,18,8
+Returns,2026-06-03,16,7
+Accounts,2026-06-04,8,4
+Delivery,2026-06-04,12,6
+```
+
+### Define the report
+
+Use the four charts to answer four operational questions.
+
+| File | Question |
+|---|---|
+| `volume.png` | How many tickets did each team receive? |
+| `daily.png` | How many tickets arrived each day? |
+| `response.png` | How were response times distributed? |
+| `spend.png` | How much did each team spend? |
+
+Assume that the export covers every day between its earliest and latest dates. Under that contract, a day with no rows has zero tickets. You would need a separate coverage check if the export could omit whole days.
+
+### Implementation
+
+Keeping the aggregation functions separate makes it possible to check their results without creating images.
+
+```python title="report.py"
+from collections.abc import Callable
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+
+import matplotlib.dates as mdates
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.axes import Axes
+from matplotlib.ticker import MaxNLocator
+
+BLUE = "#0072B2"
+GREEN = "#009E73"
+
+STYLE = {
+    "font.size": 10,
+    "axes.spines.top": False,
+    "axes.spines.right": False,
+    "axes.titleweight": "bold",
+}
+
+REQUIRED = {"team", "opened", "minutes", "cost"}
+
+
+def read_tickets(path: Path) -> pd.DataFrame:
+    data = pd.read_csv(path, dtype={"team": "str"})
+
+    missing = REQUIRED.difference(data.columns)
+    if missing:
+        raise ValueError(f"Missing columns: {sorted(missing)}")
+    if data.empty:
+        raise ValueError("No tickets")
+
+    data["team"] = data["team"].str.strip()
+    if data["team"].isna().any() or data["team"].eq("").any():
+        raise ValueError("A team name is missing")
+
+    data["opened"] = pd.to_datetime(
+        data["opened"], format="%Y-%m-%d", errors="raise"
+    )
+    if data["opened"].isna().any():
+        raise ValueError("An opening date is missing")
+
+    for name in ["minutes", "cost"]:
+        values = pd.to_numeric(data[name], errors="raise")
+        numbers = values.to_numpy(dtype=float)
+        if not np.isfinite(numbers).all() or (numbers < 0).any():
+            raise ValueError(f"Invalid {name}")
+        data[name] = numbers
+
+    return data
+
+
+def team_counts(data: pd.DataFrame) -> pd.Series:
+    return data.groupby("team").size().sort_values(kind="stable")
+
+
+def daily_counts(data: pd.DataFrame) -> pd.Series:
+    return data.set_index("opened").resample("D").size()
+
+
+def team_costs(data: pd.DataFrame) -> pd.Series:
+    return (
+        data.groupby("team")["cost"]
+        .sum()
+        .sort_values(kind="stable")
+    )
+
+
+def draw_volume(ax: Axes, data: pd.DataFrame) -> Axes:
+    counts = team_counts(data)
+    bars = ax.barh(counts.index, counts.values, color=BLUE)
+    ax.bar_label(bars, padding=3, fmt="%d")
+    ax.set_xlim(0, counts.max() * 1.2)
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.set_xlabel("Tickets opened (count)")
+    ax.set_ylabel("Team")
+    ax.set_title("Ticket volume by team")
+    return ax
+
+
+def draw_daily(ax: Axes, data: pd.DataFrame) -> Axes:
+    counts = daily_counts(data)
+    ax.plot(counts.index, counts.values, marker="o", color=BLUE)
+    ax.set_ylim(bottom=0)
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+
+    locator = mdates.AutoDateLocator(minticks=3, maxticks=7)
+    ax.xaxis.set_major_locator(locator)
+    ax.xaxis.set_major_formatter(
+        mdates.ConciseDateFormatter(locator)
+    )
+    if len(counts) == 1:
+        day = counts.index[0]
+        half_day = pd.Timedelta(hours=12)
+        ax.set_xlim(day - half_day, day + half_day)
+
+    ax.set_xlabel("Opening date")
+    ax.set_ylabel("Tickets opened (count)")
+    ax.set_title("Daily ticket volume")
+    return ax
+
+
+def draw_response(ax: Axes, data: pd.DataFrame) -> Axes:
+    upper = max(5.0, float(data["minutes"].max()))
+    edges = np.linspace(0, upper, 6)
+    ax.hist(
+        data["minutes"], bins=edges,
+        color=BLUE, edgecolor="white",
+    )
+    ax.set_xlim(left=0)
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.set_xlabel("Time to first reply (minutes)")
+    ax.set_ylabel("Tickets (count)")
+    ax.set_title("Distribution of response times")
+    return ax
+
+
+def draw_spend(ax: Axes, data: pd.DataFrame) -> Axes:
+    costs = team_costs(data)
+    bars = ax.barh(costs.index, costs.values, color=GREEN)
+    ax.bar_label(bars, padding=3, fmt="%.2f")
+    ax.set_xlim(0, max(1.0, costs.max() * 1.35))
+    ax.set_xlabel("Total handling cost (GBP)")
+    ax.set_ylabel("Team")
+    ax.set_title("Handling cost by team")
+    return ax
+
+
+def write_report(data: pd.DataFrame, output: Path) -> None:
+    output.mkdir(parents=True, exist_ok=True)
+
+    counts = team_counts(data)
+    daily = daily_counts(data)
+    costs = team_costs(data)
+    times = data["minutes"]
+
+    charts: list[
+        tuple[str, Callable[[Axes, pd.DataFrame], Axes], str, str]
+    ] = [
+        (
+            "volume",
+            draw_volume,
+            f"The largest team volume is {counts.max()} tickets.",
+            "Tickets by team. " + ", ".join(
+                f"{name} {value}" for name, value in counts.items()
+            ),
+        ),
+        (
+            "daily",
+            draw_daily,
+            f"The peak daily volume is {daily.max()} tickets.",
+            f"Daily counts range from {daily.min()} to "
+            f"{daily.max()} tickets over {len(daily)} days.",
+        ),
+        (
+            "response",
+            draw_response,
+            f"The median first reply takes {times.median():g} minutes.",
+            f"Response times range from {times.min():g} to "
+            f"{times.max():g} minutes across {len(times)} tickets.",
+        ),
+        (
+            "spend",
+            draw_spend,
+            f"Total handling cost is £{costs.sum():.2f}.",
+            "Handling cost by team. " + ", ".join(
+                f"{name} £{value:.2f}" for name, value in costs.items()
+            ),
+        ),
+    ]
+
+    lines = ["# Ticket report", ""]
+
+    with matplotlib.rc_context(STYLE):
+        for name, draw, finding, alt in charts:
+            fig, ax = plt.subplots(
+                figsize=(7, 4), layout="constrained"
+            )
+            try:
+                draw(ax, data)
+                fig.savefig(output / f"{name}.png", dpi=150)
+            finally:
+                plt.close(fig)
+
+            lines.extend([finding, "", f"![{alt}]({name}.png)", ""])
+
+    (output / "report.md").write_text(
+        "\n".join(lines), encoding="utf-8"
+    )
+
+
+if __name__ == "__main__":
+    tickets = read_tickets(Path("tickets.csv"))
+    write_report(tickets, Path("output"))
+```
+
+The volume chart shows four tickets each for Accounts and Delivery, and two for Returns. The daily counts are 2, 3, 3 and 2, the response times span 6 to 20 minutes, and Delivery has the highest cost at £27.
+
+Run the report from the directory containing both files.
+
+```bash
+python report.py
+```
+
+<Chart name="25/volume" alt="Horizontal bars. Delivery 4, Accounts 4 and Returns 2 tickets." caption="volume.png, one of the four charts that the report writes." />
+
+Open `output/report.md` in a Markdown viewer. Its image links use relative paths, so you can move the output directory as a unit.
+
+The sample keeps costs as floating-point values for plotting. For a financial reconciliation, store amounts in integer pence or use decimal arithmetic before converting the results for display.
+
+### Tests
+
+Install pytest if it is absent from your environment.
+
+```bash
+python -m pip install pytest
+```
+
+Each test creates its own small input file through pytest's `tmp_path` fixture.
+
+```python title="test_report.py"
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from report import (
+    draw_daily,
+    draw_response,
+    draw_spend,
+    draw_volume,
+    read_tickets,
+    write_report,
+)
+
+import matplotlib.pyplot as plt
+
+
+@pytest.fixture
+def tickets(tmp_path: Path) -> pd.DataFrame:
+    path = tmp_path / "tickets.csv"
+    path.write_text(
+        "team,opened,minutes,cost\n"
+        "Accounts,2026-06-01,5,2\n"
+        "Delivery,2026-06-01,10,6\n"
+        "Accounts,2026-06-03,15,3\n",
+        encoding="utf-8",
+    )
+    return read_tickets(path)
+
+
+def test_volume(tickets: pd.DataFrame):
+    fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+    try:
+        assert draw_volume(ax, tickets) is ax
+        assert [bar.get_width() for bar in ax.patches] == [1, 2]
+        assert ax.get_xlim()[0] == 0
+        assert ax.get_xlabel() == "Tickets opened (count)"
+        assert [label.get_text() for label in ax.get_yticklabels()] == [
+            "Delivery", "Accounts"
+        ]
+    finally:
+        plt.close(fig)
+
+
+def test_daily(tickets: pd.DataFrame):
+    fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+    try:
+        draw_daily(ax, tickets)
+        np.testing.assert_array_equal(
+            ax.lines[0].get_ydata(), [2, 0, 1]
+        )
+        assert ax.get_ylim()[0] == 0
+    finally:
+        plt.close(fig)
+
+
+def test_response(tickets: pd.DataFrame):
+    fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+    try:
+        draw_response(ax, tickets)
+        heights = [bar.get_height() for bar in ax.patches]
+        assert heights == [0, 1, 0, 1, 1]
+        assert ax.get_xlim()[0] == 0
+    finally:
+        plt.close(fig)
+
+
+def test_spend(tickets: pd.DataFrame):
+    fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+    try:
+        draw_spend(ax, tickets)
+        assert [bar.get_width() for bar in ax.patches] == [5, 6]
+        assert ax.get_xlim()[0] == 0
+        assert ax.get_xlabel() == "Total handling cost (GBP)"
+    finally:
+        plt.close(fig)
+
+
+def test_files(tickets: pd.DataFrame, tmp_path: Path):
+    output = tmp_path / "output"
+    write_report(tickets, output)
+
+    report = (output / "report.md").read_text(encoding="utf-8")
+    for name in ["volume", "daily", "response", "spend"]:
+        image = output / f"{name}.png"
+        assert image.is_file()
+        assert image.stat().st_size > 0
+        assert f"]({name}.png)" in report
+
+    assert "£11.00" in report
+    assert report.count("![") == 4
+
+
+def test_negative_minutes(tmp_path: Path):
+    path = tmp_path / "invalid.csv"
+    path.write_text(
+        "team,opened,minutes,cost\n"
+        "Accounts,2026-06-01,-1,2\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Invalid minutes"):
+        read_tickets(path)
+```
+
+```bash
+python -m pytest -q
+```
+
+```text title="Example output"
+......                                                         [100%]
+6 passed in 1.90s
+```
+
+The daily test deliberately leaves a gap in the input to check the report's assumption about days with no tickets.
+
+The `finally` blocks close figures even when drawing or saving fails. That matters in a service that catches an exception and continues with the next report.
+
+## 25.15 Common mistakes and debugging
+
+| Symptom | Likely cause | What to check |
+|---|---|---|
+| A line doubles back | Dates are out of order | Sort the index before plotting |
+| A missing month disappears | The date is absent from the index | Reindex to a complete calendar |
+| A chart looks empty | Axis limits exclude the data | Inspect the limits and data range |
+| Dates appear as equally spaced names | The dates are strings | Convert them with `pd.to_datetime()` |
+| Bars cover one another | Category labels repeat | Aggregate first or use unique positions |
+| Every point appears equally dark | Too many points overlap | Reduce marker size, use transparency or bin the points |
+| A logarithmic plot loses observations | Some values are zero or negative | Inspect those rows before choosing a scale |
+| Text runs off the edge | Labels need more room | Use constrained layout and increase the figure size |
+| A legend omits a series | The drawing call has no useful label | Supply `label=` and call `ax.legend()` afterwards |
+| A loop uses more and more memory | Figures remain open | Close each figure in a `finally` block |
+| A saved image contains the wrong chart | Code saves a different figure | Call `savefig()` on the figure you created |
+| A server tries to open a window | An interactive backend is active | Select Agg before importing `pyplot` |
+
+## 25.16 Practical exercises
+
+### Reading a chart
+
+**Exercise 1.** Return to Riya's first two weeks. Calculate the median, maximum and fraction of tickets taking more than 15 minutes in each week.
+
+Which measure would help you investigate the longest individual wait? Which measures give the same result for both weeks?
+
+**Exercise 2.** A chart compares 48 resolved tickets with 52. Its bars start at 46. Calculate the ratio of the visible bar lengths and the ratio of the actual counts.
+
+<Question ask="Solution for exercise 2">
+
+The visible lengths are two and six. The second bar appears three times as long.
+
+The actual ratio is `52 / 48`, or about 1.083. The second count is about 8.3% higher. Start the bars at zero or use labelled dots.
+
+</Question>
+
+**Exercise 3.** You have monthly counts for January, February, April and May. The March export failed. Prepare a Series that a line chart can use to show the gap.
+
+<Question ask="Solution for exercise 3">
+
+Create a monthly index with `asfreq()`. Keep the missing value in place.
+
+```python
+import pandas as pd
+
+counts = pd.Series(
+    [12, 15, 18, 14],
+    index=pd.to_datetime([
+        "2026-01-01", "2026-02-01",
+        "2026-04-01", "2026-05-01",
+    ]),
+)
+
+complete = counts.asfreq("MS")
+print(complete.tolist())
+```
+
+```text title="Output"
+[12.0, 15.0, nan, 18.0, 14.0]
+```
+
+Passing `complete.index` and `complete` to `ax.plot()` leaves a break at March.
+
+</Question>
+
+### Distributions and relationships
+
+**Exercise 4.** Use the latency data from the histogram example. Try widths of 20, 50 and 200 ms while keeping the same overall range.
+
+Describe one feature visible at every width and one that depends on the bin boundaries. Compare your findings with an ECDF.
+
+**Exercise 5.** An LLM service records ten latencies in milliseconds.
+
+```python
+latency = [50, 60, 70, 80, 90, 100, 110, 120, 130, 500]
+```
+
+Find the ECDF at 100 ms. Use the inverse ECDF definition to find p50 and p95.
+
+<Question ask="Solution for exercise 5">
+
+Six of ten requests finish within 100 ms, giving an ECDF value of 0.6. The fifth observation reaches 50%, while only the tenth reaches or exceeds 95%.
+
+```python
+import numpy as np
+
+latency = [50, 60, 70, 80, 90, 100, 110, 120, 130, 500]
+values = np.quantile(
+    latency, [0.50, 0.95], method="inverted_cdf"
+)
+print(values.tolist())
+```
+
+```text title="Output"
+[90, 500]
+```
+
+Here p95 equals the maximum. With ten observations, the ECDF rises in steps of ten percentage points.
+
+</Question>
+
+**Exercise 6.** Two teams use different LLM models. The team with longer prompts also uses the faster model.
+
+Design a scatter plot that lets you compare latency within each model. Explain which additional measurements you would collect before claiming that longer prompts cause slower responses.
+
+### Models and reports
+
+**Exercise 7.** A classifier produces the following confusion matrix. Rows are actual categories and columns are predictions.
+
+| Actual | Predicted routine | Predicted urgent |
+|---|---:|---:|
+| Routine | 90 | 5 |
+| Urgent | 4 | 1 |
+
+Calculate accuracy, urgent-case recall and the fraction of predicted urgent tickets that really are urgent.
+
+<Question ask="Solution for exercise 7">
+
+The classifier gets 91 of 100 tickets right, so accuracy is 91%. It detects one of five urgent tickets, giving a recall of 20%.
+
+It predicts six urgent tickets, of which one really is urgent. Its precision for that category is `1 / 6`, or about 16.7%.
+
+A heat map of raw counts will draw attention to the 90 correct routine predictions. A second heat map with each row divided by its total will make the missed urgent cases easier to see.
+
+</Question>
+
+**Exercise 8.** Extend the ticket project with a fifth chart showing the median response time by team. Include the number of tickets beside each team's name.
+
+Add a test in which one team has response times of 5, 6 and 100 minutes. Check that its plotted median is six. Include a finding and alt text in the Markdown report.
+
+## 25.17 Challenge: redraw a misleading chart
+
+Take one misleading chart from a report or create one from the following data.
+
+| Month | Failed requests | Total requests |
+|---|---:|---:|
+| January | 30 | 1,000 |
+| February | 40 | 2,000 |
+| March | 50 | 5,000 |
+
+Start with a chart of failure counts titled "Service reliability is getting worse". List what is wrong with the conclusion, the choice of measure and any other design decisions that could mislead a reader.
+
+Redraw the chart so that the conclusion changes. Give it a finding-based title, label the units and write alt text. Explain why an engineer investigating reliability and an engineer planning incident handling might still want different charts.
+
+## 25.18 Further reading
+
+- [Matplotlib quick start guide](https://matplotlib.org/stable/users/explain/quick_start.html) covers figures, axes and the object-oriented interface.
+- [Matplotlib plot types](https://matplotlib.org/stable/plot_types/index.html) gives a visual index of available charts.
+- [Choosing colour maps in Matplotlib](https://matplotlib.org/stable/users/explain/colors/colormaps.html) explains lightness, ordering and perceptual differences.
+- [Matplotlib backends](https://matplotlib.org/stable/users/explain/figure/backends.html) describes interactive and file-based rendering.
+- [NumPy quantile reference](https://numpy.org/doc/stable/reference/generated/numpy.quantile.html) documents the different percentile definitions.
+- [Fundamentals of Data Visualization](https://clauswilke.com/dataviz/) by Claus Wilke covers chart design, uncertainty and common visual mistakes.
+
+## 25.19 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="What is the difference between a Figure and an Axes?">
+  A Figure is the whole picture. An Axes is one plotting area within it.
+</Question>
+<Question ask="Why should a bar chart normally start at zero?">
+  The visible bar length represents the value. A displaced baseline changes the ratios of those lengths.
+</Question>
+<Question ask="How do you stop a line crossing a missing month?">
+  Include the month in the index and give it a missing value.
+</Question>
+<Question ask="Why try several histogram bin widths?">
+  A particular width can hide clusters or make random variation look meaningful.
+</Question>
+<Question ask="What does an ECDF value of 0.95 at 400 ms mean?">
+  95% of the observed requests finished within 400 ms.
+</Question>
+<Question ask="What does a logarithmic axis preserve in equal distances?">
+  Equal ratios. A tenfold increase always covers the same distance.
+</Question>
+<Question ask="What is Simpson's paradox?">
+  A relationship seen within groups reverses when you combine the groups.
+</Question>
+<Question ask="What must you tell the reader about error bars?">
+  State the quantity they represent and its extent, such as one standard error or a 95% confidence interval.
+</Question>
+<Question ask="What might falling training loss and rising validation loss indicate?">
+  The model may be overfitting the training data.
+</Question>
+<Question ask="How can you test a chart without comparing image pixels?">
+  Inspect the plotted values, labels and axis limits, then check that the expected files exist.
+</Question>
+
+This chapter ends the data science module. The next module begins machine learning, with a first model that predicts a number.

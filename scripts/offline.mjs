@@ -32,7 +32,7 @@ for (const entry of readdirSync(dist, { recursive: true, withFileTypes: true }))
   size += packed ? brotliCompressSync(data, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }).length : data.length;
 }
 
-/** Everything a page loads at once: its styles, scripts and Latin fonts, and the scripts that those import. */
+/** Everything a page loads at once: its styles, scripts, Latin fonts and pictures, and the scripts that those import. */
 function needs(page) {
   const found = new Set();
   const visit = (text, pattern) => {
@@ -43,7 +43,7 @@ function needs(page) {
       if (path.endsWith('.js')) visit(contents[path], /(?:from|import)\s*["']\.\/([^"']+)["']/g);
     }
   };
-  visit(contents[page], /\/_astro\/([\w.~-]+\.(?:css|js|woff2))/g);
+  visit(contents[page], /\/_astro\/([\w.~-]+\.(?:css|js|woff2|webp))/g);
   return [...found];
 }
 

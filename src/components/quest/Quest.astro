@@ -399,7 +399,7 @@ const icons = { mission: Flag, lesson: BookOpen, build: Hammer, bugs: Bug, pract
       // Never part an example from its output, a lead-in from what it introduces, or a task from its solution.
       const joined =
         following &&
-        (following.matches('[data-code="output"], [data-code="error"], details') || block.textContent!.trim().endsWith(':'));
+        (following.matches('[data-code="output"], [data-code="error"], [data-chart], details') || block.textContent!.trim().endsWith(':'));
       if (!joined && (words >= 38 || block.matches('.key-idea, aside, figure, table'))) flush();
     }
   }

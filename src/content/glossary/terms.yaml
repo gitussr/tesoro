@@ -916,6 +916,37 @@ pseudonymisation:
   learn: phase-02/data-science-with-python/cleaning-data#link-records-with-a-pseudonym
   related: [dataframe]
 
+confusion-matrix:
+  term: Confusion matrix
+  definition: "A table that counts, for each true category, what the model predicted. It shows which kinds of mistakes a single accuracy number hides."
+  learn: phase-02/data-science-with-python/visualization#a-confusion-matrix
+  related: [classification]
+
+ecdf:
+  term: ECDF
+  aka: Empirical cumulative distribution function
+  definition: "A curve that shows, for each value, the share of the data at or below it. You can read the median and the 95th percentile straight from it."
+  learn: phase-02/data-science-with-python/visualization#the-empirical-cumulative-distribution
+  related: [percentile, histogram]
+
+error-bar:
+  term: Error bar
+  definition: "A line on a chart that shows how uncertain or how spread out a value is. It means nothing until the chart says which measure it uses."
+  learn: phase-02/data-science-with-python/visualization#error-bars-need-a-definition
+  related: [histogram]
+
+histogram:
+  term: Histogram
+  definition: "A chart that divides a range of numbers into equal intervals and shows how many values fall in each. A different interval width can tell a different story."
+  learn: phase-02/data-science-with-python/visualization#histograms-and-bin-width
+  related: [ecdf]
+
+simpsons-paradox:
+  term: Simpson's paradox
+  definition: "A pattern that appears in every group but reverses when the groups are combined. It happens when the groups differ in something that also affects the result."
+  learn: phase-02/data-science-with-python/visualization#a-relationship-that-reverses
+  related: [group-by]
+
 # ---------- Deep learning ----------
 
 backpropagation:
