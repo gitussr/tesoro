@@ -683,8 +683,39 @@ machine-learning:
 matrix:
   term: Matrix
   definition: A rectangular grid of numbers arranged in rows and columns. Neural networks do most of their work by multiplying matrices.
-  learn: mathematics-for-ai
-  related: [vector, tensor]
+  learn: phase-02/mathematics-for-ai/matrices#192-a-matrix
+  related: [vector, matrix-multiplication, tensor]
+
+identity-matrix:
+  term: Identity matrix
+  definition: The square matrix with ones on the diagonal and zeros elsewhere. Multiplying by it changes nothing, as multiplying a number by 1 does.
+  learn: phase-02/mathematics-for-ai/matrices#199-identity-and-inverse
+  related: [matrix, inverse-matrix]
+
+inverse-matrix:
+  term: Inverse matrix
+  definition: The matrix that undoes another one. It does not exist when the original loses information. Programs usually solve the equation directly instead of calculating it.
+  learn: phase-02/mathematics-for-ai/matrices#undoing-a-transformation
+  related: [matrix, identity-matrix, matrix-rank]
+
+matrix-multiplication:
+  term: Matrix multiplication
+  aka: matrix product
+  definition: Combining two matrices so that each cell is the dot product of a row on the left and a column on the right. The number of columns on the left must equal the number of rows on the right.
+  learn: phase-02/mathematics-for-ai/matrices#195-a-matrix-times-a-matrix
+  related: [matrix, dot-product]
+
+matrix-rank:
+  term: Rank
+  definition: The number of independent directions in the columns of a matrix. A product through a narrow middle, such as 1000 by 8 times 8 by 1000, has a rank of at most 8.
+  learn: phase-02/mathematics-for-ai/matrices#1910-rank-and-low-rank-products
+  related: [matrix, lora]
+
+transpose:
+  term: Transpose
+  definition: A matrix with its rows turned into columns. A shape of (2, 3) becomes (3, 2). Forgetting one in a square matrix gives wrong numbers without an error.
+  learn: phase-02/mathematics-for-ai/matrices#transpose
+  related: [matrix, matrix-multiplication]
 
 model:
   term: Model

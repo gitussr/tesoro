@@ -103,3 +103,8 @@ help-desk-search:
   section: phase-02/mathematics-for-ai/vectors#1812-project-semantic-search-for-the-help-desk
   summary: Find the saved answer closest in meaning to a new question, and say so when none is close enough.
   uses: Vectors, cosine similarity
+
+batch-search:
+  section: phase-02/mathematics-for-ai/matrices#1913-project-batch-search-for-the-help-desk
+  summary: Score a whole batch of questions with one matrix product, and prove that it gives the same answers as the loop.
+  uses: Matrices, top-k search

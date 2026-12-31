@@ -1,0 +1,1726 @@
+---
+title: Matrices
+description: How to put many vectors into one grid, compare all of them in a single operation, and read the matrix products inside a neural network.
+chapter: 19
+difficulty: intermediate
+studyTime: 6–8 hours
+prerequisites: [Chapter 18]
+tags: [matrices, matrix-multiplication, linear-algebra, rank, neural-networks]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Read the shape of a matrix and predict the shape of a product.
+- Add, scale, transpose and multiply matrices in Python.
+- Explain a matrix product as dot products and as a mix of columns.
+- Score many queries against many documents with one product.
+- Describe what a matrix does to a vector, and when that can be undone.
+- Explain rank, and why a low-rank update such as LoRA is small.
+- Calculate the output, the parameters and the cost of a neural network layer.
+- Find a transpose bug that no shape check can catch.
+
+You should know the dot product, unit vectors and cosine similarity. If not, start with [Chapter 18](/docs/phase-02/mathematics-for-ai/vectors).
+
+## 19.1 When 200 questions arrive at once
+
+Your [help desk search](/docs/phase-02/mathematics-for-ai/vectors#1812-project-semantic-search-for-the-help-desk) handles one question at a time. It takes a query vector, compares it with six saved vectors and returns the closest matches.
+
+Now Priya imports 200 questions from a customer support system. She wants a list of possible answers for each question.
+
+You already know how to do this. Put another loop around the existing search.
+
+```python
+queries = [
+    [1, 0],
+    [0, 1],
+    [1, 1],
+]
+
+documents = [
+    [1, 0],
+    [0, 1],
+]
+
+for query in queries:
+    scores = []
+    for document in documents:
+        score = sum(a * b for a, b in zip(query, document, strict=True))
+        scores.append(score)
+    print(scores)
+```
+
+```text title="Output"
+[1, 0]
+[0, 1]
+[1, 1]
+```
+
+These are dot products. If you want cosine similarities, you can make each vector a unit vector first.
+
+With 200 questions and six saved vectors, the loops calculate 1,200 scores. With 10,000 saved vectors, they calculate two million scores.
+
+The loops work. But they hide a useful structure.
+
+Every query has the same number of components. Every saved vector has that number of components too. The results also fit into a grid.
+
+| Scores | Document 1 | Document 2 |
+|---|---:|---:|
+| Query 1 | 1 | 0 |
+| Query 2 | 0 | 1 |
+| Query 3 | 1 | 1 |
+
+What if you put all the query vectors into one grid, all the saved vectors into another and calculated the entire grid of scores with one operation?
+
+That operation is **matrix multiplication**. You will use it for search, neural network layers and, later in the course, attention inside language models.
+
+## 19.2 A matrix
+
+A matrix is a rectangular grid of numbers. Each horizontal line is a **row**. Each vertical line is a **column**.
+
+Here is a matrix called A.
+
+```text
+A = [ 2  4  6 ]
+    [ 1  3  5 ]
+```
+
+It has two rows and three columns. Its **shape** is `(2, 3)`.
+
+<KeyIdea>A shape is always written as (rows, columns).</KeyIdea>
+
+You can read `(2, 3)` aloud as "two by three."
+
+### A list of rows
+
+In Python, you can represent a matrix as a list of lists. Each inner list holds one row.
+
+```python
+A = [
+    [2, 4, 6],
+    [1, 3, 5],
+]
+
+print(len(A))
+print(len(A[0]))
+print(A[1])
+print(A[1][2])
+```
+
+```text title="Output"
+2
+3
+[1, 3, 5]
+5
+```
+
+In mathematics, `A_ij` usually means the element in row `i` and column `j`. Mathematical indices commonly start at 1. Python indices start at 0.
+
+| Mathematics | Python | Value |
+|---|---|---:|
+| A_11 | `A[0][0]` | 2 |
+| A_13 | `A[0][2]` | 6 |
+| A_22 | `A[1][1]` | 3 |
+| A_23 | `A[1][2]` | 5 |
+
+The general translation is `A_ij` to `A[i - 1][j - 1]` when the mathematical indices start at 1.
+
+### Checking the shape
+
+Python lets you put lists of different lengths inside a list. A matrix needs every row to have the same length.
+
+You should check this before doing arithmetic. Otherwise, a missing component can produce a result that looks reasonable.
+
+```python
+type Matrix = list[list[float]]
+
+
+def shape(A: Matrix) -> tuple[int, int]:
+    if not A or not A[0]:
+        raise ValueError("Matrix must have at least one row and column")
+
+    columns = len(A[0])
+
+    for i, row in enumerate(A):
+        if len(row) != columns:
+            raise ValueError(
+                f"Row {i} has {len(row)} columns, expected {columns}"
+            )
+
+    return len(A), columns
+
+
+print(shape([[1, 2, 3], [4, 5, 6]]))
+
+try:
+    print(shape([[1, 2], [3]]))
+except ValueError as error:
+    print(error)
+```
+
+```text title="Output"
+(2, 3)
+Row 1 has 1 columns, expected 2
+```
+
+Matrices with zero rows or columns are useful in some programs. The examples in this chapter reject them to keep the list representation and error handling simple.
+
+### The shared-row bug
+
+Suppose Rahul wants a two by three matrix filled with zeros. He writes a short expression using list multiplication.
+
+```python
+A = [[0] * 3] * 2
+A[0][1] = 9
+
+print(A)
+print(A[0] is A[1])
+```
+
+```text title="Output"
+[[0, 9, 0], [0, 9, 0]]
+True
+```
+
+The outer multiplication repeats a reference to the same inner list. Both rows point to one object. This is called **aliasing**.
+
+Create each row separately with a list comprehension.
+
+```python
+A = [[0] * 3 for _ in range(2)]
+A[0][1] = 9
+
+print(A)
+print(A[0] is A[1])
+```
+
+```text title="Output"
+[[0, 9, 0], [0, 0, 0]]
+False
+```
+
+The inner `[0] * 3` is fine here because integers are immutable. Assigning a new integer to one position leaves the other positions alone.
+
+## 19.3 Adding, scaling and transposing
+
+### Addition
+
+You can add two matrices of the same shape. Add the numbers at matching positions.
+
+```text
+[ 1  2 ]   [ 5  6 ]   [  6   8 ]
+[ 3  4 ] + [ 7  8 ] = [ 10  12 ]
+```
+
+This is the same rule you used for vector addition, applied to every row.
+
+```python
+A = [[1, 2], [3, 4]]
+B = [[5, 6], [7, 8]]
+
+result = [
+    [a + b for a, b in zip(row_a, row_b, strict=True)]
+    for row_a, row_b in zip(A, B, strict=True)
+]
+
+print(result)
+```
+
+```text title="Output"
+[[6, 8], [10, 12]]
+```
+
+The `strict=True` argument makes `zip` raise a `ValueError` if its inputs have different lengths. Ordinary `zip` stops when the shortest input ends.
+
+For general-purpose matrix code, also check that each input is rectangular. Two equally ragged lists could pass both `zip` checks above.
+
+### Scaling
+
+A single number used to multiply a vector or matrix is called a **scalar**. Scaling a matrix means multiplying every element by that number.
+
+```python
+A = [[1, 2], [3, 4]]
+scale = 3
+
+result = [
+    [scale * value for value in row]
+    for row in A
+]
+
+print(result)
+```
+
+```text title="Output"
+[[3, 6], [9, 12]]
+```
+
+Scaling preserves the shape. You will see matrix scaling when a training program adjusts the size of an update to a model's weights.
+
+### Transpose
+
+The **transpose** turns rows into columns and columns into rows. You will often see the transpose of A written as `A^T`.
+
+```text
+A = [ 1  2  3 ]       A^T = [ 1  4 ]
+    [ 4  5  6 ]             [ 2  5 ]
+                            [ 3  6 ]
+```
+
+A shape of `(2, 3)` becomes `(3, 2)`. The element at row 1, column 3 moves to row 3, column 1.
+
+Python's `zip` gives you a convenient way to collect columns.
+
+```python
+A = [
+    [1, 2, 3],
+    [4, 5, 6],
+]
+
+AT = [list(column) for column in zip(*A, strict=True)]
+
+print(AT)
+```
+
+```text title="Output"
+[[1, 4], [2, 5], [3, 6]]
+```
+
+The `*` unpacks the rows into separate arguments. In this example, `zip(*A)` behaves like `zip(A[0], A[1])`.
+
+Transposing twice gives you the original matrix. The order of the numbers returns to where it started.
+
+## 19.4 A matrix times a vector
+
+Suppose Amit runs a small shop. He sells notebooks for ₹10, pens for ₹5 and folders for ₹20.
+
+He records the quantities sold on two days.
+
+| Day | Notebooks | Pens | Folders |
+|---|---:|---:|---:|
+| Monday | 2 | 3 | 1 |
+| Tuesday | 1 | 4 | 2 |
+
+You can store the quantities in a matrix A and the prices in a vector x. The product `Ax` gives the revenue for each day.
+
+### View 1: A dot product with each row
+
+Take the dot product of each row with the price vector.
+
+```text
+Monday  = 2*10 + 3*5 + 1*20 = 55
+Tuesday = 1*10 + 4*5 + 2*20 = 70
+```
+
+A matrix with two rows produces two answers. Each row has three components, so the input vector must have three components.
+
+```python
+A = [
+    [2, 3, 1],
+    [1, 4, 2],
+]
+
+x = [10, 5, 20]
+
+result = [
+    sum(a * b for a, b in zip(row, x, strict=True))
+    for row in A
+]
+
+print(result)
+```
+
+```text title="Output"
+[55, 70]
+```
+
+In general, a matrix of shape `(m, n)` takes a vector of length `n` and produces a vector of length `m`.
+
+### View 2: A weighted mix of the columns
+
+Look down the first column of A. It contains the number of notebooks sold on each day.
+
+Multiply that column by the notebook price. Do the same for pens and folders, then add the three resulting vectors.
+
+```text
+10 * [2, 1] = [20, 10]
+ 5 * [3, 4] = [15, 20]
+20 * [1, 2] = [20, 40]
+
+Total       = [55, 70]
+```
+
+You get exactly the same answer. The components of x tell you how much of each column to include.
+
+```python
+A = [
+    [2, 3, 1],
+    [1, 4, 2],
+]
+
+x = [10, 5, 20]
+result = [0] * len(A)
+
+for weight, column in zip(x, zip(*A, strict=True), strict=True):
+    for i, value in enumerate(column):
+        result[i] += weight * value
+
+print(result)
+```
+
+```text title="Output"
+[55, 70]
+```
+
+A weighted sum of vectors is called a **linear combination**. The column view will help you understand transformations and rank later in this chapter.
+
+## 19.5 A matrix times a matrix
+
+Suppose the shop has two price lists. One contains normal prices. The other contains discounted prices.
+
+Put each price list into a column of a second matrix B.
+
+```text
+A = [ 2  3  1 ]       B = [ 10   8 ]
+    [ 1  4  2 ]           [  5   4 ]
+                          [ 20  15 ]
+```
+
+You want the revenue for each day under each price list. You could multiply A by the first price vector and then by the second.
+
+Matrix multiplication does both jobs together. Each cell of the result is the **dot product of a row from the left matrix and a column from the right matrix**.
+
+### Working out the four cells
+
+Start with the first row of A and the first column of B.
+
+```text
+Row    = [2, 3, 1]
+Column = [10, 5, 20]
+
+2*10 + 3*5 + 1*20 = 55
+```
+
+Keep the same row and move to the second column of B.
+
+```text
+2*8 + 3*4 + 1*15 = 43
+```
+
+Repeat the calculation for the second row.
+
+```text
+1*10 + 4*5 + 2*20 = 70
+1*8  + 4*4 + 2*15 = 54
+```
+
+The finished product is a two by two matrix.
+
+```text
+AB = [ 55  43 ]
+     [ 70  54 ]
+```
+
+The rows still represent days. The columns now represent price lists.
+
+### The shape rule
+
+A row from A and a column from B must have the same length. Otherwise, their dot product is undefined.
+
+```text
+(m, n) times (n, p) gives (m, p)
+```
+
+<KeyIdea>The two inner numbers must match. The two outer numbers give the shape of the result.</KeyIdea>
+
+| Shape of A | Shape of B | Shape of AB |
+|---|---|---|
+| `(2, 3)` | `(3, 2)` | `(2, 2)` |
+| `(5, 4)` | `(4, 7)` | `(5, 7)` |
+| `(200, 384)` | `(384, 6)` | `(200, 6)` |
+| `(2, 3)` | `(2, 3)` | Undefined |
+
+Checking shapes before writing code can save you a long debugging session.
+
+### A typed implementation
+
+You can transpose B once to make its columns easy to access. Then the calculation becomes a series of dot products between ordinary Python lists.
+
+```python
+type Vector = list[float]
+type Matrix = list[Vector]
+
+
+def shape(A: Matrix) -> tuple[int, int]:
+    if not A or not A[0]:
+        raise ValueError("Matrix must have at least one row and column")
+
+    width = len(A[0])
+
+    for i, row in enumerate(A):
+        if len(row) != width:
+            raise ValueError(
+                f"Row {i} has length {len(row)}, expected {width}"
+            )
+
+    return len(A), width
+
+
+def dot(a: Vector, b: Vector) -> float:
+    return sum(x * y for x, y in zip(a, b, strict=True))
+
+
+def matmul(A: Matrix, B: Matrix) -> Matrix:
+    m, n = shape(A)
+    k, p = shape(B)
+
+    if n != k:
+        raise ValueError(
+            f"Cannot multiply shapes {(m, n)} and {(k, p)}: "
+            f"{n} columns on the left, {k} rows on the right"
+        )
+
+    columns = [list(col) for col in zip(*B, strict=True)]
+
+    return [
+        [dot(row, col) for col in columns]
+        for row in A
+    ]
+
+
+A = [[2, 3, 1], [1, 4, 2]]
+B = [[10, 8], [5, 4], [20, 15]]
+
+print(matmul(A, B))
+
+try:
+    print(matmul(A, A))
+except ValueError as error:
+    print(error)
+```
+
+```text title="Output"
+[[55, 43], [70, 54]]
+Cannot multiply shapes (2, 3) and (2, 3): 3 columns on the left, 2 rows on the right
+```
+
+The type hints describe the nested lists. They cannot tell you whether the two shapes are compatible. That check happens at runtime.
+
+Python uses `@` as the matrix multiplication operator for types that support it. Built-in lists do not support `@`. You will use it with NumPy in the next module.
+
+## 19.6 Order matters
+
+For ordinary numbers, `2 * 3` and `3 * 2` give the same answer. Matrix multiplication behaves differently.
+
+Sometimes `AB` exists and `BA` does not. Even when both products exist and have the same shape, their values can differ.
+
+```python
+def matmul(
+    A: list[list[int]],
+    B: list[list[int]],
+) -> list[list[int]]:
+    return [
+        [
+            sum(x * y for x, y in zip(row, col, strict=True))
+            for col in zip(*B, strict=True)
+        ]
+        for row in A
+    ]
+
+
+A = [[1, 2], [0, 1]]
+B = [[2, 0], [0, 3]]
+
+print(matmul(A, B))
+print(matmul(B, A))
+```
+
+```text title="Output"
+[[2, 6], [0, 3]]
+[[2, 4], [0, 3]]
+```
+
+Matrix multiplication is generally **not commutative**. Swapping the operands changes the calculation.
+
+### Changing the brackets
+
+You can change the grouping of compatible products while keeping their order. This property is called **associativity**.
+
+```text
+(AB)C = A(BC)
+(AB)v = A(Bv)
+```
+
+For the second equation, treat `v` as a column vector. You can multiply the matrices first or apply B to the vector first.
+
+The mathematical answer is the same. The amount of work can be very different.
+
+### A realistic cost difference
+
+Suppose you have the following shapes in a model.
+
+```text
+A: (4096, 8)
+B: (8, 4096)
+v: (4096, 1)
+```
+
+First consider `(AB)v`. The intermediate matrix `AB` has over 16 million elements.
+
+| Operation | Multiplications |
+|---|---:|
+| `AB` | `4096 * 8 * 4096 = 134,217,728` |
+| `(AB)v` after forming `AB` | `4096 * 4096 = 16,777,216` |
+| Total | 150,994,944 |
+
+Now consider `A(Bv)`. The intermediate vector has just eight elements.
+
+| Operation | Multiplications |
+|---|---:|
+| `Bv` | `8 * 4096 = 32,768` |
+| `A(Bv)` after forming `Bv` | `4096 * 8 = 32,768` |
+| Total | 65,536 |
+
+These counts use the usual row-by-column algorithm. For a single vector, the second grouping also avoids storing the large intermediate matrix.
+
+If you reuse a product many times, the trade-off can change. You should consider both the cost of preparing it and the cost of using it.
+
+With floating-point numbers, different groupings can produce slightly different results because intermediate values are rounded. Use a tolerance when testing numerical equality.
+
+## 19.7 All similarities at once
+
+Return to the help desk. Put each query vector into a row of Q and each saved document vector into a row of D.
+
+Suppose your embeddings have 384 components.
+
+```text
+Q: (200, 384)
+D: (6, 384)
+```
+
+You want a dot product between each row of Q and each row of D. Matrix multiplication expects the second vector in each dot product to be a column.
+
+Transpose D.
+
+```text
+Q:   (200, 384)
+D^T: (384, 6)
+
+S = Q D^T
+
+S:   (200, 6)
+```
+
+The element `S[i][j]` holds the dot product between query `i` and document `j`.
+
+<Diagram
+  code={`flowchart TD
+  Q["Q: 200 queries by 384"] --> P["One matrix product"]
+  D["D turned: 384 by 6 documents"] --> P
+  P --> S["S: 200 by 6 scores"]
+  S --> T["Best matches in each row"]`}
+  caption="The two 384s meet in the middle and disappear"
+  description="The query matrix has shape 200 by 384. The transposed document matrix has shape 384 by 6. Their product is a 200 by 6 matrix of scores. The best matches are then chosen in each row."
+/>
+
+### When dot products give cosine similarity
+
+Cosine similarity divides the dot product by the product of the two vector lengths. If both lengths are 1, the denominator is 1.
+
+You can therefore normalise each row once and use matrix multiplication to calculate cosine similarities.
+
+```python
+from math import hypot
+
+
+def unit(v: list[float]) -> list[float]:
+    length = hypot(*v)
+
+    if length == 0:
+        raise ValueError("A zero vector has no direction")
+
+    return [x / length for x in v]
+
+
+Q = [unit([1, 0]), unit([0, 1])]
+D = [unit([1, 0]), unit([3, 4]), unit([0, 1])]
+
+DT = [list(col) for col in zip(*D, strict=True)]
+
+scores = [
+    [
+        sum(a * b for a, b in zip(query, col, strict=True))
+        for col in zip(*DT, strict=True)
+    ]
+    for query in Q
+]
+
+for row in scores:
+    print(row)
+```
+
+```text title="Output"
+[1.0, 0.6, 0.0]
+[0.0, 0.8, 1.0]
+```
+
+The first query matches the first document exactly in direction. The second query matches the third document.
+
+The middle document has components `[0.6, 0.8]` after normalisation. You can check its two scores directly against the coordinate directions.
+
+For a search service, prepare the saved unit vectors when you build the index. You only need to normalise incoming queries and any documents that change.
+
+## 19.8 A matrix as a transformation
+
+A matrix can describe an operation that moves vectors to new positions. Give it an input vector and it produces an output vector.
+
+For this section, use column vectors. Write a two-dimensional vector as `[x, y]` in Python, and imagine its components stacked vertically during multiplication.
+
+### Scaling
+
+The following matrix doubles the horizontal component and triples the vertical component.
+
+```text
+A = [ 2  0 ]
+    [ 0  3 ]
+
+A [4, 5] = [8, 15]
+```
+
+The zeros keep the two components separate. Each output depends on only one input.
+
+### Rotation
+
+This matrix rotates a vector 90 degrees anticlockwise around the origin.
+
+```text
+R = [ 0  -1 ]
+    [ 1   0 ]
+```
+
+Its first row produces `-y`. Its second row produces `x`, so the result is `[-y, x]`.
+
+A vector pointing right moves up. A vector pointing up moves left.
+
+### Projection
+
+This matrix projects a vector onto the horizontal axis.
+
+```text
+P = [ 1  0 ]
+    [ 0  0 ]
+```
+
+It keeps the horizontal component and replaces the vertical component with zero.
+
+```python
+def transform(
+    A: list[list[int]],
+    v: list[int],
+) -> list[int]:
+    return [
+        sum(a * b for a, b in zip(row, v, strict=True))
+        for row in A
+    ]
+
+
+scale = [[2, 0], [0, 3]]
+rotate = [[0, -1], [1, 0]]
+project = [[1, 0], [0, 0]]
+
+print(transform(scale, [4, 5]))
+print(transform(rotate, [4, 5]))
+print(transform(project, [4, 5]))
+print(transform(project, [4, 99]))
+```
+
+```text title="Output"
+[8, 15]
+[-5, 4]
+[4, 0]
+[4, 0]
+```
+
+Look at the last two answers. Two different inputs lead to the same output. The projection has lost information.
+
+### Where the basis vectors go
+
+The two standard basis vectors in two dimensions are `e1 = [1, 0]` and `e2 = [0, 1]`. You can build every two-dimensional vector from them.
+
+```text
+[4, 5] = 4 * e1 + 5 * e2
+```
+
+Remember the weighted-column view of matrix multiplication. Multiplying A by `e1` selects its first column. Multiplying A by `e2` selects its second column.
+
+| Transformation | Where `e1` goes | Where `e2` goes |
+|---|---|---|
+| Scaling | `[2, 0]` | `[0, 3]` |
+| Rotation | `[0, 1]` | `[-1, 0]` |
+| Projection | `[1, 0]` | `[0, 0]` |
+
+<KeyIdea>The columns of a matrix tell you where the basis vectors go.</KeyIdea>
+
+That information determines what the matrix does to every input vector.
+
+A transformation described by matrix multiplication is **linear**. It preserves addition and scaling, and it always sends the zero vector to the zero vector.
+
+## 19.9 Identity and inverse
+
+The **identity matrix** leaves an input vector unchanged. In two dimensions, it looks like this.
+
+```text
+I = [ 1  0 ]
+    [ 0  1 ]
+```
+
+Multiplying by I gives `Iv = v`. For a two by two matrix A, both `AI` and `IA` equal A.
+
+### Undoing a transformation
+
+An **inverse** reverses a transformation. The inverse of A is written `A^-1`.
+
+```text
+A^-1 A = I
+A A^-1 = I
+```
+
+If A doubles the horizontal component and triples the vertical component, its inverse divides those components by 2 and 3.
+
+For a general two by two matrix, start with four numbers.
+
+```text
+A = [ a  b ]
+    [ c  d ]
+```
+
+Calculate a number called the **determinant**.
+
+```text
+determinant = a*d - b*c
+```
+
+If the determinant is nonzero, the inverse is given by this formula.
+
+```text
+A^-1 = (1 / determinant) * [  d  -b ]
+                            [ -c   a ]
+```
+
+Here is a small example with an exact integer-valued inverse.
+
+```python
+def inverse_2x2(A: list[list[int]]) -> list[list[float]]:
+    if len(A) != 2 or any(len(row) != 2 for row in A):
+        raise ValueError("Expected a 2 by 2 matrix")
+
+    (a, b), (c, d) = A
+    determinant = a * d - b * c
+
+    if determinant == 0:
+        raise ValueError("Matrix has no inverse")
+
+    return [
+        [d / determinant, -b / determinant],
+        [-c / determinant, a / determinant],
+    ]
+
+
+print(inverse_2x2([[2, 1], [1, 1]]))
+
+try:
+    print(inverse_2x2([[1, 2], [2, 4]]))
+except ValueError as error:
+    print(error)
+```
+
+```text title="Output"
+[[1.0, -1.0], [-1.0, 2.0]]
+Matrix has no inverse
+```
+
+A square matrix with no inverse is called **singular**. In the second example, the second row is twice the first. The two output components carry only one independent piece of information.
+
+The projection from the previous section is also singular. Once the vertical component is gone, no operation can recover its original value for every possible input.
+
+### Why programs usually solve a system
+
+Suppose you know A and b and want to find x.
+
+```text
+Ax = b
+```
+
+On paper, you can write `x = A^-1 b` when the inverse exists. In numerical software, you usually ask a solver to find x directly.
+
+A solver can avoid calculating and storing every entry of the inverse. It needs less work and usually gives a more accurate answer.
+
+<Callout type="warning" title="A determinant of zero is not the only danger">
+  The example above uses whole numbers, so it can compare the determinant with zero. With measured data, a matrix can be close enough to singular that small input errors cause large changes in the answer. That comparison does not notice the problem.
+</Callout>
+
+## 19.10 Rank and low-rank products
+
+The **rank** of a matrix is the number of independent directions in its columns. You get the same number if you count independent directions in its rows.
+
+A column is dependent on others if you can build it as a linear combination of them.
+
+Consider three matrices.
+
+```text
+A = [ 1  0 ]     B = [ 1  2 ]     C = [ 0  0 ]
+    [ 0  1 ]         [ 2  4 ]         [ 0  0 ]
+```
+
+A has rank 2. Its columns point in two independent directions.
+
+B has rank 1. Its second column is twice its first, so one column is enough to describe the direction of every possible output.
+
+C has rank 0. Every input produces the zero vector.
+
+You can also think of rank as the number of independent directions available in the output. A matrix of shape `(m, n)` can have rank at most `min(m, n)`.
+
+### Storing a product in fewer numbers
+
+Suppose you have a weight matrix with shape `(1000, 1000)`. Storing all its entries requires one million numbers.
+
+Instead, consider a product `UV` with these shapes.
+
+```text
+U:  (1000, 8)
+V:  (8, 1000)
+UV: (1000, 1000)
+```
+
+How many numbers do you need to store U and V?
+
+```python
+full = 1000 * 1000
+factored = 1000 * 8 + 8 * 1000
+
+print(full)
+print(factored)
+print(full / factored)
+```
+
+```text title="Output"
+1000000
+16000
+62.5
+```
+
+The two factors require 62.5 times fewer numbers. You can apply them to a vector as `U(Vx)` without forming the full product.
+
+There is a restriction. The intermediate vector has only eight components, so the product has rank at most 8.
+
+You cannot represent every possible 1000 by 1000 matrix exactly this way. The saving comes from limiting the independent directions the product can express.
+
+### The idea behind LoRA
+
+LoRA stands for **Low-Rank Adaptation**. It is a way to adapt a trained model while keeping its original weight matrices fixed.
+
+Suppose W is an existing weight matrix. You train two smaller matrices whose product represents an update to W.
+
+```text
+Updated weights = W + UV
+```
+
+In practice, the update is also multiplied by a chosen factor. During training, the adjustable numbers are in U and V.
+
+For the example above, the update has 16,000 trainable numbers. The original million numbers in W still exist, and the updated matrix can still have high rank.
+
+The choice of rank is a trade-off. A smaller rank reduces the size and training cost of the update. A larger rank gives the update more freedom to fit the task.
+
+## 19.11 A neural network layer
+
+A common neural network layer takes an input vector x, multiplies it by a weight matrix W and adds a bias vector b.
+
+```text
+y = Wx + b
+```
+
+Each row of W describes how to combine the input components into one output. The bias adds a separate adjustment to each output.
+
+Suppose Riya builds a layer with three inputs and two outputs.
+
+```python
+x = [2, 1, 3]
+
+W = [
+    [1, 0, 2],
+    [0, 3, 1],
+]
+
+b = [1, -1]
+
+y = [
+    sum(w * value for w, value in zip(row, x, strict=True)) + bias
+    for row, bias in zip(W, b, strict=True)
+]
+
+print(y)
+```
+
+```text title="Output"
+[9, 5]
+```
+
+You can check both outputs by hand.
+
+```text
+First  = 1*2 + 0*1 + 2*3 + 1 = 9
+Second = 0*2 + 3*1 + 1*3 - 1 = 5
+```
+
+Strictly speaking, `Wx + b` is an **affine transformation** when the bias is nonzero. Machine learning libraries commonly call this a linear layer.
+
+### A batch of inputs
+
+A **batch** is a group of examples processed together. You usually put one example in each row of a matrix X.
+
+With examples as rows, a convenient formula is `Y = XW + b`. Here W stores one output's weights per column.
+
+That changes the orientation of W from the single-column-vector formula. To reuse the exact same weights from the previous example, transpose its weight matrix.
+
+```text
+Single column input:
+W: (2, 3)
+x: (3, 1)
+
+Batch with examples as rows:
+X: (batch_size, 3)
+W: (3, 2)
+```
+
+The following example uses the batch convention.
+
+```python
+X = [
+    [2, 1, 3],
+    [1, 0, 2],
+]
+
+W = [
+    [1, 0],
+    [0, 3],
+    [2, 1],
+]
+
+b = [1, -1]
+
+columns = list(zip(*W, strict=True))
+
+Y = [
+    [
+        sum(a * w for a, w in zip(row, col, strict=True)) + bias
+        for col, bias in zip(columns, b, strict=True)
+    ]
+    for row in X
+]
+
+print(Y)
+```
+
+```text title="Output"
+[[9, 5], [6, 1]]
+```
+
+The same bias vector is added to every output row. Applying a smaller array across compatible dimensions like this is called **broadcasting**.
+
+Built-in Python lists require you to write that operation yourself. Adding two lists with `+` would concatenate them.
+
+### Counting parameters
+
+A layer with 3 inputs and 2 outputs has 6 weights and 2 biases. That gives 8 trainable parameters.
+
+For `n` inputs and `p` outputs, the count is `n * p + p` when the layer includes a bias.
+
+| Inputs | Outputs | Weights | Biases | Total |
+|---:|---:|---:|---:|---:|
+| 3 | 2 | 6 | 2 | 8 |
+| 128 | 64 | 8,192 | 64 | 8,256 |
+| 768 | 768 | 589,824 | 768 | 590,592 |
+
+<KeyIdea>The batch size does not change the number of parameters.</KeyIdea>
+
+Every example uses the same weights and biases.
+
+### Why two linear layers can collapse into one
+
+Consider two layers using column vectors. Feed the output of the first directly into the second.
+
+```text
+h = W1 x + b1
+y = W2 h + b2
+```
+
+Substitute the first expression into the second and expand it.
+
+```text
+y = W2 (W1 x + b1) + b2
+y = (W2 W1)x + (W2 b1 + b2)
+```
+
+The product `W2 W1` is another weight matrix. The expression `W2 b1 + b2` is another bias vector.
+
+The entire calculation can therefore be written as one affine layer. A narrow intermediate layer can restrict the rank of the combined weights, but it still gives an affine operation.
+
+Neural networks often put a nonlinear function between layers. One simple example is ReLU, which returns `max(0, x)` for each component.
+
+```python
+values = [-3, 2, -1, 5]
+activated = [max(0, x) for x in values]
+
+print(activated)
+```
+
+```text title="Output"
+[0, 2, 0, 5]
+```
+
+With a nonlinear operation between the layers, you generally cannot combine them into one weight matrix and bias. The network can represent a wider range of relationships.
+
+## 19.12 The cost of matrix multiplication
+
+Multiplying a matrix of shape `(m, n)` by one of shape `(n, p)` produces `m * p` output cells.
+
+Each cell requires a dot product of length `n`. The usual algorithm performs `m * n * p` multiplications and `m * p * (n - 1)` additions to combine the products.
+
+For the help desk, the arithmetic grows quickly as you add documents.
+
+| Queries | Components | Documents | Multiplications |
+|---:|---:|---:|---:|
+| 200 | 384 | 6 | 460,800 |
+| 200 | 384 | 10,000 | 768,000,000 |
+| 200 | 384 | 100,000 | 7,680,000,000 |
+
+Writing the calculation as one matrix product makes it easier to use optimized implementations. The basic arithmetic count remains the same.
+
+### Memory
+
+A `float32` value occupies four bytes. A densely stored matrix with `m` rows and `n` columns therefore needs `4 * m * n` bytes for its values.
+
+```python
+queries = 200
+documents = 100_000
+dimensions = 384
+
+document_bytes = documents * dimensions * 4
+score_bytes = queries * documents * 4
+
+print(document_bytes / 1_000_000, "MB")
+print(score_bytes / 1_000_000, "MB")
+```
+
+```text title="Output"
+153.6 MB
+80.0 MB
+```
+
+These figures use decimal megabytes. They exclude temporary storage, metadata and any additional copies.
+
+A Python list of lists uses more memory. It stores references to Python objects, and each list has its own bookkeeping data.
+
+Notice that the score matrix alone takes 80 MB in packed `float32` storage. If you only need three matches per query, keeping every score at the same time may be unnecessary.
+
+### Why numerical libraries and GPUs are faster
+
+A Python loop handles interpreter instructions and Python objects for each arithmetic operation. A numerical library can store values of the same type in a contiguous block of memory and run compiled loops over them.
+
+Optimized implementations work on small blocks of a matrix. This helps them reuse data that is already close to the processor in its cache.
+
+Modern CPUs can apply one instruction to several numbers at once. GPUs have many processing units that can work on different parts of a matrix product in parallel.
+
+Hardware also has costs. Moving data to a GPU takes time, and a small calculation may leave much of the device idle.
+
+For a real application, measure the whole operation. Include data preparation, transfers, multiplication and selection of the final results.
+
+## 19.13 Project: batch search for the help desk
+
+Priya wants to submit a group of questions and get up to three useful matches for each one. If every score is too low, the search should report that it found no good match.
+
+You will build the search around a single matrix product for the entire batch.
+
+Use three-component vectors so you can check the results by hand. The six saved documents cover passwords, payments and delivery.
+
+| Document | Vector |
+|---|---|
+| Reset password | `[1, 0, 0]` |
+| Unlock account | `[4, 3, 0]` |
+| Download invoice | `[0, 1, 0]` |
+| Payment failed | `[0, 4, 3]` |
+| Track delivery | `[0, 0, 1]` |
+| Change address | `[3, 0, 4]` |
+
+These are invented teaching vectors. A real embedding model supplies the components, and individual components usually have no simple topic label.
+
+### Decide the search behaviour
+
+The index will store document names and normalised document rows in transposed form. Each search will normalise the incoming rows and multiply them by that stored matrix.
+
+For each query, keep scores at or above the threshold. Sort them from highest to lowest and return at most `k` matches. Equal scores will keep the original document order.
+
+An empty result list means no good match. The calling application can decide how to display that outcome.
+
+The example uses a threshold of `0.75`. In a deployed system, choose this value using representative queries with known relevant answers. A cosine similarity of `0.75` does not mean a 75% probability of correctness.
+
+### The search module
+
+The search uses only the standard library.
+
+```python title="batch_search.py"
+from dataclasses import dataclass
+from math import hypot, isfinite
+
+
+type Vector = list[float]
+type Matrix = list[Vector]
+type Match = tuple[str, float]
+
+
+@dataclass
+class SearchIndex:
+    names: list[str]
+    documents_t: Matrix
+    dimensions: int
+
+
+def shape(A: Matrix) -> tuple[int, int]:
+    if not A or not A[0]:
+        raise ValueError("Expected a non-empty matrix")
+
+    width = len(A[0])
+
+    for i, row in enumerate(A):
+        if len(row) != width:
+            raise ValueError(
+                f"Row {i} has length {len(row)}, expected {width}"
+            )
+
+    return len(A), width
+
+
+def unit(v: Vector) -> Vector:
+    length = hypot(*v)
+
+    if length == 0 or not isfinite(length):
+        raise ValueError("Vector needs a finite, nonzero length")
+
+    return [value / length for value in v]
+
+
+def transpose(A: Matrix) -> Matrix:
+    shape(A)
+    return [list(col) for col in zip(*A, strict=True)]
+
+
+def dot(a: Vector, b: Vector) -> float:
+    return sum(x * y for x, y in zip(a, b, strict=True))
+
+
+def matmul(A: Matrix, B: Matrix) -> Matrix:
+    m, n = shape(A)
+    k, p = shape(B)
+
+    if n != k:
+        raise ValueError(
+            f"Incompatible shapes {(m, n)} and {(k, p)}"
+        )
+
+    columns = transpose(B)
+
+    return [
+        [dot(row, col) for col in columns]
+        for row in A
+    ]
+
+
+def build_index(names: list[str], documents: Matrix) -> SearchIndex:
+    count, dimensions = shape(documents)
+
+    if len(names) != count:
+        raise ValueError("Expected one name per document")
+
+    normalized = [unit(row) for row in documents]
+
+    return SearchIndex(
+        names=names.copy(),
+        documents_t=transpose(normalized),
+        dimensions=dimensions,
+    )
+
+
+def top_matches(
+    names: list[str],
+    scores: Vector,
+    k: int,
+    threshold: float,
+) -> list[Match]:
+    matches = [
+        (name, score)
+        for name, score in zip(names, scores, strict=True)
+        if score >= threshold
+    ]
+
+    matches.sort(key=lambda match: match[1], reverse=True)
+    return matches[:k]
+
+
+def batch_search(
+    index: SearchIndex,
+    queries: Matrix,
+    k: int = 3,
+    threshold: float = 0.75,
+) -> list[list[Match]]:
+    if k < 1:
+        raise ValueError("k must be positive")
+
+    if not -1 <= threshold <= 1:
+        raise ValueError("Threshold must be between -1 and 1")
+
+    if not queries:
+        return []
+
+    _, dimensions = shape(queries)
+
+    if dimensions != index.dimensions:
+        raise ValueError(
+            f"Expected {index.dimensions} query components, "
+            f"received {dimensions}"
+        )
+
+    Q = [unit(row) for row in queries]
+    scores = matmul(Q, index.documents_t)
+
+    return [
+        top_matches(index.names, row, k, threshold)
+        for row in scores
+    ]
+
+
+NAMES = [
+    "Reset password",
+    "Unlock account",
+    "Download invoice",
+    "Payment failed",
+    "Track delivery",
+    "Change address",
+]
+
+DOCUMENTS = [
+    [1, 0, 0],
+    [4, 3, 0],
+    [0, 1, 0],
+    [0, 4, 3],
+    [0, 0, 1],
+    [3, 0, 4],
+]
+
+QUERIES = [
+    [2, 0, 0],
+    [0, 3, 0],
+    [0, 0, 5],
+    [-1, -1, -1],
+]
+
+
+if __name__ == "__main__":
+    index = build_index(NAMES, DOCUMENTS)
+    results = batch_search(index, QUERIES, k=2)
+
+    for i, matches in enumerate(results, start=1):
+        print(f"Query {i}")
+
+        if not matches:
+            print("  No good match")
+
+        for name, score in matches:
+            print(f"  {name}: {score:.2f}")
+```
+
+```bash
+python batch_search.py
+```
+
+```text title="Output"
+Query 1
+  Reset password: 1.00
+  Unlock account: 0.80
+Query 2
+  Download invoice: 1.00
+  Payment failed: 0.80
+Query 3
+  Track delivery: 1.00
+  Change address: 0.80
+Query 4
+  No good match
+```
+
+### The tests
+
+The first test runs the old loop beside the new product. If they ever disagree, one of them is wrong.
+
+```python title="test_batch_search.py"
+import pytest
+
+from batch_search import (
+    DOCUMENTS,
+    NAMES,
+    QUERIES,
+    batch_search,
+    build_index,
+    dot,
+    unit,
+)
+
+
+def test_matches_original_loop():
+    index = build_index(NAMES, DOCUMENTS)
+    actual = batch_search(index, QUERIES, k=2)
+
+    expected = []
+
+    for query in QUERIES:
+        query_unit = unit(query)
+        matches = []
+
+        for name, document in zip(NAMES, DOCUMENTS, strict=True):
+            score = dot(query_unit, unit(document))
+            if score >= 0.75:
+                matches.append((name, score))
+
+        matches.sort(key=lambda match: match[1], reverse=True)
+        expected.append(matches[:2])
+
+    assert len(actual) == len(expected)
+
+    for found, wanted in zip(actual, expected, strict=True):
+        assert len(found) == len(wanted)
+
+        for a, b in zip(found, wanted, strict=True):
+            assert a[0] == b[0]
+            assert a[1] == pytest.approx(b[1])
+
+
+def test_top_k_and_threshold():
+    index = build_index(NAMES, DOCUMENTS)
+
+    assert batch_search(index, [[1, 0, 0]], k=1) == [
+        [("Reset password", 1.0)]
+    ]
+
+    assert batch_search(index, [[-1, -1, -1]]) == [[]]
+    assert batch_search(index, []) == []
+
+
+def test_equal_scores_keep_document_order():
+    index = build_index(["First", "Second"], [[1, 0], [2, 0]])
+
+    assert batch_search(index, [[1, 0]], k=2) == [
+        [("First", 1.0), ("Second", 1.0)]
+    ]
+
+
+@pytest.mark.parametrize(
+    "queries",
+    [
+        [[1, 2]],
+        [[0, 0, 0]],
+        [[1, 2, 3], [4, 5]],
+        [[float("nan"), 0, 0]],
+    ],
+)
+def test_invalid_queries(queries):
+    index = build_index(NAMES, DOCUMENTS)
+
+    with pytest.raises(ValueError):
+        batch_search(index, queries)
+```
+
+```bash
+python -m pytest -q
+```
+
+```text title="Example output"
+.......                                                        [100%]
+7 passed in 0.03s
+```
+
+### What happens during a search
+
+The stored document matrix starts with shape `(6, 3)`. After normalisation and transposition, the index holds a matrix of shape `(3, 6)`.
+
+The four incoming queries form a matrix of shape `(4, 3)`. The multiplication produces `(4, 6)`, giving each query six scores.
+
+The first query becomes `[1, 0, 0]`. Its score against the normalised unlock-account vector `[0.8, 0.6, 0]` is `0.8`.
+
+The fourth query points away from all six documents. Every score falls below the threshold, so the result for that query is an empty list.
+
+### What the tests protect
+
+The comparison with the loop is the most useful test. It checks that the matrix product kept both the meaning and the order of the results.
+
+The other tests cover the result limit, a missing match, an empty batch, ties, incorrect dimensions, ragged rows, zero vectors and invalid floating-point values.
+
+For a larger application, also test invalid index construction, threshold boundaries and document updates.
+
+### Where the implementation spends time
+
+The saved rows are normalised once. The teaching implementation of `matmul` still creates a temporary list of columns for its right operand on every call.
+
+For a pure Python search, you could avoid that extra copy by keeping normalised documents as rows and iterating over them directly. The matrix interface becomes more valuable when you move to an optimized numerical library.
+
+The project also sorts every qualifying match. For a large collection and a small `k`, [heapq.nlargest](/docs/phase-02/mathematics-for-ai/vectors#why-use-a-heap) can select the best results without sorting the entire collection.
+
+Finally, the search stores every score before selecting matches. Splitting queries into smaller batches can reduce peak memory while preserving the results.
+
+## 19.14 Common mistakes and debugging
+
+A matrix program can produce perfectly valid numbers for the wrong calculation. Shapes catch many mistakes, but you also need to know what each row and column means.
+
+| Mistake | What you might see | How to check it |
+|---|---|---|
+| Swapped shapes | A dimension error during multiplication | Write both shapes and compare the inner numbers |
+| Transposing a square input by mistake | The shapes still work, but the answers change | Test with a nonsymmetric matrix whose expected result you know |
+| Using element-wise multiplication | Matching entries get multiplied without any sums | Calculate one expected cell as a row dot column |
+| Creating shared rows | Editing one row changes several rows | Check `A[0] is A[1]` and use a comprehension |
+| Mixing row and column conventions | Outputs have the wrong meaning or require unexpected transposes | Label each axis with its meaning |
+| Forgetting normalisation | Longer vectors can receive larger scores | Check that every unit row has length close to 1 |
+| Using ordinary `zip` on unequal inputs | Some components disappear silently | Validate shapes and use `strict=True` |
+| Comparing floats with exact equality | A test fails over a tiny rounding difference | Use `math.isclose` with suitable tolerances |
+
+### A square matrix can hide a transpose bug
+
+A two by two matrix and its transpose both have shape `(2, 2)`. Shape checks cannot tell you which one was intended.
+
+```python
+A = [[1, 2], [3, 4]]
+AT = [list(col) for col in zip(*A, strict=True)]
+x = [1, 0]
+
+for matrix in (A, AT):
+    result = [
+        sum(a * b for a, b in zip(row, x, strict=True))
+        for row in matrix
+    ]
+    print(result)
+```
+
+```text title="Output"
+[1, 3]
+[1, 2]
+```
+
+The input `[1, 0]` selects the first column. If you know where that basis vector should go, you can detect the error immediately.
+
+During development, choose small test matrices with distinct entries and unequal dimensions where possible. A grid of identical numbers can hide several different bugs.
+
+## 19.15 Practical exercises
+
+### Reading and calculating
+
+**Exercise 1.** Consider the following matrix.
+
+```text
+A = [ 3  8  1  7 ]
+    [ 4  2  9  5 ]
+    [ 6  0  3  2 ]
+```
+
+What is its shape? What is `A_23` using mathematical indices starting at 1? Write the Python expression that reads the same element.
+
+**Exercise 2.** Find the transpose of the following matrix by hand. Then write Python code to check your answer.
+
+```text
+A = [ 1  4  7 ]
+    [ 2  5  8 ]
+```
+
+<Question ask="Solution for exercise 2">
+
+Each column becomes a row. The shape changes from `(2, 3)` to `(3, 2)`.
+
+```python
+A = [[1, 4, 7], [2, 5, 8]]
+
+AT = [list(col) for col in zip(*A, strict=True)]
+
+print(AT)
+```
+
+```text title="Output"
+[[1, 2], [4, 5], [7, 8]]
+```
+
+</Question>
+
+**Exercise 3.** Calculate `Ax` using row dot products. Then calculate it again as a weighted sum of columns.
+
+```text
+A = [ 2  1 ]
+    [ 3  4 ]
+
+x = [5, 2]
+```
+
+<Question ask="Solution for exercise 3">
+
+For the row view, take two dot products.
+
+```text
+First output  = 2*5 + 1*2 = 12
+Second output = 3*5 + 4*2 = 23
+```
+
+For the column view, multiply the first column by 5 and the second by 2.
+
+```text
+5 * [2, 3] = [10, 15]
+2 * [1, 4] = [ 2,  8]
+
+Sum        = [12, 23]
+```
+
+Both views give `[12, 23]`.
+
+</Question>
+
+**Exercise 4.** Find the shape and every element of `AB`.
+
+```text
+A = [ 1  2  3 ]       B = [ 1  0 ]
+    [ 4  5  6 ]           [ 0  1 ]
+                          [ 1  1 ]
+```
+
+<Question ask="Solution for exercise 4">
+
+The shapes are `(2, 3)` and `(3, 2)`. The inner dimensions match, and the result has shape `(2, 2)`.
+
+Calculate the four dot products.
+
+```text
+First row, first column   = 1*1 + 2*0 + 3*1 = 4
+First row, second column  = 1*0 + 2*1 + 3*1 = 5
+Second row, first column  = 4*1 + 5*0 + 6*1 = 10
+Second row, second column = 4*0 + 5*1 + 6*1 = 11
+```
+
+The result is the following matrix.
+
+```text
+AB = [  4   5 ]
+     [ 10  11 ]
+```
+
+</Question>
+
+### Choosing and checking
+
+**Exercise 5.** You have three matrices with these shapes.
+
+```text
+A: (100, 20)
+B: (20, 50)
+C: (50, 5)
+```
+
+Count the multiplications required for `(AB)C` and `A(BC)`. Which grouping uses fewer multiplications? Which produces the smaller intermediate matrix?
+
+**Exercise 6.** Find the inverse of A. Decide whether B has an inverse.
+
+```text
+A = [ 3  1 ]       B = [ 2  4 ]
+    [ 2  1 ]           [ 3  6 ]
+```
+
+<Question ask="Solution for exercise 6">
+
+The determinant of A is `3*1 - 1*2 = 1`. Swap the diagonal entries, change the signs of the other two entries and divide by 1.
+
+```text
+A^-1 = [  1  -1 ]
+       [ -2   3 ]
+```
+
+Check the result by multiplying A by its inverse.
+
+```text
+[ 3  1 ] [  1  -1 ]   [ 1  0 ]
+[ 2  1 ] [ -2   3 ] = [ 0  1 ]
+```
+
+The determinant of B is `2*6 - 4*3 = 0`. Its second column is twice its first, so B has no inverse.
+
+</Question>
+
+### Layers and search
+
+**Exercise 7.** A neural network layer takes 512 input components and produces 256 output components. It has a bias for every output.
+
+How many trainable parameters does the layer have? If you freeze it and train a rank-4 update to its weight matrix, how many trainable numbers do the two update factors contain?
+
+**Exercise 8.** Extend the project tests with a query whose best document has a score exactly equal to the threshold.
+
+Check that the document is included. Then increase the threshold slightly and check that the document disappears.
+
+Choose vectors that make the expected score easy to calculate. Also test what happens when `k` is larger than the number of saved documents.
+
+## 19.16 Challenge: search within a memory limit
+
+Your help desk now has 100,000 documents. A customer sends 2,000 queries, and you have a 40 MB budget for the temporary score matrix.
+
+Assume packed `float32` storage and decimal megabytes for the calculation. Work out how many query rows fit in one score matrix.
+
+Write a function that accepts a search index, a list of queries and a maximum batch size. Process each group with `batch_search` and return the combined results in the original query order.
+
+Use a small collection to test your function against a single call to `batch_search`. Include a final batch that is smaller than the others, an empty input and a batch size of one.
+
+The Python list implementation uses more than four bytes per score. Treat the calculation as a budget for a future packed numerical implementation. For a real memory limit, also account for temporary copies and storage outside the score matrix.
+
+## 19.17 Further reading
+
+- [Python documentation: Built-in functions](https://docs.python.org/3/library/functions.html#zip) explains `zip`, argument unpacking and strict length checking.
+- [Python FAQ: How do I create a multidimensional list?](https://docs.python.org/3/faq/programming.html#how-do-i-create-a-multidimensional-list) explains shared references and independent rows.
+- [3Blue1Brown: Essence of linear algebra](https://www.3blue1brown.com/?topic=linear-algebra) gives a visual introduction to transformations, matrix multiplication, determinants and rank.
+- [MIT OpenCourseWare: Linear Algebra](https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/) develops the mathematics in more depth, including systems of equations and independent columns.
+- [LoRA: Low-Rank Adaptation of Large Language Models](https://arxiv.org/abs/2106.09685) is the original paper describing the low-rank adaptation method.
+- [NumPy documentation: Matrix multiplication](https://numpy.org/doc/stable/reference/generated/numpy.matmul.html) describes the matrix multiplication operation you will encounter in the next module.
+
+## 19.18 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="What does a shape of (12, 5) mean?">
+  The matrix has 12 rows and 5 columns.
+</Question>
+<Question ask="What shape does its transpose have?">
+  The transpose has shape `(5, 12)`.
+</Question>
+<Question ask="When can you add two matrices directly, element by element?">
+  When they have the same shape.
+</Question>
+<Question ask="What is the shape of (7, 3) times (3, 9)?">
+  The result has shape `(7, 9)`.
+</Question>
+<Question ask="How do you calculate one cell of a matrix product?">
+  Take the dot product of the corresponding row from the left matrix and column from the right matrix.
+</Question>
+<Question ask="Why does Q D^T calculate cosine similarities for unit rows?">
+  Each cell is a dot product between two unit vectors, so both lengths in the cosine denominator are 1.
+</Question>
+<Question ask="Does changing the order of two matrices preserve their product?">
+  Generally, no. Changing the grouping of compatible products preserves the mathematical result when you keep the operand order.
+</Question>
+<Question ask="When does a two by two matrix have an inverse?">
+  When its determinant `a*d - b*c` is nonzero.
+</Question>
+<Question ask="What limits the rank of a product shaped (1000, 8) times (8, 1000)?">
+  The intermediate space has eight dimensions, so the product has rank at most 8.
+</Question>
+<Question ask="Why do neural networks use nonlinear functions between linear layers?">
+  Without them, consecutive affine layers can be combined into a single affine transformation.
+</Question>
+
+You can now describe how a layer turns inputs into outputs. Training also needs a way to measure how the output changes when you adjust a weight. That is what derivatives do, and they are the subject of the next chapter.
