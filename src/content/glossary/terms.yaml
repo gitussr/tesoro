@@ -1337,6 +1337,36 @@ out-of-fold-prediction:
   learn: phase-02/machine-learning-engineering/validation#out-of-fold-predictions
   related: [cross-validation, target-encoding]
 
+artefact:
+  term: Artefact
+  definition: "A file that a run uses or produces, such as a model, a table of predictions or a chart."
+  learn: phase-02/machine-learning-engineering/experiment-tracking#3312-artefacts
+  related: [experiment-run, content-addressing]
+
+content-addressing:
+  term: Content addressing
+  definition: "Storing a file under the hash of its content. The same content is stored once, and a changed file no longer fits its name."
+  learn: phase-02/machine-learning-engineering/experiment-tracking#store-files-by-content
+  related: [artefact, model-registry]
+
+experiment-run:
+  term: Run (experiment)
+  definition: "One execution of an experiment, with its data, settings, code, environment and results. A finished run is never changed."
+  learn: phase-02/machine-learning-engineering/experiment-tracking#332-what-is-a-run
+  related: [artefact, random-seed]
+
+model-registry:
+  term: Model registry
+  definition: "A list of approved model versions that says which one is live, where it came from and who approved it."
+  learn: phase-02/machine-learning-engineering/experiment-tracking#3313-a-model-registry
+  related: [experiment-run, rollback]
+
+random-seed:
+  term: Random seed
+  definition: "A number that fixes the choices of a random generator, so that a run can be repeated."
+  learn: phase-02/machine-learning-engineering/experiment-tracking#337-randomness-belongs-in-the-record
+  related: [experiment-run, bootstrap]
+
 # ---------- Deep learning ----------
 
 backpropagation:

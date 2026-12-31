@@ -1,0 +1,1845 @@
+---
+title: Experiment Tracking
+description: Record what you tried, what went into it and what came out. Repeat a result, compare runs fairly, promote a model with evidence and trace a prediction back to its source.
+chapter: 33
+difficulty: intermediate
+studyTime: 6–8 hours
+prerequisites: [Chapter 32]
+tags: [experiment tracking, reproducibility, model registry, sqlite, scikit-learn]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Record a run so that another person can repeat it.
+- Give data, settings, code and environment an identity.
+- Tell a real improvement from the luck of a seed.
+- Compare runs case by case, on the same evaluation set.
+- Keep runs in a database and files in a store that notices changes.
+- Promote a model with evidence, and trace a prediction back to it.
+- Track prompts, models and judges in LLM work.
+
+You should know paired intervals from [Chapter 29](/docs/phase-02/machine-learning-fundamentals/metrics), manifests, golden files and rollback from [Chapter 31](/docs/phase-02/machine-learning-engineering/pipelines), and trial budgets from [Chapter 32](/docs/phase-02/machine-learning-engineering/validation).
+
+## 33.1 Problem first
+
+Three weeks ago, Amit trained a model that caught 86% of urgent help desk tickets. The team wants to put it into service.
+
+The notebook has changed since then. Somebody replaced the data export. There are seven saved models, including one called `final_v2_new.joblib`.
+
+Amit remembers trying a higher weight for urgent tickets. He cannot remember whether the model that scored 0.86 used it. He is also unsure which tickets went into the calculation.
+
+The model might be excellent. Nobody can repeat the result, so nobody can ship it.
+
+Now suppose you work on an LLM service. You change a prompt and the cost of routing requests falls by 12%. Three weeks later, you discover that the provider changed the underlying model during the experiment.
+
+How much of the saving came from your prompt?
+
+Experiment tracking gives you the evidence to answer questions like these. You keep a record of what you tried, what went into it and what came out.
+
+<KeyIdea>A result that nobody can repeat is a rumour.</KeyIdea>
+
+The useful time to start keeping that record is before the first experiment.
+
+## 33.2 What is a run?
+
+A **run** is one execution of a piece of work, with particular inputs, settings, code, environment and results.
+
+Training a model is a run. Evaluating a saved model against a new collection of tickets can also be a run.
+
+Keep four terms separate.
+
+| Term | Meaning | Example |
+|---|---|---|
+| Experiment | A question you want to answer | Does message length help detect urgent tickets? |
+| Trial | One proposed configuration | Include length and use a tree of depth 4 |
+| Run | One execution | Train that configuration with model seed 17 |
+| Model version | An identified model entered into a registry | Ticket classifier version 12 |
+
+A trial might have five runs with different seeds. An experiment might contain twenty trials. Several runs might produce useful evidence without producing a model that enters the registry.
+
+<Diagram
+  code={`flowchart TD
+  E["Experiment: does a deeper tree help?"] -->|"has several"| T["Trial: depth 6"]
+  T -->|"has several"| R["Run: depth 6, seed 2"]
+  R -->|"one is approved"| V["Model version 12"]`}
+  caption="From one question to one version."
+  description="A chain of four. An experiment asks whether a deeper tree helps and has several trials, such as depth 6. A trial has several runs, such as depth 6 with seed 2. One approved run becomes model version 12."
+/>
+
+### Write down the question first
+
+Before training, Priya records the following.
+
+| Field | Entry |
+|---|---|
+| Question | Does adding attachment count improve urgent ticket detection? |
+| Expectation | Recall will rise because urgent tickets often include screenshots |
+| Primary measure | Recall for urgent tickets |
+| Guardrail | Precision must stay at or above 0.75 |
+| Comparison | Current pipeline without attachment count |
+| Evaluation | Ticket evaluation set v4 |
+
+An expectation gives you something to investigate when the result surprises you. Perhaps attachments help with technical tickets and hurt with billing tickets.
+
+Writing this down also makes it harder to quietly change the question after seeing the scores.
+
+### Preserve the facts
+
+Treat a completed run as a fact. Never replace yesterday's settings or results with today's corrections.
+
+<KeyIdea>A finished run is a fact. Correct it with a new run, never with an eraser.</KeyIdea>
+
+If you discover a mistake, record why the result is invalid and make a new run. Link the correction to the original.
+
+A run can acquire new events as it progresses. Its history should remain intact.
+
+## 33.3 What to record
+
+You need enough information to repeat the work and understand the comparison.
+
+| Part | Record | Failure it prevents |
+|---|---|---|
+| Data | Snapshot identifier, hash, row selection, split membership, evaluation set version | Training or scoring on different tickets without noticing |
+| Code | Commit, local changes, entry point, feature and metric implementations | Running a later implementation by mistake |
+| Settings | Resolved parameters, seeds, thresholds, training limits | Guessing which defaults or settings were used |
+| Environment | Python and library versions, dependency lock, relevant hardware and runtime details | Missing a change in numerical or library behaviour |
+| Results | Status, metrics, slice results, predictions, artefact references, failure details | Losing evidence or comparing scores without context |
+
+Give each run an identifier. Record its experiment, author, start and finish times, and any parent run from which it was resumed.
+
+Record the **resolved settings**. If a configuration file leaves out the tree depth and your application supplies 6, record 6.
+
+### What to leave out
+
+A tracking system often has more readers than the original training system. Decide what those readers should be able to see.
+
+- Keep passwords, access tokens and connection strings out of the log.
+- Avoid copying private ticket messages into parameters, charts or error reports.
+- Use opaque case identifiers in prediction tables. Restrict access to the tables themselves.
+- Save a trained model as an artefact. You rarely need a separate database entry for every weight.
+- Avoid collecting every environment variable. Many contain credentials.
+
+<Callout type="warning" title="A log is read by more people than you think">
+  Never write passwords, keys or private messages into a run. Once they are in the log, treat them as leaked.
+</Callout>
+
+An exception message can contain an entire input row. A failed run needs the same privacy checks as a successful one.
+
+## 33.4 A run log in thirty lines
+
+Start with a file in which each line is a complete JSON object. This format is called **JSON Lines**, often written as `.jsonl`.
+
+Append an event when a run starts and another when it finishes or fails.
+
+```python
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pandas as pd
+
+
+def record(
+    path: Path, run: str, status: str, **fields: object
+) -> None:
+    if status not in {"running", "finished", "failed"}:
+        raise ValueError("Unknown status")
+    event = {"run": run, "status": status, **fields}
+    line = json.dumps(event, sort_keys=True, allow_nan=False)
+    with path.open("a", encoding="utf-8") as file:
+        file.write(line + "\n")
+
+
+with TemporaryDirectory() as directory:
+    path = Path(directory) / "runs.jsonl"
+    record(path, "A", "running", depth=3)
+    record(path, "A", "finished", recall=0.82)
+    record(path, "B", "running", depth=5)
+    record(path, "B", "failed", error="Invalid feature")
+    events = pd.read_json(path, lines=True)
+    latest = events.drop_duplicates("run", keep="last")
+    for row in latest.itertuples():
+        print(row.run, row.status)
+    print(f"Events: {len(events):d}")
+```
+
+```text title="Output"
+A finished
+B failed
+Events: 4
+```
+
+Opening the file with `"a"` appends to it. Sorting keys makes individual records easier to compare. `allow_nan=False` catches non-finite numbers that standard JSON cannot represent.
+
+The last event tells you the current status. You still need the earlier events to recover the training settings.
+
+Keep failed runs. If every trial with a particular feature fails, that is useful evidence.
+
+A process killed halfway through training may leave a run marked `running`. A larger tracker can record periodic signs of life and flag runs that have stopped reporting.
+
+<KeyIdea>Keep the failed runs. They show how much you really searched.</KeyIdea>
+
+This first log assumes one writer. It also assumes that events arrive in order and that the writer supplies valid transitions.
+
+## 33.5 The identity of data and settings
+
+A file name tells you where to look. A hash helps you check what you found.
+
+Python's `hashlib` can produce a SHA-256 digest of a sequence of bytes. Identical bytes always produce the same digest.
+
+### File identity and content identity
+
+Two exports can describe the same tickets and have different bytes.
+
+```python
+import csv
+import hashlib
+import io
+import json
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def content_digest(data: bytes) -> str:
+    rows = csv.DictReader(io.StringIO(data.decode("utf-8")))
+    records = sorted(rows, key=lambda row: row["ticket"])
+    content = json.dumps(
+        records, sort_keys=True, separators=(",", ":")
+    )
+    return digest(content.encode("utf-8"))
+
+
+first = b"ticket,length\nA,40\nB,80\n"
+second = b"ticket,length\r\nB,80\r\nA,40\r\n"
+
+print("Same bytes:", digest(first) == digest(second))
+print("Same content:", content_digest(first) == content_digest(second))
+```
+
+```text title="Output"
+Same bytes: False
+Same content: True
+```
+
+The second export has different line endings and row order. The content calculation ignores both.
+
+That choice needs a contract. Here the ticket IDs are unique, all values are strings and row order has no meaning.
+
+For a time series, sorting away the original order might hide an important difference. For a numeric field, you must decide whether `40` and `40.0` mean the same thing.
+
+A byte hash is simple and strict. A content hash can survive harmless changes to an export, at the cost of maintaining another piece of code.
+
+For large files, feed the hash in chunks using `hashlib.file_digest` or repeated calls to `update`. You need not load the whole export into memory.
+
+### Canonical settings
+
+Settings have a similar problem. Two dictionaries can contain the same values in different orders.
+
+Choose one representation before hashing them.
+
+```python
+import hashlib
+import json
+
+
+def identity(value: object) -> str:
+    encoded = json.dumps(
+        value,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+a = {"depth": 4, "weight": 1.5}
+b = {"weight": 1.5, "depth": 4}
+
+key = identity({"data": "snapshot-8", "settings": a, "code": "abc123"})
+previous = {key: "run-17"}
+
+other = identity({"data": "snapshot-8", "settings": b, "code": "abc123"})
+
+print("Same settings:", identity(a) == identity(b))
+print("Previous run:", previous[other])
+print("Same number encoding:", identity(1) == identity(1.0))
+```
+
+```text title="Output"
+Same settings: True
+Previous run: run-17
+Same number encoding: False
+```
+
+This is a consistent JSON representation for these Python values. A system shared across languages may need a published canonicalisation standard and an explicit numeric schema.
+
+Avoid rounding floats for display before hashing them. Two learning rates that both print as `0.001` might be different settings.
+
+Validate and normalise types first. For a field declared as a float, you might convert both `1` and `1.0` to `1.0`.
+
+### A run key
+
+A **run key** describes work you might already have done. A **run ID** identifies one particular execution.
+
+Include everything that should distinguish two pieces of work in the key. That usually includes the data, settings, code, evaluation specification and relevant environment.
+
+If a finished run already has that key, you can reuse its result. If you deliberately repeat it, give the new execution its own ID and keep both records.
+
+<KeyIdea>A name says where to look. A hash says whether you found the same thing.</KeyIdea>
+
+A hash cannot recover a deleted dataset. You still need an accessible snapshot.
+
+## 33.6 The identity of code and environment
+
+In a Git repository, `git rev-parse HEAD` gives you the current commit. `git status --porcelain` reports changes in the working tree, including untracked files under the usual settings.
+
+A non-empty status gives you a **dirty flag**. It tells you that the commit may be insufficient to reproduce the run.
+
+The following function accepts those values directly.
+
+```python
+import platform
+from importlib.metadata import version
+
+
+def environment(commit: str, dirty: bool) -> dict[str, object]:
+    return {
+        "commit": commit,
+        "dirty": dirty,
+        "python": platform.python_version(),
+        "packages": {
+            name: version(name)
+            for name in ("numpy", "pandas", "scikit-learn")
+        },
+    }
+
+
+info = environment("a81c493", True)
+
+print("Commit:", info["commit"])
+print("Local changes:", info["dirty"])
+print(f"Packages recorded: {len(info['packages']):d}")
+```
+
+```text title="Output"
+Commit: a81c493
+Local changes: True
+Packages recorded: 3
+```
+
+For an exploratory run, you might accept a dirty working tree and save a reviewed patch and any relevant new files. For a model entering service, requiring an identifiable, committed source tree is often simpler.
+
+A dirty flag alone cannot tell you what changed.
+
+<KeyIdea>A commit describes the code in the repository, not the code that ran.</KeyIdea>
+
+### Keep a dependency lock
+
+A dependency lock file records the resolved versions of your dependencies, including indirect ones. Save the lock file or its identity with the run.
+
+The installed versions help you check whether the environment actually matched the lock.
+
+A commit does not tell you which Python interpreter executed the code, which numerical libraries were installed, how many worker threads ran or which external service answered a request.
+
+For expensive training, record the hardware type, accelerator runtime and container image digest where relevant. A container tag can move just as a file name can.
+
+## 33.7 Randomness belongs in the record
+
+Suppose Rahul reports that a new feature improved recall by 0.01. He trained each model once.
+
+How much would recall have changed if he had simply trained the original model again?
+
+Keep separate seeds for separate sources of variation.
+
+| Seed | Controls | Why keep it separate? |
+|---|---|---|
+| Split seed | Which observations enter each partition | You can keep the evaluation cases fixed |
+| Model seed | Sampling, initialisation or feature selection | You can measure training variation |
+| Bootstrap seed | Resampling for an interval | You can repeat the uncertainty calculation |
+
+If you change all three together, it becomes difficult to tell which change moved the score.
+
+### Train the same model many times
+
+Here is a deliberately small example. One ticket feature separates urgent and routine tickets perfectly. The other is much less useful.
+
+Each tree can consider only one randomly selected feature at its root. The model settings and evaluation tickets stay fixed across runs.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.metrics import recall_score
+from sklearn.tree import DecisionTreeClassifier
+
+train = np.array([
+    [20, 0], [25, 0], [30, 0], [35, 1],
+    [80, 0], [85, 1], [90, 1], [95, 1],
+])
+target = np.array([0, 0, 0, 0, 1, 1, 1, 1])
+
+evaluation = np.array([
+    [22, 0], [32, 1], [82, 0], [92, 1],
+])
+truth = np.array([0, 0, 1, 1])
+
+seeds = np.arange(40)
+scores = []
+
+for seed in seeds:
+    model = DecisionTreeClassifier(
+        max_depth=1, max_features=1, random_state=int(seed)
+    )
+    model.fit(train, target)
+    scores.append(recall_score(truth, model.predict(evaluation)))
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.scatter(seeds, scores, color="#0072B2", s=35)
+ax.axhspan(0.74, 0.75, color="#E69F00", label="Claimed gain of 0.01")
+ax.set(
+    xlabel="Model seed (integer)",
+    ylabel="Urgent ticket recall (proportion)",
+    title="Changing the seed moves recall by far more than 0.01",
+    ylim=(0.4, 1.06),
+)
+ax.legend(loc=(0.6, 0.56))
+
+fig.savefig("seed-spread.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="33/seed-spread" alt="Recall of the same model with 40 seeds. Every point lies at 0.50 or at 1.00. A thin band shows how small a claimed gain of 0.01 is." />
+
+The same settings give a recall of 0.50 or 1.00, and only the seed decides which. The orange band shows how small a gain of 0.01 is beside that spread.
+
+The example exaggerates the effect through a tiny evaluation set and a single split in each tree. A large forest will often vary much less.
+
+For a real comparison, choose a set of seeds in advance. Train both configurations with each seed and report the distribution of their differences.
+
+A useful report might give the mean, standard deviation, range and number of runs. Keep the individual scores available too.
+
+Choosing the best seed gives you another search over candidates. It usually gives a poor account of what will happen when you retrain.
+
+<KeyIdea>Report the spread of the seeds, not the best seed.</KeyIdea>
+
+### The same seed on another machine
+
+A seed controls a particular source of randomness. It cannot guarantee identical results across every machine.
+
+Parallel operations can add floating-point numbers in different orders. A library upgrade can change an algorithm. Some accelerator operations can produce different results across executions.
+
+Decide what reproducibility means for your application. You might require identical predicted classes, probabilities within a declared tolerance or a stable distribution of scores across repeated runs.
+
+## 33.8 Metrics that can be compared
+
+Riya opens the tracker and finds the following results.
+
+| Run | Model | Evaluation set | Urgent tickets | Caught | Recall |
+|---|---|---|---:|---:|---:|
+| A | Baseline | v3 | 100 | 82 | 0.82 |
+| B | New | v4 | 50 | 45 | 0.90 |
+| C | Baseline | v4 | 50 | 46 | 0.92 |
+
+Comparing A with B suggests a gain of eight percentage points. Comparing B with C shows a loss of two percentage points on the same evaluation set.
+
+An evaluation set needs an identity of its own. Record the case IDs, the labels used, the selection rules and the version of any evaluation code.
+
+A corrected label can change a score even when every case ID stays the same.
+
+<KeyIdea>Two scores can be compared only if the same cases and labels made them.</KeyIdea>
+
+### Give metrics a definition
+
+The name `recall` leaves several questions open.
+
+- Which label counts as positive?
+- Which threshold produced the decisions?
+- Are repeated customer tickets weighted separately?
+- What happens when a slice contains no positive examples?
+- Are you averaging across teams or pooling their tickets?
+
+Give your evaluation specification a version. A threshold can vary between models when that is part of the comparison, but you need to know how each threshold was chosen.
+
+### Keep predictions per case
+
+A single score loses information about which cases changed.
+
+```python
+import pandas as pd
+
+cases = pd.DataFrame({
+    "ticket": ["A", "B", "C", "D", "E", "F"],
+    "team": ["billing", "billing", "billing", "tech", "tech", "tech"],
+    "urgent": [1, 1, 0, 1, 1, 0],
+    "baseline": [1, 0, 0, 1, 1, 0],
+    "candidate": [1, 1, 0, 1, 0, 0],
+})
+
+positive = cases.loc[cases["urgent"] == 1]
+
+for team, group in positive.groupby("team", sort=True):
+    old = group["baseline"].mean()
+    new = group["candidate"].mean()
+    print(f"{team}: {old:.2f} to {new:.2f}")
+
+changed = cases["baseline"] != cases["candidate"]
+print(f"Changed decisions: {changed.sum():d}")
+```
+
+```text title="Output"
+billing: 0.50 to 1.00
+tech: 1.00 to 0.50
+Changed decisions: 2
+```
+
+Overall recall stays at 0.75. Billing improves while technical support loses an urgent ticket.
+
+Store case IDs, predictions, scores where available, the label snapshot and the fields needed for authorised slice analysis. These records let you make paired comparisons later without training again.
+
+Check for missing and duplicate IDs before joining prediction tables. An inner join can quietly discard the very cases on which a model failed.
+
+## 33.9 Comparing many runs
+
+Most trackers can sort runs by a score. The first row is tempting.
+
+It tells you little about whether a setting works consistently, whether nearby settings also work or whether the highest score belongs to an unusually expensive model.
+
+### Look across settings
+
+The following example uses an illustrative log of tree depths and validation scores. There are three executions at each depth.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+depths = np.array([2, 4, 6, 8, 10])
+scores = np.array([
+    [0.72, 0.73, 0.74],
+    [0.80, 0.81, 0.82],
+    [0.83, 0.84, 0.85],
+    [0.81, 0.84, 0.86],
+    [0.73, 0.78, 0.87],
+])
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+
+for index, row in enumerate(scores):
+    ax.scatter(
+        np.full(len(row), depths[index]),
+        row,
+        color="#0072B2",
+        label="Individual runs" if index == 0 else None,
+    )
+
+ax.plot(depths, scores.mean(axis=1), "o-", color="#009E73",
+        label="Mean recall")
+ax.axhline(0.76, color="#6B7280", linestyle="--", label="Baseline")
+ax.set(
+    xlabel="Maximum tree depth (levels)",
+    ylabel="Validation recall (proportion)",
+    title="Depth 6 has the highest mean despite the best run at 10",
+    xticks=depths,
+)
+ax.legend()
+
+fig.savefig("depth-runs.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="33/depth-runs" alt="Validation recall against tree depth, three runs per depth. The mean is highest at depth 6 with 0.84. The best single run, 0.87, is at depth 10, where the runs spread from 0.73 to 0.87." />
+
+The highest individual point belongs to depth 10. The three runs at depth 6 sit much closer together and have a higher mean.
+
+<KeyIdea>Look for a good region, not for a good row.</KeyIdea>
+
+For several settings, use parallel views. Put depth against score in one panel, minimum leaf size against score in another and training cost against score in a third.
+
+Keep the same run identifiers and colours across panels. You can then follow an interesting run through each view.
+
+A relationship in a run log can be misleading. If all deep trees also used a different set of features, the plot cannot separate those effects.
+
+### Count the trials you actually tried
+
+The best score becomes easier to obtain by luck as you try more configurations. Count distinct trials from the log, including unsuccessful attempts, and report how many produced usable scores. In the depth example there are five configurations and fifteen executions, assuming each depth is one trial. Reporting fifteen independent settings would misdescribe the search.
+
+### Build an ablation table
+
+An ablation table makes one change at a time relative to a named reference. Include the reference in the table, even when everybody thinks they remember its score.
+
+| Configuration | Recall | Precision | Recall change |
+|---|---:|---:|---:|
+| Baseline with all features | 0.84 | 0.79 | 0.00 |
+| Remove attachment count | 0.80 | 0.80 | −0.04 |
+| Remove customer plan | 0.83 | 0.78 | −0.01 |
+| Remove message length | 0.84 | 0.79 | 0.00 |
+
+Keep the evaluation cases and training procedure fixed. If you retune every configuration, label the table accordingly because you are answering a different question.
+
+## 33.10 Learning curves and checkpoints in the log
+
+A final loss of 0.38 tells you little about how training went. A sequence of losses might show that the model reached 0.38 after ten steps, then spent another hour getting nowhere.
+
+Record a metric name, value and step together. For longer runs, also record elapsed time and the amount of data processed.
+
+### Watch a run develop
+
+These are simulated validation losses for three training configurations.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+steps = np.arange(0, 101, 5)
+baseline = 0.42 + 0.48 * np.exp(-steps / 24)
+candidate = 0.30 + 0.60 * np.exp(-steps / 20)
+stalled = 0.77 + 0.13 * np.exp(-steps / 8)
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+
+ax.plot(steps, baseline, color="#6B7280", label="Baseline")
+ax.plot(steps, candidate, color="#0072B2", label="Candidate")
+ax.plot(steps[:9], stalled[:9], color="#D55E00", label="Stalled run")
+ax.scatter(40, stalled[8], color="#D55E00", s=55)
+ax.annotate("Stopped", (40, stalled[8]), xytext=(42, 0.785))
+ax.set(
+    xlabel="Training step (updates)",
+    ylabel="Validation log loss (nats per case)",
+    title="One run stalls while the candidate continues to improve",
+)
+ax.legend()
+
+fig.savefig("loss-history.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="33/loss-history" alt="Validation loss over 100 steps. The candidate falls from 0.90 to 0.30, the baseline to 0.43. A third run stays near 0.77 and is stopped at step 40." />
+
+The vermillion curve is almost flat by step 40. The blue curve continues to fall below the baseline.
+
+A stopping rule can save substantial compute when a run is clearly unpromising. Record which rule fired and at which step.
+
+Be careful with configurations that improve slowly at first. A rule based on early progress can favour fast starters.
+
+<KeyIdea>A stopping rule is part of the experiment. Write down when it fired.</KeyIdea>
+
+### How often should you write?
+
+For a small model, one record per training iteration might be cheap. In a large training job, a network request after every update can become a significant part of the workload.
+
+You might collect training loss every 100 updates, calculate validation loss every 1,000 updates and save a checkpoint every 5,000 updates.
+
+Choose the intervals according to the cost of measurement, the speed at which problems develop and how much work you can afford to lose.
+
+A checkpoint for resuming training may need the optimiser state, learning rate schedule, random generator state and position in the data. A model saved only for prediction may omit all of these.
+
+When resuming, record the parent run and checkpoint identity. Preserve the original step numbers or record how the new numbers map to them.
+
+## 33.11 From a file to a database
+
+JSON Lines works well for a small, sequential experiment. It becomes awkward when you want to find the best completed run for each dataset, join settings to metrics or coordinate several workers.
+
+Python includes SQLite. You can use transactions, constraints and SQL queries without running a separate database server.
+
+### Separate runs, parameters and metrics
+
+```python
+import sqlite3
+
+db = sqlite3.connect(":memory:")
+
+db.executescript("""
+CREATE TABLE runs (
+    id TEXT PRIMARY KEY,
+    data_version TEXT NOT NULL,
+    status TEXT NOT NULL
+);
+
+CREATE TABLE parameters (
+    run_id TEXT REFERENCES runs(id),
+    name TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (run_id, name)
+);
+
+CREATE TABLE metrics (
+    run_id TEXT REFERENCES runs(id),
+    name TEXT NOT NULL,
+    step INTEGER NOT NULL,
+    value REAL NOT NULL,
+    PRIMARY KEY (run_id, name, step)
+);
+""")
+
+with db:
+    db.executemany(
+        "INSERT INTO runs VALUES (?, ?, ?)",
+        [
+            ("baseline", "v1", "finished"),
+            ("A", "v1", "finished"),
+            ("B", "v1", "failed"),
+            ("C", "v2", "finished"),
+        ],
+    )
+    db.executemany(
+        "INSERT INTO parameters VALUES (?, 'depth', ?)",
+        [("baseline", "2"), ("A", "4"), ("B", "8"), ("C", "4")],
+    )
+    db.executemany(
+        "INSERT INTO metrics VALUES (?, 'recall', 0, ?)",
+        [("baseline", 0.78), ("A", 0.84), ("B", 0.99), ("C", 0.81)],
+    )
+
+query = """
+WITH ranked AS (
+    SELECT r.data_version, r.id, m.value,
+           ROW_NUMBER() OVER (
+               PARTITION BY r.data_version
+               ORDER BY m.value DESC, r.id
+           ) AS position
+    FROM runs AS r
+    JOIN metrics AS m ON m.run_id = r.id
+    WHERE r.status = 'finished'
+      AND m.name = 'recall' AND m.step = 0
+)
+SELECT data_version, id, value
+FROM ranked
+WHERE position = 1
+ORDER BY data_version
+"""
+
+for data, run, score in db.execute(query):
+    print(f"{data} {run} {score:.2f}")
+
+db.close()
+```
+
+```text title="Output"
+v1 A 0.84
+v2 C 0.81
+```
+
+The failed run has a recorded score of 0.99. The query correctly leaves it out.
+
+This example uses step 0 for a final summary metric. For a history of training metrics, give the steps their own meaning and distinguish final scores from intermediate ones.
+
+In an application, enable SQLite foreign key enforcement on each connection with `PRAGMA foreign_keys = ON`. Add indexes for common searches.
+
+<KeyIdea>Train outside the transaction. Write inside it.</KeyIdea>
+
+### Several writers
+
+SQLite allows several readers and serialises writes. Each worker should have its own connection and keep its write transactions short.
+
+Write-ahead logging, enabled with `PRAGMA journal_mode = WAL`, can let readers continue while a writer is active. A busy timeout helps with brief periods of contention.
+
+Do the training outside a write transaction. Holding the database lock while a forest trains would make every other writer wait.
+
+For many machines writing frequently, a database server or tracking service is usually easier to operate. A shared network folder introduces additional file-locking concerns, particularly with SQLite's write-ahead log.
+
+## 33.12 Artefacts
+
+An **artefact** is a file produced or used by a run. Models, prediction tables, charts, configuration files and checkpoints are common examples.
+
+Large artefacts usually belong outside the run database. The database holds their identities, locations and relationships to runs.
+
+### Store files by content
+
+Use a file's digest as its name. Two runs that produce exactly the same bytes can then refer to the same stored object.
+
+```python
+import hashlib
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+
+def store(folder: Path, content: bytes) -> str:
+    key = hashlib.sha256(content).hexdigest()
+    path = folder / key
+
+    try:
+        with path.open("xb") as file:
+            file.write(content)
+    except FileExistsError:
+        if path.read_bytes() != content:
+            raise ValueError("Stored content differs")
+
+    return key
+
+
+with TemporaryDirectory() as directory:
+    folder = Path(directory)
+    first = store(folder, b"ticket,prediction\nA,1\n")
+    second = store(folder, b"ticket,prediction\nA,1\n")
+    third = store(folder, b"ticket,prediction\nA,0\n")
+
+    print("First two share a file:", first == second)
+    print("Third differs:", first != third)
+    print(f"Stored files: {len(list(folder.iterdir())):d}")
+```
+
+```text title="Output"
+First two share a file: True
+Third differs: True
+Stored files: 2
+```
+
+The `"xb"` mode creates a file exclusively. This small example assumes a single writer and successful writes.
+
+A production store should publish completed objects atomically. One approach is to write a temporary file on the same filesystem, verify it and then publish it using an atomic filesystem operation.
+
+Content addressing removes duplicate bytes. It cannot recognise two equivalent models serialised differently.
+
+<KeyIdea>When the name is the hash, the file cannot change in secret.</KeyIdea>
+
+### Retention and garbage collection
+
+Suppose you keep unsuccessful training checkpoints for seven days and ordinary experiment artefacts for ninety days. A registered model might need its training evidence for much longer.
+
+Start garbage collection from every record that must survive. Follow its references to models, data snapshots, settings, prediction tables and other required objects.
+
+Mark those objects as protected. Only consider unreferenced objects for deletion, after a grace period that protects uploads still in progress.
+
+Coordinate deletion with new registrations. Otherwise a model could acquire a reference between the check and the deletion.
+
+A retired model may still be needed to investigate an old prediction. Your retention policy must account for that need alongside privacy and deletion obligations.
+
+## 33.13 A model registry
+
+A tracker answers the question, “What happened during this run?”
+
+A **model registry** answers another question, “Which identified models are available for use, and which one is serving requests?”
+
+| Version | Source run | Stage | Evaluation set | Recall |
+|---|---|---|---|---:|
+| 10 | R81 | Retired | v4 | 0.80 |
+| 11 | R94 | Live | v4 | 0.83 |
+| 12 | R107 | Candidate | v4 | 0.86 |
+
+Keep each version tied to an immutable model artefact. Changing the stage should leave that identity alone.
+
+### Promotion is a decision
+
+A promotion from candidate to live might require all of the following.
+
+1. The source run finished successfully.
+2. Both models were evaluated on the same cases under the same metric specification.
+3. The candidate improves recall by at least 0.02.
+4. Precision stays at or above 0.75 and the required slice checks pass.
+5. An authorised person approves the change.
+
+Record the approver, time, old version, new version, evidence and reason. Preserve rejected decisions as well when they matter to your process.
+
+The checks and the update of the live reference need to agree about which model is currently live. Otherwise two people can approve different candidates against the same old baseline.
+
+A database transaction can protect the registry update. Deployment to a separate serving system also needs confirmation that the intended version actually reached the workers.
+
+<KeyIdea>The checks and the switch belong in one transaction.</KeyIdea>
+
+### Trace a prediction backwards
+
+When a ticket receives a prediction, record a request identifier and the actual model version used by the serving worker.
+
+You should be able to follow this chain.
+
+```text
+Prediction P418
+    Model version 12
+        Model artefact digest
+        Training run R107
+            Data snapshot and split identities
+            Code commit and environment
+            Settings and evaluation evidence
+```
+
+The current live reference cannot tell you which version handled a request four months ago. The prediction record and deployment history can.
+
+## 33.14 Tracking tools
+
+MLflow and similar services provide a shared interface for searching runs, comparing metrics, viewing charts, storing artefacts and managing model versions.
+
+They are particularly useful when several people need to inspect the same experiments without exchanging notebooks or database files.
+
+### The same run in MLflow
+
+This example needs the `mlflow` package. It was not run for this chapter.
+
+```python
+import mlflow
+
+mlflow.set_experiment("ticket-urgency")
+
+with mlflow.start_run(run_name="attachment-count"):
+    mlflow.log_params({
+        "max_depth": 4,
+        "model_seed": 17,
+        "attachments": True,
+    })
+    mlflow.set_tag("evaluation_set", "tickets-v4")
+    mlflow.log_metric("recall", 0.86)
+    mlflow.log_metric("precision", 0.78)
+```
+
+A tracking service cannot decide whether two evaluation sets are comparable. Your application still needs to supply meaningful identities and enforce its rules.
+
+<KeyIdea>A tool stores your evidence. It does not decide what counts as evidence.</KeyIdea>
+
+Before choosing a tool, try exporting a complete experiment. Check whether you can recover the settings, metric histories, artefacts, run relationships and registry decisions without the service.
+
+Hosted services can save maintenance work. Include storage, data transfer, user licences, access controls and the location of private data in your decision.
+
+## 33.15 Tracking LLM work
+
+An LLM experiment can change even when you have no training code.
+
+Suppose your service sends simple prompts to a small model and difficult prompts to a large one. You change the routing prompt to reduce unnecessary calls to the large model.
+
+The routing prompt is now part of the configuration you need to identify.
+
+| Part | What to record |
+|---|---|
+| Prompt | Template version, system instructions, rendering code, examples |
+| Model | Provider, requested identifier, resolved snapshot if available, date of use |
+| Generation | Temperature, token limit, sampling settings, seed if supported |
+| Retrieval | Index version, embedding model, filters, number of retrieved documents |
+| Evaluation | Case set, reference answers or routes, scoring rules |
+| Judge | Judge model, prompt version, settings, human review procedure |
+| Usage | Input and output tokens, retries, cached tokens, price schedule |
+| Performance | Cost, latency, errors and timeouts per case |
+
+A change to the retrieval index can change the answer even when the prompt and model stay fixed. A change to the judge can change the score even when every answer stays fixed.
+
+### Compare two prompts case by case
+
+This fake router uses straightforward rules. It lets you practise tracking without sending requests to a provider.
+
+The token counts, latency and prices are illustrative. A real application would take usage from the provider response and measure elapsed time.
+
+```python
+import pandas as pd
+
+
+def route(prompt: str, message: str) -> str:
+    words = message.lower().split()
+    difficult = {"analyse", "compare"}
+
+    if prompt == "v2":
+        difficult = difficult | {"debug", "explain"}
+
+    return "large" if difficult.intersection(words) else "small"
+
+
+cases = [
+    ("A", "Reset password", "small"),
+    ("B", "Analyse this contract", "large"),
+    ("C", "Debug this programme", "large"),
+    ("D", "Explain this proof", "large"),
+    ("E", "Compare two reports", "large"),
+    ("F", "Explain opening hours", "small"),
+]
+
+records = []
+
+for prompt in ("v1", "v2"):
+    for case, message, expected in cases:
+        result = route(prompt, message)
+        large = result == "large"
+        records.append({
+            "case": case,
+            "prompt": prompt,
+            "model": "fake-router-2026-01",
+            "evaluation": "routes-v1",
+            "route": result,
+            "correct": int(result == expected),
+            "input_tokens": len(message.split()),
+            "output_tokens": 1,
+            "cost_pence": 5 if large else 1,
+            "latency_ms": 400 if large else 80,
+        })
+
+log = pd.DataFrame(records)
+paired = log.pivot(index="case", columns="prompt", values="correct")
+difference = paired["v2"] - paired["v1"]
+
+for prompt, group in log.groupby("prompt", sort=True):
+    accuracy = group["correct"].mean()
+    cost = group["cost_pence"].sum()
+    print(f"{prompt}: accuracy {accuracy:.2f}, cost {cost:d}p")
+
+print(f"Wins: {(difference > 0).sum():d}")
+print(f"Losses: {(difference < 0).sum():d}")
+print(f"Ties: {(difference == 0).sum():d}")
+```
+
+```text title="Output"
+v1: accuracy 0.67, cost 14p
+v2: accuracy 0.83, cost 26p
+Wins: 2
+Losses: 1
+Ties: 3
+```
+
+The new prompt fixes two mistakes and introduces another. It also nearly doubles the cost.
+
+Reading the changed cases reveals a useful detail. The word `explain` appears in both a difficult proof and a simple request for opening hours.
+
+### Look at the distribution of latency
+
+Averages can hide a small number of expensive requests. Here are simulated latency measurements for two routing configurations.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+baseline = np.array([80, 85, 90, 95, 100, 105, 110, 115, 120, 125])
+candidate = np.array([60, 65, 70, 75, 80, 85, 90, 95, 800, 1100])
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+
+for values, label, colour in [
+    (baseline, "Baseline", "#0072B2"),
+    (candidate, "Candidate", "#D55E00"),
+]:
+    ordered = np.sort(values)
+    fraction = np.arange(1, len(values) + 1) / len(values)
+    ax.step(ordered, fraction, where="post", color=colour, label=label)
+    ax.scatter(ordered, fraction, color=colour, s=22)
+
+ax.set(
+    xlabel="Request latency (ms)",
+    ylabel="Fraction of requests completed (proportion)",
+    title="The candidate is faster for most requests but has a long tail",
+    ylim=(0, 1.05),
+)
+ax.legend()
+
+fig.savefig("routing-latency.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="33/routing-latency" alt="Share of requests completed against latency. The candidate finishes 80 percent within 95 milliseconds, but its last two requests take 800 and 1,100. The baseline finishes everything within 125." />
+
+Eight candidate requests finish within 95 ms. The remaining two take much longer than any baseline request.
+
+### Repeated generations
+
+A real model may give different answers to the same prompt. Run several generations per case when that variation matters.
+
+Give each generation a repetition number. Keep the original case ID so that you can calculate a result per case before comparing prompts.
+
+<KeyIdea>In LLM work the prompt, the model, the index and the judge are all settings.</KeyIdea>
+
+Ten generations of one question do not give you ten independent questions. If you bootstrap cases, keep their repeated generations together.
+
+A provider may update the model behind a stable name. Record a dated snapshot when available, the response metadata and the date of execution.
+
+<Callout type="note" title="The same name is not the same model">
+  Write down the date and the exact identifier of every model you call. A provider can change what stands behind a name.
+</Callout>
+
+If you cannot pin the model, run competing prompts close together and interleave their requests. Keep a small reference evaluation that can reveal changes in provider behaviour.
+
+## 33.16 Project: a small experiment tracker
+
+Build a command-line tracker for the ticket classifier. You will use SQLite for run records and a content-addressed folder for artefacts.
+
+Put the application in `run_tracker.py` and its tests in `test_run_tracker.py`. Keep the application under about 350 lines.
+
+The following implementation gives you a working core to extend. It uses a decision tree, two numeric features and synthetic tickets. Accuracy is the primary measure and urgent recall is the guardrail.
+
+### The commands
+
+| Command | Behaviour |
+|---|---|
+| `run` | Train from JSON settings and record the execution |
+| `list` | Show runs, including failures |
+| `compare` | Calculate a paired interval for the difference in accuracy |
+| `promote` | Check the candidate and update the live reference atomically |
+| `verify` | Check stored hashes and reproduce live predictions |
+
+Use a dedicated working directory. The first run creates a seeded demo CSV, which subsequent runs reuse.
+
+The application below keeps the environment and code identity in the run key. It stores data snapshots alongside the model, so that replacing the working CSV does not change the evidence for an earlier run.
+
+### The program
+
+```python title="run_tracker.py"
+import argparse
+import csv
+import hashlib
+import io
+import json
+import pickle
+import platform
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import sklearn
+from sklearn.metrics import accuracy_score, recall_score
+from sklearn.pipeline import Pipeline
+from sklearn.tree import DecisionTreeClassifier
+
+
+class TrackerError(ValueError):
+    """A refusal in our own words. It never repeats private input."""
+
+
+def encode(value: object) -> bytes:
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode()
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def put(root: Path, data: bytes) -> str:
+    key = digest(data)
+    path = root / "objects" / key
+    if not path.exists():
+        path.write_bytes(data)
+    if digest(path.read_bytes()) != key:
+        raise TrackerError("Corrupt artefact")
+    return key
+
+
+def get(root: Path, key: str) -> bytes:
+    data = (root / "objects" / key).read_bytes()
+    if digest(data) != key:
+        raise TrackerError("Artefact hash mismatch")
+    return data
+
+
+def connect(root: Path) -> sqlite3.Connection:
+    (root / "objects").mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(root / "runs.db", timeout=10)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys = ON")
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS runs(
+        id INTEGER PRIMARY KEY, key TEXT, status TEXT,
+        data TEXT, evaluation TEXT, settings TEXT, environment TEXT,
+        model TEXT, predictions TEXT, accuracy REAL,
+        recall REAL, error TEXT
+    );
+    CREATE INDEX IF NOT EXISTS run_keys ON runs(key, status);
+    CREATE TABLE IF NOT EXISTS registry(
+        slot INTEGER PRIMARY KEY CHECK(slot = 1),
+        run INTEGER REFERENCES runs(id)
+    );
+    CREATE TABLE IF NOT EXISTS audit(
+        id INTEGER PRIMARY KEY, old_run INTEGER, new_run INTEGER,
+        approver TEXT, changed TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+    """)
+    return db
+
+
+def settings(path: Path) -> dict[str, int]:
+    values = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(values, dict):
+        raise TrackerError("Expected a settings object")
+    forbidden = ("password", "secret", "token", "api_key", "credential")
+    if any(word in k.lower() for k in values for word in forbidden):
+        raise TrackerError("Secret settings are forbidden")
+    if set(values) != {"depth", "seed"}:
+        raise TrackerError("Expected depth and seed")
+    if any(type(v) is not int for v in values.values()):
+        raise TrackerError("Expected integers")
+    if not 1 <= values["depth"] <= 30:
+        raise TrackerError("Invalid depth")
+    if not 0 <= values["seed"] < 2**32:
+        raise TrackerError("Invalid seed")
+    return values
+
+
+def demo(path: Path) -> None:
+    rng = np.random.default_rng(42)
+    lines = ["ticket,length,attachments,urgent"]
+    for i in range(240):
+        length = int(rng.integers(10, 201))
+        attachments = int(rng.integers(0, 5))
+        urgent = int(length > 130 or attachments >= 3)
+        lines.append(f"T{i},{length},{attachments},{urgent}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def rows(data: bytes) -> list[dict[str, str]]:
+    records = list(csv.DictReader(io.StringIO(data.decode())))
+    if len(records) < 80:
+        raise TrackerError("Too few tickets")
+    ids = [row["ticket"] for row in records]
+    if len(set(ids)) != len(ids):
+        raise TrackerError("Duplicate tickets")
+    return records
+
+
+def arrays(records: list[dict[str, str]]) -> tuple[np.ndarray, np.ndarray]:
+    x = np.array([
+        [int(r["length"]), int(r["attachments"])] for r in records
+    ])
+    y = np.array([int(r["urgent"]) for r in records])
+    if not np.isin(y, [0, 1]).all():
+        raise TrackerError("Invalid label")
+    return x, y
+
+
+def predict(model: Pipeline, records: list[dict[str, str]]) -> bytes:
+    x, y = arrays(records)
+    predictions = model.predict(x)
+    return encode([
+        [r["ticket"], int(label), int(value)]
+        for r, label, value in zip(records, y, predictions, strict=True)
+    ])
+
+
+def environment() -> dict[str, str]:
+    return {
+        "python": platform.python_version(),
+        "numpy": np.__version__,
+        "sklearn": sklearn.__version__,
+        "code": digest(Path(__file__).read_bytes()),
+    }
+
+
+def run(
+    db: sqlite3.Connection, root: Path, config: Path, force: bool = False
+) -> int:
+    params = settings(config)
+    source = root / "tickets.csv"
+    if not source.exists():
+        demo(source)
+    data = source.read_bytes()
+    data_key = put(root, data)
+    env = environment()
+    key = digest(encode([data_key, params, env, "last-60-v1"]))
+
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        previous = db.execute(
+            "SELECT id FROM runs WHERE key=? AND status='finished'",
+            (key,),
+        ).fetchone()
+        if previous and not force:
+            raise TrackerError(f"Already finished as run {previous['id']}")
+        cursor = db.execute(
+            """INSERT INTO runs(key,status,data,settings,environment)
+               VALUES(?,'running',?,?,?)""",
+            (key, data_key, encode(params).decode(), encode(env).decode()),
+        )
+        run_id = int(cursor.lastrowid)
+
+    try:
+        records = rows(data)
+        train, evaluation = records[:-60], records[-60:]
+        evaluation_key = put(root, encode(evaluation))
+        x, y = arrays(train)
+        model = Pipeline([
+            ("tree", DecisionTreeClassifier(
+                max_depth=params["depth"], random_state=params["seed"]
+            ))
+        ])
+        model.fit(x, y)
+        predictions = predict(model, evaluation)
+        result = json.loads(predictions)
+        truth = [r[1] for r in result]
+        guesses = [r[2] for r in result]
+        accuracy = float(accuracy_score(truth, guesses))
+        recall = float(recall_score(truth, guesses, zero_division=0))
+        model_key = put(root, pickle.dumps(model))
+        prediction_key = put(root, predictions)
+        with db:
+            db.execute(
+                """UPDATE runs SET status='finished', evaluation=?,
+                   model=?, predictions=?, accuracy=?, recall=? WHERE id=?""",
+                (evaluation_key, model_key, prediction_key,
+                 accuracy, recall, run_id),
+            )
+    except Exception as exc:
+        with db:
+            db.execute(
+                "UPDATE runs SET status='failed', error=? WHERE id=?",
+                (type(exc).__name__, run_id),
+            )
+        raise
+    return run_id
+
+
+def finished(db: sqlite3.Connection, run_id: int) -> sqlite3.Row:
+    row = db.execute(
+        "SELECT * FROM runs WHERE id=? AND status='finished'", (run_id,)
+    ).fetchone()
+    if row is None:
+        raise TrackerError("Expected a finished run")
+    return row
+
+
+def compare(
+    db: sqlite3.Connection, root: Path, first: int, second: int
+) -> tuple[float, float, float]:
+    a, b = finished(db, first), finished(db, second)
+    if a["evaluation"] != b["evaluation"]:
+        raise TrackerError("Different evaluation sets")
+    left = json.loads(get(root, a["predictions"]))
+    right = json.loads(get(root, b["predictions"]))
+    if [r[:2] for r in left] != [r[:2] for r in right]:
+        raise TrackerError("Different cases or labels")
+    delta = np.array([
+        int(y == pb) - int(y == pa)
+        for (_, y, pa), (_, _, pb) in zip(left, right, strict=True)
+    ])
+    rng = np.random.default_rng(91)
+    samples = rng.choice(delta, size=(4000, len(delta)))
+    low, high = np.percentile(samples.mean(axis=1), [2.5, 97.5])
+    return float(delta.mean()), float(low), float(high)
+
+
+def live(db: sqlite3.Connection) -> int | None:
+    row = db.execute("SELECT run FROM registry WHERE slot=1").fetchone()
+    return None if row is None else int(row["run"])
+
+
+def promote(
+    db: sqlite3.Connection, run_id: int, approver: str
+) -> None:
+    if not approver.strip():
+        raise TrackerError("Approval required")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        new = finished(db, run_id)
+        old_id = live(db)
+        if new["recall"] < 0.75:
+            raise TrackerError("Recall guardrail failed")
+        if old_id is not None:
+            old = finished(db, old_id)
+            if new["evaluation"] != old["evaluation"]:
+                raise TrackerError("Different evaluation sets")
+            if new["accuracy"] < old["accuracy"] + 0.01:
+                raise TrackerError("Insufficient improvement")
+        db.execute(
+            """INSERT INTO registry VALUES(1,?)
+               ON CONFLICT(slot) DO UPDATE SET run=excluded.run""",
+            (run_id,),
+        )
+        db.execute(
+            "INSERT INTO audit(old_run,new_run,approver) VALUES(?,?,?)",
+            (old_id, run_id, approver),
+        )
+
+
+def verify(db: sqlite3.Connection, root: Path) -> None:
+    run_id = live(db)
+    if run_id is None:
+        raise TrackerError("No live model")
+    row = finished(db, run_id)
+    data = get(root, row["data"])
+    evaluation = get(root, row["evaluation"])
+    model_data = get(root, row["model"])
+    expected = get(root, row["predictions"])
+    if encode(rows(data)[-60:]) != evaluation:
+        raise TrackerError("Evaluation mismatch")
+    env = json.loads(row["environment"])
+    params = json.loads(row["settings"])
+    key = digest(encode([row["data"], params, env, "last-60-v1"]))
+    if key != row["key"] or env != environment():
+        raise TrackerError("Run identity or environment mismatch")
+    model = pickle.loads(model_data)
+    if predict(model, json.loads(evaluation)) != expected:
+        raise TrackerError("Prediction mismatch")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", type=Path, default=Path("tracker"))
+    commands = parser.add_subparsers(dest="command", required=True)
+    train = commands.add_parser("run")
+    train.add_argument("config", type=Path)
+    train.add_argument("--force", action="store_true")
+    commands.add_parser("list")
+    pair = commands.add_parser("compare")
+    pair.add_argument("first", type=int)
+    pair.add_argument("second", type=int)
+    promotion = commands.add_parser("promote")
+    promotion.add_argument("id", type=int)
+    promotion.add_argument("--approver", required=True)
+    commands.add_parser("verify")
+    args = parser.parse_args()
+    db = connect(args.root)
+    try:
+        if args.command == "run":
+            print(f"Run {run(db, args.root, args.config, args.force):d}")
+        elif args.command == "list":
+            print("ID STATUS ACCURACY RECALL")
+            for row in db.execute("SELECT * FROM runs ORDER BY id"):
+                scores = (
+                    f"{row['accuracy']:.3f} {row['recall']:.3f}"
+                    if row["status"] == "finished" else "- -"
+                )
+                print(f"{row['id']:d} {row['status']} {scores}")
+        elif args.command == "compare":
+            change, low, high = compare(db, args.root, args.first, args.second)
+            print(f"Change {change:.3f}, 95% interval [{low:.3f}, {high:.3f}]")
+        elif args.command == "promote":
+            promote(db, args.id, args.approver)
+            print(f"Live run {args.id:d}")
+        else:
+            verify(db, args.root)
+            print("Verified")
+        return 0
+    except TrackerError as exc:
+        print(f"Refused: {exc}")
+        return 1
+    except Exception as exc:
+        print(f"Failed: {type(exc).__name__}")
+        return 1
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+```
+
+The initial promotion establishes the first live baseline. Later promotions require an accuracy gain of at least 0.01 and urgent recall of at least 0.75.
+
+The last sixty tickets form a fixed evaluation set for this synthetic example. Their identity includes the input values and labels.
+
+The application deliberately keeps its settings schema small. An explicit list of allowed fields prevents arbitrary nested settings from entering the log.
+
+Only load pickled models from a trusted store. Checking a digest detects a change relative to the recorded digest. It cannot protect you against someone who can replace both the file and its database record.
+
+### Try the commands
+
+Create `baseline.json` with the following settings.
+
+```json
+{"depth": 1, "seed": 17}
+```
+
+Create `candidate.json` with a deeper tree.
+
+```json
+{"depth": 3, "seed": 17}
+```
+
+From a fresh project directory, use the following commands. The tracker directory is persistent because the application must share records between commands. Use a temporary working directory for a disposable demonstration.
+
+```bash
+python run_tracker.py run baseline.json
+python run_tracker.py run candidate.json
+python run_tracker.py list
+python run_tracker.py compare 1 2
+python run_tracker.py promote 2 --approver Priya
+python run_tracker.py verify
+python run_tracker.py run candidate.json
+```
+
+```text title="Output"
+Run 1
+Run 2
+ID STATUS ACCURACY RECALL
+1 finished 0.767 0.632
+2 finished 1.000 1.000
+Change 0.233, 95% interval [0.133, 0.350]
+Live run 2
+Verified
+Refused: Already finished as run 2
+```
+
+The deeper tree is perfect because the demo labels follow a simple rule. Real tickets are not so kind.
+
+The last command asks for work that is already done. Run it again with `--force`. It should acquire a new run ID while producing the same predictions.
+
+### The tests
+
+Use `pytest` for the project tests. Its `tmp_path` fixture gives each test a separate temporary directory.
+
+```python title="test_run_tracker.py"
+import json
+import sqlite3
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+import run_tracker as tracker
+
+
+@pytest.fixture
+def project(
+    tmp_path: Path,
+) -> Iterator[tuple[sqlite3.Connection, Path, Path]]:
+    config = tmp_path / "settings.json"
+    config.write_text('{"depth": 3, "seed": 17}', encoding="utf-8")
+    db = tracker.connect(tmp_path)
+    try:
+        yield db, tmp_path, config
+    finally:
+        db.close()
+
+
+def test_same_settings_found(project):
+    db, root, config = project
+    tracker.run(db, root, config)
+    config.write_text('{"seed":17,"depth":3}', encoding="utf-8")
+    with pytest.raises(ValueError, match="Already finished"):
+        tracker.run(db, root, config)
+
+
+def test_failed_run_kept(project):
+    db, root, config = project
+    (root / "tickets.csv").write_text("bad\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        tracker.run(db, root, config)
+    row = db.execute("SELECT status, error FROM runs").fetchone()
+    assert tuple(row) == ("failed", "TrackerError")
+
+
+def test_different_evaluation_refused(project):
+    db, root, config = project
+    first = tracker.run(db, root, config)
+    path = root / "tickets.csv"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("T239,", "T999,"), encoding="utf-8")
+    second = tracker.run(db, root, config)
+    with pytest.raises(ValueError, match="Different evaluation"):
+        tracker.compare(db, root, first, second)
+
+
+def test_changed_artefact_found(project):
+    db, root, config = project
+    run_id = tracker.run(db, root, config)
+    tracker.promote(db, run_id, "Priya")
+    tracker.verify(db, root)
+    row = tracker.finished(db, run_id)
+    (root / "objects" / row["model"]).write_bytes(b"changed")
+    with pytest.raises(ValueError, match="hash mismatch"):
+        tracker.verify(db, root)
+
+
+def test_atomic_promotion(project):
+    db, root, config = project
+    run_id = tracker.run(db, root, config)
+    db.execute("""
+        CREATE TRIGGER reject_audit BEFORE INSERT ON audit
+        BEGIN SELECT RAISE(ABORT, 'Audit unavailable'); END
+    """)
+    with pytest.raises(sqlite3.IntegrityError):
+        tracker.promote(db, run_id, "Rahul")
+    assert tracker.live(db) is None
+
+
+@pytest.mark.parametrize("depth", [0, -1, 31, True, 2.5])
+def test_bad_settings(project, depth):
+    db, root, config = project
+    config.write_text(
+        json.dumps({"depth": depth, "seed": 17}), encoding="utf-8"
+    )
+    with pytest.raises(ValueError):
+        tracker.run(db, root, config)
+
+
+def test_same_seed_same_predictions(project):
+    db, root, config = project
+    a = tracker.run(db, root, config)
+    b = tracker.run(db, root, config, force=True)
+    assert a != b
+    assert (
+        tracker.finished(db, a)["predictions"]
+        == tracker.finished(db, b)["predictions"]
+    )
+    assert tracker.compare(db, root, a, b) == (0.0, 0.0, 0.0)
+
+
+def test_secret_refused(project):
+    db, root, config = project
+    config.write_text(
+        '{"depth":3,"seed":17,"api_key":"dummy"}', encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="Secret"):
+        tracker.run(db, root, config)
+```
+
+```bash
+python -m pytest -q
+```
+
+```text title="Example output"
+............                                                   [100%]
+12 passed in 7.71s
+```
+
+The atomic promotion test deliberately breaks the audit write. The live reference must remain unchanged even though its update came first.
+
+Add tests for a candidate that misses the margin, a failed guardrail, a missing artefact and a changed prediction table.
+
+### Know the limits of your tracker
+
+This project is a local application. The approver name is an assertion supplied by the caller. A shared service would need authenticated identities and permission checks.
+
+The object store assumes a single writer. Two simultaneous executions can also start the same configuration before either finishes. Preventing that requires a reservation for active work and a recovery rule for abandoned reservations.
+
+The code identity covers the application file. A larger project needs an identity for the full source tree and its dependencies.
+
+The verifier deliberately refuses a changed environment. In a longer-lived system, you would also need a way to recreate the original environment.
+
+## 33.17 Common mistakes and debugging
+
+| Symptom | Likely cause | What to check |
+|---|---|---|
+| The same settings produce different run keys | Unstable serialisation or changing metadata | Compare canonical settings and exclude execution timestamps from the key |
+| Two apparently identical runs give different scores | Different seeds, data, defaults or numerical behaviour | Compare input identities and prediction tables |
+| A failed model tops the leaderboard | An intermediate metric entered the ranking | Filter by status and metric role |
+| The candidate beats yesterday's baseline but loses today | Evaluation cases or labels changed | Check evaluation identities and rerun the baseline |
+| A paired comparison has fewer rows than expected | Missing predictions or duplicate IDs | Check both ID sets before joining |
+| A run stays marked `running` | The worker stopped before recording its final event | Inspect worker health and the last update |
+| SQLite reports a locked database | A writer held a transaction too long | Move training outside the transaction |
+| A model file exists but cannot be loaded | Corruption or an incompatible environment | Check the digest and dependency versions |
+| A registered model loses its evidence | Cleanup considered only artefact age | Follow references from retained model versions |
+| LLM scores change with an unchanged prompt | Provider, retrieval or judge changes | Compare resolved model identifiers and evaluation records |
+| A tracker contains private messages | Raw exceptions or inputs were logged | Restrict access and review the logging boundary |
+
+When debugging, start with the earliest point at which the two runs differ. Comparing model weights is rarely helpful if the training data already have different identities.
+
+## 33.18 Practical exercises
+
+### Runs and identities
+
+**Exercise 1.** Priya trains four feature configurations. She runs each with three model seeds. Two executions fail and she registers one successful model.
+
+How many experiments, trials, runs and model versions are there if all four configurations answer one question? Which records should appear in the tracker?
+
+**Exercise 2.** Two JSON configuration files contain the following objects.
+
+```json
+{"depth": 5, "weight": 2}
+```
+
+```json
+{"weight": 2.0, "depth": 5}
+```
+
+Will the canonical JSON function from Section 33.5 give them the same identity? Design a settings rule that makes them equivalent without treating a string such as `"2"` as a valid weight.
+
+<Question ask="Solution for exercise 2">
+
+Sorting the keys removes the ordering difference. The number `2` still serialises differently from `2.0`.
+
+Validate the type before converting the value to a float.
+
+```python
+import json
+import math
+
+
+def canonical(settings: dict[str, object]) -> str:
+    weight = settings["weight"]
+    if type(weight) not in (int, float):
+        raise ValueError("Expected a number")
+    if not math.isfinite(float(weight)):
+        raise ValueError("Expected a finite weight")
+    normalised = {**settings, "weight": float(weight)}
+    return json.dumps(normalised, sort_keys=True, allow_nan=False)
+
+
+a = {"depth": 5, "weight": 2}
+b = {"weight": 2.0, "depth": 5}
+
+print("Equivalent:", canonical(a) == canonical(b))
+```
+
+```text title="Output"
+Equivalent: True
+```
+
+The exact type check also rejects `True`, which Python otherwise accepts as an integer in many operations.
+
+</Question>
+
+**Exercise 3.** A baseline catches 72 of 90 urgent tickets in evaluation set v5. A candidate catches 68 of 80 urgent tickets in v6.
+
+On v6, the baseline catches 70 urgent tickets. Calculate the apparent improvement from the first comparison and the improvement from the valid comparison.
+
+<Question ask="Solution for exercise 3">
+
+The original baseline has recall 72 / 90 = 0.80. The candidate has recall 68 / 80 = 0.85.
+
+The apparent improvement is 0.05, or five percentage points.
+
+On v6, the baseline has recall 70 / 80 = 0.875. The candidate is worse by 0.025, or 2.5 percentage points.
+
+</Question>
+
+### Logs and stores
+
+**Exercise 4.** Extend the JSON Lines example to record a `parent_run` field when a run resumes from a checkpoint.
+
+Write a function that finds all descendants of a particular run. Decide how it should handle missing parents and cycles in malformed records.
+
+**Exercise 5.** Three runs refer to the following artefacts.
+
+| Run | Stage or status | Artefacts |
+|---|---|---|
+| A | Live | M1, D1, P1 |
+| B | Retired and retained for audit | M2, D1, P2 |
+| C | Failed and past retention | M3, D2, P2 |
+
+Which artefacts can a garbage collector remove if there are no other references and the grace period has expired?
+
+<Question ask="Solution for exercise 5">
+
+Run A protects M1, D1 and P1. Run B protects M2, D1 and P2.
+
+The collector can remove M3 and D2. It must keep P2 because the retained model still references it.
+
+The decision depends on the complete set of surviving references.
+
+</Question>
+
+**Exercise 6.** Add a `metrics` table to the project tracker. Give each record a run ID, metric name, step and value.
+
+Write a query that returns the most recent value of each metric for each finished run. Then write a separate query that returns the best validation loss and the step at which it occurred.
+
+Explain why the two queries might produce different results.
+
+### Comparing prompts
+
+**Exercise 7.** Two routing prompts are evaluated on the same 200 cases.
+
+| Outcome | Cases |
+|---|---:|
+| Both correct | 150 |
+| Only baseline correct | 10 |
+| Only candidate correct | 25 |
+| Both wrong | 15 |
+
+Calculate both accuracies and the paired change. How many cases contribute a non-zero difference?
+
+<Question ask="Solution for exercise 7">
+
+The baseline gets 160 cases right, giving accuracy 0.80. The candidate gets 175 right, giving accuracy 0.875.
+
+The paired change is `(25 - 10) / 200 = 0.075`, or 7.5 percentage points.
+
+There are 35 cases with a non-zero difference. Keep all 200 cases in the paired calculation, including the ties.
+
+</Question>
+
+**Exercise 8.** Extend the fake LLM router to generate five answers per case using a seeded random generator.
+
+Record a generation number, cost and correctness for each answer. Compare the prompts using the average correctness within each case.
+
+Draw a chart that shows which cases have unstable results. Explain how your uncertainty calculation would change if several prompts came from the same customer.
+
+## 33.19 Challenge: the ticket from four months ago
+
+A customer complains that their urgent ticket was routed to the routine queue four months ago. An auditor asks which model made the decision and whether the team followed its approval process.
+
+Today is 18 November 2026. All recorded times are UTC.
+
+You recover the following records.
+
+**Prediction log**
+
+| Request | Time | Ticket | Recorded version | Urgent score | Decision |
+|---|---|---|---|---:|---|
+| P901 | 18 July, 09:58 | T440 | 14 | 0.21 | Routine |
+| P902 | 18 July, 10:04 | T441 | 14 | 0.41 | Routine |
+| P903 | 18 July, 10:09 | T442 | 15 | 0.88 | Urgent |
+
+The complaint concerns T441. The prediction log contains no worker identifier, model digest or threshold.
+
+**Registry history**
+
+| Time | Version | Source run | Event | Approver |
+|---|---:|---|---|---|
+| 10 July, 14:00 | 14 | R210 | Live | Priya |
+| 18 July, 10:00 | 15 | R224 | Live | Rahul |
+| 18 July, 10:00 | 14 | R210 | Retired | Rahul |
+| 18 July, 10:18 | 15 | R224 | Approval recorded | Rahul |
+
+**Training records**
+
+| Run | Finish time | Commit | Dirty | Data hash | Threshold | Model digest |
+|---|---|---|---|---|---:|---|
+| R210 | 9 July, 17:20 | `ac31` | No | D7 | 0.45 | M14 |
+| R224 | 18 July, 09:40 | `bf82` | Yes | D8 | 0.40 | M15 |
+
+**Other evidence**
+
+| Source | Record |
+|---|---|
+| Deployment job | Version 15 rollout started at 10:02 and completed at 10:12 |
+| Worker health log | At 10:05, two workers reported version 14 and three reported version 15 |
+| Archived model folder | Version 14 contains M14 and version 15 contains M15 |
+| Archived training export | The file labelled D8 has a computed digest of D9 |
+| Source repository | Commit `bf82` first appeared on the central server at 11:30 on 18 July |
+| Training notebook | A note says the threshold for version 14 was temporarily lowered to 0.35 |
+| Approval system | No independent approval timestamp is available before 10:18 |
+| Customer data store | The ticket text was deleted after ninety days |
+
+Prepare a short report for the auditor.
+
+1. Which facts can you establish directly from the records?
+2. Which apparent contradictions have plausible explanations?
+3. Can you establish which model bytes and threshold handled T441?
+4. Can you reproduce the original prediction or verify the training data for version 15?
+5. What can you responsibly tell the customer?
+6. Which three changes to the tracking and deployment process would you make first?
+
+Distinguish evidence from inference. A commit can exist locally before it reaches a central repository. A registry change can also precede the end of a rollout.
+
+There is more than one defensible order for the three improvements. Explain which risks your choices address and which risks remain.
+
+## 33.20 Further reading
+
+- [Python documentation on JSON](https://docs.python.org/3/library/json.html) covers serialisation, numeric values and custom encoders.
+- [Python documentation on hashlib](https://docs.python.org/3/library/hashlib.html) describes digest calculations and file hashing.
+- [Python documentation on sqlite3](https://docs.python.org/3/library/sqlite3.html) covers connections, transactions and parameterised queries.
+- [SQLite documentation on write-ahead logging](https://sqlite.org/wal.html) explains concurrency and filesystem limitations.
+- [Git documentation on status](https://git-scm.com/docs/git-status) explains how to inspect a working tree.
+- [Scikit-learn's common pitfalls](https://scikit-learn.org/stable/common_pitfalls.html) includes guidance on controlling randomness.
+- [MLflow documentation](https://mlflow.org/docs/latest/) covers experiment tracking, artefacts and model management.
+
+## 33.21 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="What is the difference between a trial and a run?">
+  A trial proposes a configuration. A run executes it once.
+</Question>
+<Question ask="Why keep failed runs?">
+  They preserve evidence about attempted configurations, failure patterns and the actual search effort.
+</Question>
+<Question ask="Why might two equivalent CSV exports have different byte hashes?">
+  Their row order, encoding, quoting or line endings may differ.
+</Question>
+<Question ask="What does a dirty Git working tree tell you?">
+  The recorded commit may omit changes that affected the execution.
+</Question>
+<Question ask="Why keep separate model and split seeds?">
+  You can measure training variation while keeping the evaluation cases fixed.
+</Question>
+<Question ask="What makes two evaluation scores comparable?">
+  They use the same relevant cases, labels and evaluation definitions under an agreed comparison procedure.
+</Question>
+<Question ask="Why save predictions per case?">
+  They allow paired comparisons, slice analysis and investigation of individual changes.
+</Question>
+<Question ask="What does a content-addressed artefact store use as a file name?">
+  A digest calculated from the file's contents.
+</Question>
+<Question ask="Why should promotion and its audit record share a transaction?">
+  A failure should leave either both changes committed or neither committed.
+</Question>
+<Question ask="Why might an unchanged LLM prompt produce different evaluation results?">
+  Generation randomness, provider updates, retrieval changes or a different judge can affect the results.
+</Question>
+
+The project of this phase puts everything together and predicts the price of a house.

@@ -207,3 +207,9 @@ split-auditor:
   summary: Make a train and test split for a real question, and catch every leak between the two sides.
   uses: scikit-learn, pandas, pytest
   icon: Split
+
+run-tracker:
+  section: phase-02/machine-learning-engineering/experiment-tracking#3316-project-a-small-experiment-tracker
+  summary: Remember every training run, compare two of them fairly, and put a model live only with proof.
+  uses: sqlite3, scikit-learn, pytest
+  icon: NotebookPen
