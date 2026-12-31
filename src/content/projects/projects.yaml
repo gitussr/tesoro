@@ -108,3 +108,8 @@ batch-search:
   section: phase-02/mathematics-for-ai/matrices#1913-project-batch-search-for-the-help-desk
   summary: Score a whole batch of questions with one matrix product, and prove that it gives the same answers as the loop.
   uses: Matrices, top-k search
+
+ticket-model:
+  section: phase-02/mathematics-for-ai/derivatives-and-gradients#2013-project-fit-the-ticket-model
+  summary: Train a two-parameter model with gradient descent, and check it against numerical gradients and an exact formula.
+  uses: Gradients, gradient descent

@@ -686,6 +686,24 @@ matrix:
   learn: phase-02/mathematics-for-ai/matrices#192-a-matrix
   related: [vector, matrix-multiplication, tensor]
 
+chain-rule:
+  term: Chain rule
+  definition: The rule for a change that passes through several steps. Multiply the rate of each step to get the rate of the whole. Backpropagation applies it to a neural network.
+  learn: phase-02/mathematics-for-ai/derivatives-and-gradients#206-the-chain-rule
+  related: [derivative, backpropagation]
+
+derivative:
+  term: Derivative
+  definition: How fast an output changes at one exact input. If it is 6, a tiny increase in the input raises the output by about six times as much.
+  learn: phase-02/mathematics-for-ai/derivatives-and-gradients#the-derivative
+  related: [gradient, chain-rule]
+
+gradient:
+  term: Gradient
+  definition: The derivatives of one output with respect to every parameter, collected in a vector. It points in the direction of the steepest increase, so training moves the opposite way.
+  learn: phase-02/mathematics-for-ai/derivatives-and-gradients#the-gradient-is-a-vector
+  related: [derivative, vector, gradient-descent]
+
 identity-matrix:
   term: Identity matrix
   definition: The square matrix with ones on the diagonal and zeros elsewhere. Multiplying by it changes nothing, as multiplying a number by 1 does.
@@ -783,14 +801,26 @@ backpropagation:
 gradient-descent:
   term: Gradient descent
   definition: A training method that repeatedly moves a model's parameters a small step in the direction that reduces the loss.
-  learn: training-neural-networks
-  related: [loss-function, backpropagation]
+  learn: phase-02/mathematics-for-ai/derivatives-and-gradients#208-gradient-descent-in-one-variable
+  related: [gradient, learning-rate, loss-function, backpropagation]
+
+learning-rate:
+  term: Learning rate
+  definition: The number that sets how large each training step is. If it is too small, training is slow. If it is too large, the loss grows instead of falling.
+  learn: phase-02/mathematics-for-ai/derivatives-and-gradients#choosing-the-learning-rate
+  related: [gradient-descent, gradient]
 
 loss-function:
   term: Loss function
   definition: A formula that measures how wrong a model's predictions are as a single number. Training tries to make that number smaller.
-  learn: training-neural-networks
+  learn: phase-02/mathematics-for-ai/derivatives-and-gradients#207-a-loss-function
   related: [gradient-descent]
+
+vanishing-gradient:
+  term: Vanishing gradient
+  definition: A gradient that becomes almost zero because many small rates were multiplied on the way back through a network. Early layers then hardly learn. The opposite is an exploding gradient.
+  learn: phase-02/mathematics-for-ai/derivatives-and-gradients#2012-vanishing-and-exploding-gradients
+  related: [gradient, chain-rule, backpropagation]
 
 neural-network:
   term: Neural network

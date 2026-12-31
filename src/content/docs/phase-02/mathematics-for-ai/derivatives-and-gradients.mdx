@@ -1,0 +1,1604 @@
+---
+title: Derivatives and Gradients
+description: How to find out which way each weight should move, how gradient descent uses that to train a model, and how to check that your gradients are right.
+chapter: 20
+difficulty: intermediate
+studyTime: 6–8 hours
+prerequisites: [Chapter 19]
+tags: [derivatives, gradients, chain-rule, gradient-descent, backpropagation]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Explain a derivative as a rate of change, with its units.
+- Estimate a derivative in Python and choose a sensible gap.
+- Use the common rules, above all the chain rule.
+- Work out how a loss changes when one weight changes.
+- Train a small model with gradient descent and choose a learning rate.
+- Read a gradient as a vector that points uphill.
+- Trace backpropagation by hand and say why it is affordable.
+- Recognise vanishing, exploding and wrong gradients.
+
+You should know the dot product from [Chapter 18](/docs/phase-02/mathematics-for-ai/vectors) and the layer `Wx + b` from [Chapter 19](/docs/phase-02/mathematics-for-ai/matrices#1911-a-neural-network-layer). You need no calculus.
+
+## 20.1 Which way should a weight move?
+
+Amit wants to predict how many minutes a support ticket will take to resolve. He has the number of messages in each ticket and the time it took to resolve it.
+
+He starts with a simple model.
+
+```text
+minutes = w * messages
+```
+
+The weight `w` tells him how many minutes to allow per message. He starts with `w = 3`.
+
+| Messages | Actual minutes | Predicted minutes | Error |
+|---:|---:|---:|---:|
+| 1 | 5 | 3 | -2 |
+| 2 | 7 | 6 | -1 |
+
+The error is the prediction minus the actual value. Both predictions are too low.
+
+Amit could try `w = 4`, then `w = 3.5`, then `w = 3.8`. With one weight, he could even draw a graph of the error for different values of `w`.
+
+Now imagine a model with a million weights. Changing one weight can affect the usefulness of another. Trying combinations at random becomes expensive very quickly.
+
+Amit needs answers to two questions.
+
+- Which way should he move `w` to reduce the error?
+- How large a move should he make?
+
+A derivative helps answer the first question. It also gives information about the size of the change to expect. An algorithm called gradient descent uses that information to adjust the weights.
+
+## 20.2 A function and its slope
+
+A function takes an input and produces an output. You already write functions in Python.
+
+```python
+def minutes(messages: float) -> float:
+    return 3 * messages
+
+
+print(minutes(2))
+print(minutes(5))
+```
+
+```text title="Output"
+6
+15
+```
+
+Between 2 and 5 messages, the prediction increases from 6 to 15 minutes. The input increases by 3 and the output increases by 9.
+
+The **average rate of change**, also called the average slope, is the change in output divided by the change in input.
+
+```text
+slope = (15 - 6) / (5 - 2)
+      = 9 / 3
+      = 3
+```
+
+The slope is 3 minutes per message. Its units come from dividing the output unit by the input unit.
+
+In general, if a function is called `f` and you choose two different inputs `a` and `b`, the average slope is:
+
+```text
+(f(b) - f(a)) / (b - a)
+```
+
+### When the slope changes
+
+Consider a different function.
+
+```text
+f(x) = x^2
+```
+
+In mathematical writing, `x^2` means x multiplied by itself. In Python, you write `x**2`. The Python operator `^` means bitwise exclusive OR.
+
+| From x | To x | From f(x) | To f(x) | Average slope |
+|---:|---:|---:|---:|---:|
+| 1 | 2 | 1 | 4 | 3 |
+| 2 | 3 | 4 | 9 | 5 |
+| 3 | 4 | 9 | 16 | 7 |
+
+The same increase in input produces different increases in output. The slope depends on where you are.
+
+A positive slope means the output increases across the interval. A negative slope means it decreases. A slope of zero means the two endpoints have the same output, even if the function changes between them.
+
+## 20.3 Making the gap smaller
+
+Suppose you want the slope of `f(x) = x^2` at exactly `x = 3`.
+
+Start at 3 and move a small distance called `h`. The average slope over that distance is:
+
+```text
+(f(3 + h) - f(3)) / h
+```
+
+Try smaller and smaller values of `h`.
+
+| h | f(3 + h) | Change in output | Average slope |
+|---:|---:|---:|---:|
+| 1 | 16 | 7 | 7 |
+| 0.1 | 9.61 | 0.61 | 6.1 |
+| 0.01 | 9.0601 | 0.0601 | 6.01 |
+| 0.001 | 9.006001 | 0.006001 | 6.001 |
+
+The average slope gets closer to 6. Approaching from the other side gives the same result. For example, `h = -0.01` gives a slope of 5.99.
+
+You can also see why this happens by expanding the square.
+
+```text
+((3 + h)^2 - 3^2) / h
+
+= (9 + 6h + h^2 - 9) / h
+
+= (6h + h^2) / h
+
+= 6 + h
+```
+
+For every nonzero `h`, the expression equals `6 + h`. As `h` approaches zero, the expression approaches 6.
+
+That approaching value is called a **limit**. You never have to divide by zero.
+
+### The derivative
+
+The **derivative** of a function at a point is the value its average slope approaches as the gap between the two inputs approaches zero, provided that value exists.
+
+You can think of it as the rate of change at that particular input. On a graph, it is the slope of the straight line that touches the curve and follows its local direction. That line is called the tangent.
+
+Two common ways to write a derivative are:
+
+```text
+f'(x)
+dy/dx
+```
+
+Read the first as "f prime of x". Read the second as "the derivative of y with respect to x", where `y = f(x)`.
+
+For the square function:
+
+```text
+f(x) = x^2
+f'(x) = 2x
+f'(3) = 6
+```
+
+A derivative also gives you a useful local prediction.
+
+```text
+change in output ≈ derivative * change in input
+```
+
+At `x = 3`, increasing the input by 0.01 should increase the output by about `6 * 0.01 = 0.06`. The actual increase is 0.0601.
+
+The approximation usually improves as the change gets smaller. A derivative describes what happens nearby.
+
+## 20.4 Derivatives in code
+
+You can estimate a derivative using ordinary Python functions. This is called numerical differentiation.
+
+### Forward difference
+
+The calculation from the previous section is called a forward difference. It uses the current input and a point slightly ahead of it.
+
+```python
+from collections.abc import Callable
+
+
+def forward_difference(
+    f: Callable[[float], float],
+    x: float,
+    h: float = 0.0001,
+) -> float:
+    return (f(x + h) - f(x)) / h
+
+
+def square(x: float) -> float:
+    return x**2
+
+
+print(round(forward_difference(square, 3.0), 6))
+```
+
+```text title="Output"
+6.0001
+```
+
+### Central difference
+
+A central difference uses one point on each side of the input. The distance between the two points is `2 * h`.
+
+```python
+from collections.abc import Callable
+
+
+def central_difference(
+    f: Callable[[float], float],
+    x: float,
+    h: float = 0.00001,
+) -> float:
+    return (f(x + h) - f(x - h)) / (2 * h)
+
+
+def square(x: float) -> float:
+    return x**2
+
+
+print(round(central_difference(square, 3.0), 6))
+```
+
+```text title="Output"
+6.0
+```
+
+For a smooth function, the errors on the two sides partly cancel. With ordinary assumptions about smoothness, halving `h` roughly halves the forward difference approximation error and reduces the central difference approximation error to a quarter.
+
+Both formulas require two function evaluations. A forward difference can reuse `f(x)` when you already have it.
+
+### Why a smaller h can make things worse
+
+Python floats have limited precision. At some point, adding a small number to a larger number produces exactly the same stored float.
+
+```python
+x = 3.0
+h = 1e-16
+
+print(x + h == x)
+print(x - h == x)
+print(((x + h) ** 2 - (x - h) ** 2) / (2 * h))
+```
+
+```text title="Output"
+True
+True
+0.0
+```
+
+The true derivative is 6. The calculation returns zero because Python evaluates the function at the same stored input twice.
+
+Even before this happens, subtracting nearly equal outputs can lose useful digits. You have to balance the error from using a finite gap against the error from floating-point arithmetic.
+
+For a smooth function with inputs and outputs around 1, `h = 1e-5` is a reasonable starting point for a central difference using Python floats.
+
+For larger inputs, let the gap grow with the input.
+
+```python
+x = 200.0
+h = 1e-5 * max(1.0, abs(x))
+
+print(f"{h:.5f}")
+```
+
+```text title="Output"
+0.00200
+```
+
+There is no single best value of `h` for every function. Try several nearby sizes when checking a derivative. Look for a range where the estimate stays reasonably stable.
+
+## 20.5 A few derivative rules
+
+Numerical differences are useful for checking your work. For common functions, you can calculate the derivative directly.
+
+The following rules give you exact mathematical expressions. Evaluating those expressions with floats can still introduce rounding errors.
+
+### Constant rule
+
+A constant produces the same output everywhere. Its derivative is zero.
+
+```text
+f(x) = 7
+f'(x) = 0
+```
+
+### Power rule
+
+For a positive integer `n`, bring the power down in front and reduce the power by one.
+
+```text
+f(x) = x^n
+f'(x) = n * x^(n - 1)
+```
+
+For example:
+
+```text
+f(x) = x^3
+f'(x) = 3x^2
+f'(2) = 12
+```
+
+The rule also works for many other powers wherever the expressions are defined and differentiable.
+
+### Constant multiple rule
+
+When a function is multiplied by a constant, its derivative is multiplied by the same constant.
+
+```text
+f(x) = 5x^2
+f'(x) = 5 * 2x
+      = 10x
+```
+
+### Sum rule
+
+Differentiate each term and add the results. Subtraction works the same way.
+
+```text
+f(x) = x^2 + 3x + 7
+f'(x) = 2x + 3
+```
+
+### Product rule
+
+Suppose two functions `u` and `v` are multiplied together. Either one can change as `x` changes.
+
+```text
+f(x) = u(x) * v(x)
+
+f'(x) = u'(x) * v(x) + u(x) * v'(x)
+```
+
+For example:
+
+```text
+f(x) = x^2 * (x + 1)
+
+f'(x) = 2x * (x + 1) + x^2 * 1
+```
+
+At `x = 2`, the derivative is `4 * 3 + 4 = 16`.
+
+### Exponential rule
+
+The number `e` is approximately 2.71828. The function `e^x` has the unusual property that its derivative is itself.
+
+```text
+f(x) = e^x
+f'(x) = e^x
+```
+
+Python provides `math.exp(x)` for this calculation. You will encounter exponentials when converting model scores into probabilities.
+
+### Natural logarithm rule
+
+The natural logarithm reverses the exponential function. If `e^a = x`, then `ln(x) = a`.
+
+```text
+f(x) = ln(x)
+f'(x) = 1 / x
+```
+
+This rule applies to positive `x`. Python provides the natural logarithm as `math.log(x)`.
+
+Logarithms appear in the loss functions used to train language models.
+
+### Checking all seven rules
+
+Priya uses a central difference to check each rule at `x = 2`. She compares the numerical estimate with the value from the rule.
+
+```python
+import math
+from collections.abc import Callable
+
+
+def derivative(
+    f: Callable[[float], float],
+    x: float,
+) -> float:
+    h = 1e-5
+    return (f(x + h) - f(x - h)) / (2 * h)
+
+
+x = 2.0
+
+checks = [
+    ("constant", lambda x: 7.0, 0.0),
+    ("power", lambda x: x**3, 3 * x**2),
+    ("multiple", lambda x: 5 * x**2, 10 * x),
+    ("sum", lambda x: x**2 + 3 * x + 7, 2 * x + 3),
+    ("product", lambda x: x**2 * (x + 1),
+     2 * x * (x + 1) + x**2),
+    ("exp", math.exp, math.exp(x)),
+    ("log", math.log, 1 / x),
+]
+
+for name, function, expected in checks:
+    estimate = derivative(function, x)
+    print(f"{name:8} {expected:8.4f} {estimate:8.4f}")
+```
+
+```text title="Output"
+constant   0.0000   0.0000
+power     12.0000  12.0000
+multiple  20.0000  20.0000
+sum        7.0000   7.0000
+product   16.0000  16.0000
+exp        7.3891   7.3891
+log        0.5000   0.5000
+```
+
+Agreement at one input is a useful check. A mistake in a formula can still produce the right answer at a particular input, so test several inputs when you write your own derivatives.
+
+## 20.6 The chain rule
+
+Imagine that Rahul changes a setting in a program. Each unit of change increases the number of requests by 3. Each extra request adds 4 milliseconds to the total processing time.
+
+The total rate of change is:
+
+```text
+3 requests per unit * 4 milliseconds per request
+= 12 milliseconds per unit
+```
+
+The intermediate unit, requests, cancels.
+<KeyIdea>Rates multiply when one change passes through another.</KeyIdea>
+
+This is the idea behind the **chain rule**.
+
+### Working through a nested function
+
+Consider this function:
+
+```text
+y = (3x + 1)^2
+```
+
+Break it into two operations.
+
+```text
+u = 3x + 1
+y = u^2
+```
+
+First, find the rate at which `u` changes with `x`.
+
+```text
+du/dx = 3
+```
+
+Next, find the rate at which `y` changes with `u`.
+
+```text
+dy/du = 2u
+```
+
+Multiply the two rates.
+
+```text
+dy/dx = dy/du * du/dx
+      = 2u * 3
+      = 6(3x + 1)
+```
+
+At `x = 2`, the intermediate value `u` is 7. The derivative is therefore `2 * 7 * 3 = 42`.
+
+### Checking the chain rule in Python
+
+```python
+def f(x: float) -> float:
+    return (3 * x + 1) ** 2
+
+
+def derivative(x: float) -> float:
+    u = 3 * x + 1
+    return 2 * u * 3
+
+
+x = 2.0
+h = 1e-5
+estimate = (f(x + h) - f(x - h)) / (2 * h)
+
+print(f"Value: {f(x):.2f}")
+print(f"Rule: {derivative(x):.2f}")
+print(f"Estimate: {estimate:.2f}")
+```
+
+```text title="Output"
+Value: 49.00
+Rule: 42.00
+Estimate: 42.00
+```
+
+The chain rule matters more than any other derivative rule for neural networks. A network passes the result of one operation into the next, often through many layers.
+
+To find how an early weight affects the final loss, you need to follow the effect of that weight through all the operations that depend on it. The chain rule tells you how to combine their rates.
+
+## 20.7 A loss function
+
+Return to Amit's ticket model. He needs one number that measures how badly the model performs.
+
+Call the message count `x`, the actual time `y` and the predicted time `prediction`.
+
+```text
+prediction = w * x
+error = prediction - y
+```
+
+Adding the errors directly can hide mistakes. An error of 5 and an error of -5 add to zero, even though both predictions are wrong.
+
+### Squared error
+
+One solution is to square each error.
+
+```text
+loss = (w * x - y)^2
+```
+
+For a ticket with 2 messages and an actual time of 7 minutes, using `w = 3` gives:
+
+```text
+prediction = 3 * 2 = 6
+error = 6 - 7 = -1
+loss = (-1)^2 = 1
+```
+
+Squared error is always nonnegative. An error of 4 produces four times as much loss as an error of 2.
+
+This gives large errors more influence. It can also make the model sensitive to unusually large values in the training data.
+
+### Mean squared error
+
+For several examples, take the average of their squared errors. This is the **mean squared error**, or MSE.
+
+```text
+MSE = sum of squared errors / number of examples
+```
+
+For Amit's two tickets:
+
+| x | y | Prediction | Error | Squared error |
+|---:|---:|---:|---:|---:|
+| 1 | 5 | 3 | -2 | 4 |
+| 2 | 7 | 6 | -1 | 1 |
+
+```text
+MSE = (4 + 1) / 2 = 2.5
+```
+
+The unit of this loss is minutes squared. Taking its square root gives the root mean squared error, which is measured in minutes.
+
+### Differentiating the loss with respect to w
+
+During training, the message counts and actual times stay fixed. The value Amit changes is `w`.
+
+Start with one example.
+
+```text
+prediction = w * x
+error = prediction - y
+loss = error^2
+```
+
+Find the derivative of each operation.
+
+```text
+d(loss)/d(error) = 2 * error
+
+d(error)/d(prediction) = 1
+
+d(prediction)/dw = x
+```
+
+Apply the chain rule.
+
+```text
+d(loss)/dw = 2 * error * 1 * x
+           = 2 * (w * x - y) * x
+```
+
+For the mean loss, the sum rule lets you add the individual derivatives. The constant multiple rule lets you divide by the number of examples.
+
+```text
+d(MSE)/dw = (2 / n) * sum of (w * x - y) * x
+```
+
+Here, `n` is the number of examples.
+
+At `w = 3`, the calculation is:
+
+```text
+First ticket:  2 * (-2) * 1 = -4
+Second ticket: 2 * (-1) * 2 = -4
+
+Mean derivative = (-4 + -4) / 2 = -4
+```
+
+The derivative is negative. A small increase in `w` should reduce the loss.
+
+<KeyIdea>The sign of the derivative tells you which way to move. A negative derivative means that a larger weight lowers the loss.</KeyIdea>
+
+## 20.8 Gradient descent in one variable
+
+**Gradient descent** repeatedly changes a parameter in the direction that locally reduces the loss.
+
+For a single weight, the update rule is:
+
+```text
+new_w = old_w - learning_rate * derivative
+```
+
+The learning rate is a positive number that controls the size of the update. It is often written as `lr` in Python.
+
+The subtraction handles both possible signs.
+
+| Derivative | Update | Effect on w |
+|---|---|---|
+| Positive | Subtract a positive number | Decreases |
+| Negative | Subtract a negative number | Increases |
+| Zero | Subtract zero | Stays unchanged |
+
+With `w = 3`, a derivative of -4 and a learning rate of 0.1:
+
+```text
+new_w = 3 - 0.1 * (-4)
+      = 3.4
+```
+
+### Watching the updates
+
+```python
+data = [(1.0, 5.0), (2.0, 7.0)]
+
+
+def loss(w: float) -> float:
+    return sum((w * x - y) ** 2 for x, y in data) / len(data)
+
+
+def gradient(w: float) -> float:
+    return 2 * sum(
+        (w * x - y) * x for x, y in data
+    ) / len(data)
+
+
+w = 3.0
+lr = 0.1
+
+print("step      w    loss    grad")
+
+for step in range(6):
+    grad = gradient(w)
+    print(f"{step:4} {w:6.3f} {loss(w):7.4f} {grad:7.3f}")
+    w -= lr * grad
+```
+
+```text title="Output"
+step      w    loss    grad
+   0  3.000  2.5000  -4.000
+   1  3.400  1.3000  -2.000
+   2  3.600  1.0000  -1.000
+   3  3.700  0.9250  -0.500
+   4  3.750  0.9062  -0.250
+   5  3.775  0.9016  -0.125
+```
+
+The weight approaches 3.8. The derivative gets smaller, so the updates get smaller even though the learning rate stays the same.
+
+The smallest possible MSE here is 0.9. A model of the form `w * x` cannot fit both tickets exactly because the first requires `w = 5` and the second requires `w = 3.5`.
+
+### Choosing the learning rate
+
+A small learning rate can waste thousands of updates. A large one can move past the minimum and land somewhere with a higher loss.
+
+```python
+def loss(w: float) -> float:
+    return ((w - 5) ** 2 + (2 * w - 7) ** 2) / 2
+
+
+def gradient(w: float) -> float:
+    return 5 * w - 19
+
+
+for lr in (0.001, 0.1, 0.5):
+    w = 3.0
+    losses = []
+
+    for step in range(5):
+        losses.append(f"{loss(w):.3f}")
+        w -= lr * gradient(w)
+
+    print(f"lr={lr:.3f}", " ".join(losses))
+```
+
+```text title="Output"
+lr=0.001 2.500 2.484 2.468 2.453 2.437
+lr=0.100 2.500 1.300 1.000 0.925 0.906
+lr=0.500 2.500 4.500 9.000 19.125 41.906
+```
+
+With a learning rate of 0.5, the weight moves from 3 to 5, then to 2, then to 6.5. It crosses the minimum on each step and travels farther away. This is called **divergence**.
+
+A useful learning rate depends on the shape of the loss and the scale of the inputs. A value that works for this model may fail on another dataset.
+
+### When to stop
+
+For a small, smooth problem, you can stop when the absolute derivative falls below a chosen tolerance. You can also stop when the loss improves by very little over several updates.
+
+Always set a maximum number of steps. Check that the loss remains finite.
+
+For larger models, you also track performance on data that was held out of training. Training loss can continue to fall after the model stops improving on new examples.
+
+## 20.9 Several inputs and the gradient
+
+Amit adds a bias to allow for time spent opening, reading and closing a ticket.
+
+```text
+prediction = w * x + b
+```
+
+The loss now depends on two adjustable parameters, `w` and `b`.
+
+### Partial derivatives
+
+A **partial derivative** measures how a function changes when you vary one input and hold the others fixed.
+
+For one ticket:
+
+```text
+error = w * x + b - y
+loss = error^2
+```
+
+When you change `w`, the derivative of the prediction is `x`. When you change `b`, the derivative of the prediction is 1.
+
+The two partial derivatives are:
+
+```text
+d(loss)/dw = 2 * error * x
+d(loss)/db = 2 * error
+```
+
+For mean squared error:
+
+```text
+dw = (2 / n) * sum of error * x
+db = (2 / n) * sum of error
+```
+
+In mathematical writing, you will often see `∂` in place of `d` for partial derivatives. In training code, names such as `dw` and `db` commonly hold the resulting gradient values.
+
+### The gradient is a vector
+
+Collect the partial derivatives in the same order as the parameters.
+
+```text
+parameters = [w, b]
+gradient   = [dw, db]
+```
+
+At `w = 3` and `b = 0`, Amit's two errors are -2 and -1.
+
+```text
+dw = 2 * ((-2 * 1) + (-1 * 2)) / 2 = -4
+db = 2 * (-2 + -1) / 2 = -3
+
+gradient = [-4, -3]
+```
+
+A gradient descent step with a learning rate of 0.1 gives:
+
+```text
+new_w = 3 - 0.1 * (-4) = 3.4
+new_b = 0 - 0.1 * (-3) = 0.3
+```
+
+<Callout type="warning" title="Calculate first, then update">
+  Work out both derivatives at the old values before you change either parameter. If you update `w` first, the derivative for `b` belongs to a different model.
+</Callout>
+
+### Why the gradient points uphill
+
+The [dot product](/docs/phase-02/mathematics-for-ai/vectors#186-the-dot-product) gives you a way to predict how a small change in several parameters will affect the loss.
+
+```text
+change in loss ≈ gradient dot change in parameters
+```
+
+Suppose the gradient is `[-4, -3]`. Consider a small move of `[0.04, 0.03]`.
+
+```text
+predicted change = (-4 * 0.04) + (-3 * 0.03)
+                 = -0.25
+```
+
+The negative result predicts a decrease in loss.
+
+Among directions of equal Euclidean length, the dot product is largest when the direction follows the gradient.
+
+<KeyIdea>The gradient points in the direction of the steepest increase. Its negative points in the direction of the steepest decrease.</KeyIdea>
+
+You can see the sign directly in a gradient descent update.
+
+```text
+change in parameters = -lr * gradient
+
+predicted change in loss
+    = -lr * (gradient dot gradient)
+    = -lr * (dw^2 + db^2)
+```
+
+For a positive learning rate and a nonzero gradient, this prediction is negative. A large step can still increase the actual loss because the local approximation becomes less accurate.
+
+The choice of scale matters here. Measuring time in seconds instead of minutes changes the numbers involved in the calculation and can change which learning rates work well.
+
+## 20.10 Where derivatives are zero or missing
+
+A zero derivative tells you that the function has no first-order change at that point. You need more information to decide what kind of point you have found.
+
+### Minimum and maximum
+
+Consider these two functions.
+
+| Function | Derivative | Derivative at 0 | Shape near 0 |
+|---|---|---:|---|
+| `x^2` | `2x` | 0 | Minimum |
+| `-x^2` | `-2x` | 0 | Maximum |
+
+At a local minimum, nearby values are at least as large. At a local maximum, nearby values are at most as large.
+
+A global minimum has the lowest value across the entire allowed input range. A complicated function can have many local minima with different values.
+
+### Saddle points
+
+Consider a function of two inputs.
+
+```text
+f(x, y) = x^2 - y^2
+```
+
+Its gradient is `[2x, -2y]`. At `(0, 0)`, both components are zero.
+
+Move along the x direction and the function increases. Move along the y direction and it decreases.
+
+| Point | Function value |
+|---|---:|
+| `(0, 0)` | 0 |
+| `(1, 0)` | 1 |
+| `(0, 1)` | -1 |
+
+This is a saddle point. Gradient descent starting exactly there would make no move.
+
+### Flat regions
+
+A function can also change very slowly over a large region. Its derivatives may be close to zero even when a much lower loss exists elsewhere.
+
+For example, `x^4` has a derivative of `4x^3`. At `x = 0.01`, that derivative is only 0.000004.
+
+Small gradients can make progress slow. A stopping rule based only on gradient size can also stop too early.
+
+### Corners and ReLU
+
+Some functions have points where the derivative does not exist.
+
+A common neural network operation is the rectified linear unit, or ReLU.
+
+```text
+ReLU(x) = max(0, x)
+```
+
+For negative inputs, the output stays at zero, so the derivative is zero. For positive inputs, the output equals the input, so the derivative is one.
+
+At zero, the slope from the left is zero and the slope from the right is one. There is no single derivative.
+
+Automatic differentiation libraries use a chosen backward rule at such points. PyTorch's ReLU uses zero at zero.
+
+A central difference at that same point returns 0.5. This is one reason a numerical gradient check can disagree with a library even when both calculations follow their intended rules.
+
+## 20.11 Backpropagation in outline
+
+Backpropagation applies the chain rule through a calculation graph. A calculation graph records which operations produced each value.
+
+Consider one ticket and its squared error.
+
+```text
+loss = (w * x + b - y)^2
+```
+
+Break the calculation into small operations.
+
+<Diagram
+  code={`flowchart TD
+  W["w and x"] --> M["m = w * x"]
+  M --> P["p = m + b"]
+  B["b"] --> P
+  P --> R["r = p - y"]
+  Y["y"] --> R
+  R --> L["loss = r * r"]`}
+  caption="Values go down the graph. Rates come back up."
+  description="w and x are multiplied to give m. Adding b gives the prediction p. Subtracting y gives the error r. Squaring r gives the loss. The backward pass follows the same arrows in the opposite direction."
+/>
+
+### Forward pass
+
+Use `w = 2`, `x = 3`, `b = 1` and `y = 9`.
+
+| Operation | Calculation | Value |
+|---|---|---:|
+| Multiply | `m = w * x` | 6 |
+| Add | `p = m + b` | 7 |
+| Subtract | `r = p - y` | -2 |
+| Square | `loss = r^2` | 4 |
+
+The forward pass computes the prediction and loss. Some intermediate values are saved because the backward pass will need them.
+
+### Backward pass
+
+Start at the loss and work backward. The derivative of the loss with respect to itself is 1.
+
+At the square operation:
+
+```text
+d(loss)/dr = 1 * 2r
+           = -4
+```
+
+At the subtraction:
+
+```text
+d(loss)/dp = -4 * 1
+           = -4
+```
+
+At the addition, both `m` and `b` affect `p` at a rate of 1.
+
+```text
+d(loss)/dm = -4 * 1 = -4
+d(loss)/db = -4 * 1 = -4
+```
+
+At the multiplication, the derivative of `w * x` with respect to `w` is `x`.
+
+```text
+d(loss)/dw = -4 * 3 = -12
+```
+
+The gradient for the trainable parameters is `[-12, -4]`.
+
+If a value affects the loss through several paths, its contributions are added together. This happens when a weight is reused across many training examples.
+
+### Why one backward pass matters
+
+Suppose a model has 1,000,000 weights and produces one scalar loss.
+
+A central difference changes one weight at a time. It evaluates the loss once above and once below the current value of that weight.
+
+```text
+1,000,000 weights * 2 evaluations
+= 2,000,000 forward evaluations
+```
+
+Reverse-mode automatic differentiation uses one forward pass and one backward traversal of the graph to compute all the gradients. The backward pass reuses intermediate results shared by many parameters.
+
+<KeyIdea>One backward pass gives the gradient for every weight, whether there are ten or a million.</KeyIdea>
+
+A backward pass has its own computational cost. It also needs memory for saved values. Some training systems save memory by recomputing selected forward operations during the backward pass.
+
+PyTorch handles this bookkeeping automatically for supported operations. NumPy is useful for numerical array calculations, but does not provide a general automatic differentiation system of its own.
+
+## 20.12 Vanishing and exploding gradients
+
+The chain rule multiplies rates. Repeated multiplication can make a gradient extremely small or extremely large.
+
+Suppose a gradient passes through 30 operations along a single path. Each operation contributes a local derivative of 0.5.
+
+```text
+0.5^30 ≈ 0.000000000931
+```
+
+If each derivative is 1.5 instead:
+
+```text
+1.5^30 ≈ 191751.06
+```
+
+```python
+for rate in (0.5, 1.0, 1.5):
+    gradient = 1.0
+
+    for _ in range(30):
+        gradient *= rate
+
+    print(f"{rate:.1f} -> {gradient:.6e}")
+```
+
+```text title="Output"
+0.5 -> 9.313226e-10
+1.0 -> 1.000000e+00
+1.5 -> 1.917511e+05
+```
+
+A **vanishing gradient** can leave early layers with updates too small to make useful progress. An **exploding gradient** can produce enormous updates and eventually cause floating-point overflow.
+
+Real networks have vectors, matrices and multiple paths through the graph. The same basic issue appears when their local transformations repeatedly shrink or amplify gradients.
+
+Weight initialization, normalization and connections that let information skip layers can all help control these effects.
+
+### Gradient clipping
+
+Gradient clipping by norm limits the length of a gradient vector. If the length exceeds a threshold, you multiply every component by the same factor, preserving the direction. This can prevent a large finite gradient from causing an excessive update, though it cannot recover a gradient that has already become infinite or fix a vanishing gradient.
+
+```python
+import math
+
+
+def clip_gradient(
+    gradient: list[float],
+    max_norm: float,
+) -> list[float]:
+    if not math.isfinite(max_norm) or max_norm <= 0:
+        raise ValueError("max_norm must be positive and finite")
+
+    norm = math.hypot(*gradient)
+
+    if not math.isfinite(norm):
+        raise ValueError("gradient norm must be finite")
+
+    if norm <= max_norm:
+        return gradient.copy()
+
+    scale = max_norm / norm
+    return [value * scale for value in gradient]
+
+
+result = clip_gradient([6.0, 8.0], 5.0)
+
+print(result)
+print(math.hypot(*result))
+```
+
+```text title="Output"
+[3.0, 4.0]
+5.0
+```
+
+## 20.13 Project: fit the ticket model
+
+Riya has collected four tickets of her own. She wants a model that estimates both the time per message and the fixed time spent on each ticket.
+
+| Messages | Minutes |
+|---:|---:|
+| 1 | 6 |
+| 2 | 6 |
+| 3 | 8 |
+| 4 | 12 |
+
+You will fit the following model using gradient descent.
+
+```text
+prediction = w * x + b
+```
+
+The data does not lie on a perfect straight line. That gives you a more useful test than a dataset where every error can reach zero.
+
+### Implementing the model
+
+Each training example is a pair containing the message count and the actual time.
+
+The implementation checks the input once before training. The functions used inside the training loop assume they receive a nonempty collection of valid examples.
+
+```python title="ticket_model.py"
+import math
+from collections.abc import Sequence
+
+type Point = tuple[float, float]
+type Data = Sequence[Point]
+
+DATA: list[Point] = [
+    (1.0, 6.0),
+    (2.0, 6.0),
+    (3.0, 8.0),
+    (4.0, 12.0),
+]
+
+
+def validate_data(data: Data) -> None:
+    if not data:
+        raise ValueError("data must contain at least one example")
+
+    for x, y in data:
+        if not math.isfinite(x) or not math.isfinite(y):
+            raise ValueError("data must contain finite values")
+        if x < 0 or y < 0:
+            raise ValueError("messages and minutes cannot be negative")
+
+
+def predict(x: float, w: float, b: float) -> float:
+    return w * x + b
+
+
+def mse(data: Data, w: float, b: float) -> float:
+    total = 0.0
+
+    for x, y in data:
+        error = predict(x, w, b) - y
+        total += error * error
+
+    return total / len(data)
+
+
+def gradients(
+    data: Data,
+    w: float,
+    b: float,
+) -> tuple[float, float]:
+    dw = 0.0
+    db = 0.0
+
+    for x, y in data:
+        error = predict(x, w, b) - y
+        dw += error * x
+        db += error
+
+    scale = 2.0 / len(data)
+    return scale * dw, scale * db
+
+
+def numerical_gradients(
+    data: Data,
+    w: float,
+    b: float,
+    h: float = 1e-5,
+) -> tuple[float, float]:
+    if not math.isfinite(h) or h <= 0:
+        raise ValueError("h must be positive and finite")
+
+    dw = (
+        mse(data, w + h, b) - mse(data, w - h, b)
+    ) / (2 * h)
+
+    db = (
+        mse(data, w, b + h) - mse(data, w, b - h)
+    ) / (2 * h)
+
+    return dw, db
+
+
+def fit(
+    data: Data,
+    *,
+    lr: float = 0.05,
+    max_steps: int = 5000,
+    tolerance: float = 1e-10,
+) -> tuple[float, float]:
+    validate_data(data)
+
+    if not math.isfinite(lr) or lr <= 0:
+        raise ValueError("lr must be positive and finite")
+
+    if type(max_steps) is not int or max_steps <= 0:
+        raise ValueError("max_steps must be a positive integer")
+
+    if not math.isfinite(tolerance) or tolerance < 0:
+        raise ValueError("tolerance must be finite and nonnegative")
+
+    w = 0.0
+    b = 0.0
+
+    for step in range(max_steps + 1):
+        loss = mse(data, w, b)
+
+        if not math.isfinite(loss):
+            raise FloatingPointError(
+                f"Non-finite loss at step {step}. "
+                "Reduce lr or rescale the data."
+            )
+
+        if step == max_steps:
+            break
+
+        dw, db = gradients(data, w, b)
+
+        if not math.isfinite(dw) or not math.isfinite(db):
+            raise FloatingPointError(
+                f"Non-finite gradient at step {step}"
+            )
+
+        if math.hypot(dw, db) <= tolerance:
+            break
+
+        w, b = w - lr * dw, b - lr * db
+
+    return w, b
+
+
+if __name__ == "__main__":
+    exact = gradients(DATA, 1.0, 1.0)
+    estimated = numerical_gradients(DATA, 1.0, 1.0)
+
+    print("Exact:", tuple(round(g, 4) for g in exact))
+    print("Numerical:", tuple(round(g, 4) for g in estimated))
+
+    w, b = fit(DATA)
+
+    print(f"w = {w:.4f}")
+    print(f"b = {b:.4f}")
+    print(f"MSE = {mse(DATA, w, b):.4f}")
+    print(f"5 messages = {predict(5.0, w, b):.2f} minutes")
+```
+
+```bash
+python ticket_model.py
+```
+
+```text title="Output"
+Exact: (-25.0, -9.0)
+Numerical: (-25.0, -9.0)
+w = 2.0000
+b = 3.0000
+MSE = 1.0000
+5 messages = 13.00 minutes
+```
+
+The fitted model allows 3 minutes of fixed work and 2 minutes per message. Its predictions for the training examples are 5, 7, 9 and 11 minutes.
+
+Each prediction is one minute away from the actual value. The mean squared error is therefore 1.
+
+The prediction for 5 messages is an extrapolation. The training data contains no ticket with more than 4 messages, so you should check the model against longer tickets before relying on it.
+
+### Checking the gradients
+
+At `w = 1` and `b = 1`, the predictions are 2, 3, 4 and 5. The errors are -4, -3, -4 and -7.
+
+You can check the exact gradients by hand.
+
+```text
+dw = 2 * (-4*1 - 3*2 - 4*3 - 7*4) / 4
+   = -25
+
+db = 2 * (-4 - 3 - 4 - 7) / 4
+   = -9
+```
+
+The numerical check changes one parameter at a time. It uses the loss function directly, so it provides an independent check of the derivative implementation.
+
+### Comparing with a closed-form answer
+
+Straight-line least squares has a direct solution. A direct formula for the answer is called a closed-form solution.
+
+First, calculate the means of the inputs and targets.
+
+```text
+mean_x = 2.5
+mean_y = 8
+```
+
+Then calculate the slope and bias.
+
+```text
+w = sum of (x - mean_x) * (y - mean_y)
+    divided by sum of (x - mean_x)^2
+
+b = mean_y - w * mean_x
+```
+
+For Riya's data:
+
+```text
+w = 10 / 5 = 2
+b = 8 - 2 * 2.5 = 3
+```
+
+This formula requires some variation in the message counts. If every `x` is the same, the denominator is zero and the data cannot determine a unique slope and bias.
+
+For this small problem, the direct solution is faster and avoids learning rate selection. Gradient descent becomes useful for models where a suitable direct solution is unavailable or too expensive.
+
+### Tests
+
+The most useful test compares gradient descent with the direct formula. Two different methods should reach the same answer.
+
+```python title="test_ticket_model.py"
+import math
+from statistics import mean
+
+import pytest
+
+from ticket_model import (
+    DATA,
+    Data,
+    fit,
+    gradients,
+    mse,
+    numerical_gradients,
+    predict,
+)
+
+
+def least_squares(data: Data) -> tuple[float, float]:
+    mean_x = mean(x for x, _ in data)
+    mean_y = mean(y for _, y in data)
+
+    numerator = sum(
+        (x - mean_x) * (y - mean_y) for x, y in data
+    )
+    denominator = sum((x - mean_x) ** 2 for x, _ in data)
+
+    if denominator == 0:
+        raise ValueError("message counts must vary")
+
+    w = numerator / denominator
+    return w, mean_y - w * mean_x
+
+
+def test_prediction():
+    assert predict(5.0, 2.0, 3.0) == 13.0
+
+
+def test_known_loss():
+    assert mse(DATA, 2.0, 3.0) == 1.0
+
+
+def test_gradients():
+    for w, b in [(0.0, 0.0), (1.0, 1.0), (2.0, 3.0)]:
+        exact = gradients(DATA, w, b)
+        estimated = numerical_gradients(DATA, w, b)
+
+        for actual, expected in zip(exact, estimated, strict=True):
+            assert math.isclose(
+                actual,
+                expected,
+                rel_tol=1e-7,
+                abs_tol=1e-7,
+            )
+
+
+def test_fit_matches_least_squares():
+    fitted = fit(DATA)
+    expected = least_squares(DATA)
+
+    for actual, target in zip(fitted, expected, strict=True):
+        assert math.isclose(actual, target, abs_tol=1e-7)
+
+
+@pytest.mark.parametrize("data", [[], [(-1.0, 5.0)], [(1.0, math.nan)]])
+def test_invalid_data(data):
+    with pytest.raises(ValueError):
+        fit(data)
+
+
+def test_nonfinite_loss():
+    with pytest.raises(FloatingPointError, match="Non-finite loss"):
+        fit(DATA, lr=1e200)
+```
+
+```bash
+python -m pytest -q
+```
+
+```text title="Example output"
+........                                                       [100%]
+8 passed in 0.04s
+```
+
+The gradient test uses both relative and absolute tolerances. Relative tolerance handles differences in scale. Absolute tolerance is especially useful near zero.
+
+The training loop evaluates the loss and gradients in separate passes over the data. This keeps the functions easy to inspect and test. For larger datasets, combining those passes can save work.
+
+## 20.14 Common mistakes and debugging
+
+When a model fails to train, inspect the first few updates. Print the parameters, loss, gradients and learning rate together.
+
+| Mistake | What you might see | What to check |
+|---|---|---|
+| Wrong update sign | Loss rises immediately | Subtract the learning rate times the gradient |
+| Learning rate too large | Loss oscillates, grows or becomes infinite | Reduce the learning rate and inspect successive updates |
+| Forgetting to divide by `n` | Updates grow when you duplicate the dataset | Use the mean in both the loss and its gradient |
+| Updating `w` before computing `db` | Results disagree with a hand calculation | Compute both gradients from the same parameter values |
+| Unscaled features | One weight changes much faster than another | Inspect feature ranges and consider scaling |
+| Comparing gradients with `==` | Correct calculations fail tests | Use `math.isclose` with suitable tolerances |
+| Choosing an extremely small `h` | Numerical gradients become noisy or zero | Try several larger gaps around `1e-5` for unit-scale inputs |
+
+A useful debugging exercise is to train on one or two examples whose answers you know. Check every intermediate value by hand before increasing the dataset size.
+
+If an exact gradient and a numerical gradient disagree, first check that both use the same loss definition. Then check the parameter order, the averaging factor and whether the function has a corner near the test point.
+
+## 20.15 Practical exercises
+
+### Slopes and rules
+
+**Exercise 1.** A function is defined as `f(x) = 2x^2 + 1`.
+
+Calculate its average slope between `x = 1` and `x = 3`. Then calculate its average slope between `x = 2` and `x = 3`.
+
+Explain why the results differ.
+
+**Exercise 2.** Use a forward difference to estimate the derivative of `f(x) = x^2` at `x = 4`. Try `h = 1`, `0.1` and `0.01`.
+
+What value does the slope approach?
+
+<Question ask="Solution for exercise 2">
+
+```python
+def f(x: float) -> float:
+    return x**2
+
+
+x = 4.0
+
+for h in (1.0, 0.1, 0.01):
+    slope = (f(x + h) - f(x)) / h
+    print(f"h={h:.2f} slope={slope:.2f}")
+```
+
+```text title="Output"
+h=1.00 slope=9.00
+h=0.10 slope=8.10
+h=0.01 slope=8.01
+```
+
+The slope approaches 8. The power rule gives `f'(x) = 2x`, which also gives 8 at `x = 4`.
+
+</Question>
+
+**Exercise 3.** Find the derivative of the following function at `x = 1`.
+
+```text
+f(x) = (2x + 3)^3
+```
+
+<Question ask="Solution for exercise 3">
+
+Introduce an intermediate value.
+
+```text
+u = 2x + 3
+f = u^3
+
+du/dx = 2
+df/du = 3u^2
+
+df/dx = 3u^2 * 2
+      = 6(2x + 3)^2
+```
+
+At `x = 1`, the intermediate value is 5.
+
+```text
+f'(1) = 6 * 5^2 = 150
+```
+
+</Question>
+
+**Exercise 4.** Consider `f(x) = (x^2 + 1) * (3x - 2)`.
+
+Find the derivative using the product rule. Check your answer with a central difference at `x = -1`, `0` and `2`.
+
+### Training steps
+
+**Exercise 5.** A model predicts `w * x + b`. You have one example with `x = 2` and `y = 8`.
+
+Start with `w = 2`, `b = 1` and a learning rate of 0.1. Calculate the squared error, both gradients and the updated parameters.
+
+<Question ask="Solution for exercise 5">
+
+```text
+prediction = 2 * 2 + 1 = 5
+error = 5 - 8 = -3
+loss = (-3)^2 = 9
+
+dw = 2 * (-3) * 2 = -12
+db = 2 * (-3) = -6
+
+new_w = 2 - 0.1 * (-12) = 3.2
+new_b = 1 - 0.1 * (-6) = 1.6
+```
+
+Check the prediction after the update.
+
+```text
+prediction = 3.2 * 2 + 1.6 = 8
+loss = (8 - 8)^2 = 0
+```
+
+This particular step fits the example exactly. One example still cannot determine a unique pair of weights and bias.
+
+</Question>
+
+**Exercise 6.** The gradient at a particular point is `[3, -4]`. You change the parameters by `[-0.02, 0.01]`.
+
+Estimate the change in loss. Does the move look useful?
+
+<Question ask="Solution for exercise 6">
+
+```text
+change in loss ≈ 3 * (-0.02) + (-4) * 0.01
+               = -0.06 - 0.04
+               = -0.10
+```
+
+The loss should decrease by approximately 0.10 if the local approximation is accurate. You can evaluate the loss at the new parameters to check the actual change.
+
+</Question>
+
+### Investigating
+
+**Exercise 7.** Write a ReLU function using `max(0.0, x)`. Calculate its forward, backward and central differences at zero.
+
+Explain why the three estimates disagree. Repeat the calculation at `x = 2` and `x = -2`.
+
+**Exercise 8.** Take the project dataset and multiply every message count by 100. Leave the target times unchanged.
+
+Predict what should happen to the fitted weight and bias. Try the original learning rate, then reduce it until training becomes stable.
+
+Look at `w` and `b` after 5,000 updates. Which one has arrived, and which one has hardly moved? Explain it with the formulas for `dw` and `db`, and then suggest a fix that does not need more updates.
+
+## 20.16 Challenge: train on small batches
+
+The project calculates each gradient using every training example. This is called full-batch gradient descent.
+
+A mini-batch is a smaller group of examples used for one update. When a batch contains one example, the method is commonly called stochastic gradient descent.
+
+Modify the project to compare three batch sizes.
+
+| Method | Batch size | Updates per pass over four examples |
+|---|---:|---:|
+| Full batch | 4 | 1 |
+| Mini-batch | 2 | 2 |
+| Single example | 1 | 4 |
+
+Use `random.Random(42)` to create a reproducible random number generator. Shuffle a copy of the training data at the start of each full pass, called an epoch.
+
+Start every experiment with `w = 0` and `b = 0`. Use the same initial learning rate for all three methods.
+
+For each method:
+
+1. Train for 100 epochs.
+2. Record the full dataset MSE after each epoch.
+3. Print the final parameters and loss.
+4. Count the total parameter updates.
+5. Repeat with a smaller learning rate.
+
+Compare the results after equal numbers of epochs and after equal numbers of updates. Explain why those comparisons answer different questions.
+
+Pay attention to what happens near the least squares solution. Individual examples can still have nonzero gradients there, even when the full dataset gradient is zero.
+
+## 20.17 Further reading
+
+- [OpenStax Calculus Volume 1, Derivatives](https://openstax.org/books/calculus-volume-1/pages/3-introduction) covers limits, derivative rules and the chain rule with worked examples.
+- [3Blue1Brown, The Essence of Calculus](https://www.3blue1brown.com/?topic=calculus) develops the geometric intuition behind derivatives.
+- [Google Machine Learning Crash Course, Gradient Descent](https://developers.google.com/machine-learning/crash-course/linear-regression/gradient-descent) connects gradients to fitting a linear model.
+- [Stanford CS231n, Backpropagation](https://cs231n.github.io/optimization-2/) explains calculation graphs and the flow of gradients.
+- [PyTorch, Automatic Differentiation](https://docs.pytorch.org/tutorials/beginner/basics/autogradqs_tutorial.html) shows how a training library records operations and calculates gradients.
+- [Python documentation, Floating-Point Arithmetic](https://docs.python.org/3/tutorial/floatingpoint.html) explains why numerical calculations lose precision.
+
+## 20.18 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="What does a derivative measure?">
+  The local rate at which an output changes with respect to an input.
+</Question>
+<Question ask="What is the derivative of x^3 at x = 2?">
+  The derivative is `3x^2`, which gives 12.
+</Question>
+<Question ask="Why does a central difference divide by 2 * h?">
+  The two inputs, `x - h` and `x + h`, are `2 * h` apart.
+</Question>
+<Question ask="Why can an extremely small h produce a derivative of zero?">
+  Floating-point rounding can make both inputs or both outputs identical.
+</Question>
+<Question ask="What does the chain rule do?">
+  It multiplies local derivatives along a sequence of dependent operations.
+</Question>
+<Question ask="What is a partial derivative?">
+  The rate of change with respect to one input while the other inputs stay fixed.
+</Question>
+<Question ask="Why does gradient descent subtract the gradient?">
+  The gradient points toward the steepest local increase. Its negative points toward the steepest local decrease.
+</Question>
+<Question ask="Does a zero gradient guarantee a minimum?">
+  No. A maximum, a saddle point or a flat region can also have a zero gradient.
+</Question>
+<Question ask="Why is backpropagation practical for models with millions of weights?">
+  It reuses intermediate calculations to find all parameter gradients in one backward traversal.
+</Question>
+<Question ask="What does gradient clipping by norm preserve?">
+  It preserves the direction of a finite gradient while limiting its length.
+</Question>
+
+Your model now gives one number for each ticket. It does not say how sure it is. The next chapter is about probability, which lets a model say that.
