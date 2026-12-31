@@ -1,0 +1,23 @@
+{
+  "id": "/",
+  "name": "Tesoro: LLM Engineering",
+  "short_name": "Tesoro",
+  "description": "LLM engineering, from a first Python program to production systems.",
+  "lang": "en",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f1faf7",
+  "theme_color": "#ffffff",
+  "categories": ["education", "books"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Roadmap", "url": "/roadmap" },
+    { "name": "Garage", "url": "/garage" },
+    { "name": "Read offline", "url": "/offline" }
+  ]
+}

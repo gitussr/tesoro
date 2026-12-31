@@ -1,0 +1,29 @@
+---
+/** What makes the site installable. Used by both layouts. The service worker exists only in a build. */
+---
+
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<meta name="theme-color" content="#ffffff" />
+
+<script>
+  if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+    addEventListener('load', async () => {
+      try {
+        const worker = await navigator.serviceWorker.register('/sw.js');
+        // Left alone, a browser can take a long time to notice a new version.
+        await worker.update();
+      } catch {
+        // No connection, or a private window. The site works without it.
+      }
+    });
+  }
+
+  // The bar of the installed app follows the theme of the site.
+  const root = document.documentElement;
+  const color = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!;
+  const paint = () => (color.content = getComputedStyle(root).getPropertyValue('--card').trim() || '#ffffff');
+  paint();
+  new MutationObserver(paint).observe(root, { attributeFilter: ['data-theme'] });
+</script>

@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "astro dev",
     "check": "astro check",
-    "build": "astro build && pagefind --site dist --include-characters =",
+    "build": "astro build && pagefind --site dist --include-characters = && node scripts/offline.mjs",
     "preview": "astro preview"
   },
   "dependencies": {

@@ -4,6 +4,7 @@ import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
 import '@/styles/global.css';
 import '@/styles/game.css';
+import AppHead from '@/components/common/AppHead.astro';
 import PageLoader from '@/components/common/PageLoader.astro';
 import Arrival from '@/components/game/Arrival.astro';
 import { site } from '@/config/site';
@@ -23,7 +24,7 @@ const { title, description } = Astro.props;
     <title>{`${title} · ${site.name}`}</title>
     <meta name="description" content={description} />
     {Astro.site && <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site).href} />}
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <AppHead />
     <script is:inline>
       // The world the visitor lives in, before first paint.
       try {

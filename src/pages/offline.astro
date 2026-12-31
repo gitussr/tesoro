@@ -1,0 +1,164 @@
+---
+/** Save the site for reading without a connection. It is also what an unsaved page shows when there is none. */
+import { Download, Smartphone } from '@lucide/astro';
+import Buddy from '@/components/quest/Buddy.astro';
+import BaseLayout from '@/layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="Read offline" description="Install Tesoro and save every chapter, so that you can read without an internet connection.">
+  <main id="main" tabindex="-1" class="mx-auto max-w-reading px-4 pb-12 pt-6 outline-none sm:px-6" data-offline>
+    <div class="flex items-center gap-4 rounded-2xl bg-[var(--sky)] p-4 sm:p-6">
+      <Buddy tasks={['carry']} mood="happy" class="w-24 flex-none sm:w-32" />
+      <div class="min-w-0">
+        <h1 class="text-3xl font-extrabold" data-title>Take Tesoro with you</h1>
+        <p class="mt-1 text-lg" data-lead>Pages you open are saved by themselves. You can also save all of them now.</p>
+      </div>
+    </div>
+
+    <div class="mt-5 flex flex-wrap gap-3">
+      <button type="button" class="button button-primary" data-save hidden><Download size={18} aria-hidden="true" /><span data-save-label>Save everything</span></button>
+      <button type="button" class="button" data-install hidden><Smartphone size={18} aria-hidden="true" />Install the app</button>
+    </div>
+    <progress class="mt-4 w-full" aria-label="Saving" value="0" max="1" data-bar hidden></progress>
+    <p class="mt-2 font-bold" role="status" data-status></p>
+    <noscript><p class="mt-4">Saving pages needs JavaScript.</p></noscript>
+    <p class="mt-2 text-muted" data-ios hidden>On an iPhone or iPad, tap Share and then Add to Home Screen.</p>
+
+    <section aria-labelledby="saved" class="mt-8" data-saved hidden>
+      <h2 id="saved" class="text-2xl font-extrabold">Saved on this device</h2>
+      <ul class="mt-2" data-list></ul>
+    </section>
+  </main>
+</BaseLayout>
+
+<style>
+  progress { height: 12px; accent-color: #2f9e5b; }
+  [data-list] :global(a) { display: flex; align-items: center; min-height: 44px; border-bottom: 1px solid var(--border); font-weight: 600; }
+  [data-list] :global(a:hover) { color: var(--accent); }
+</style>
+
+<script>
+  interface Listing {
+    build: string;
+    size: number;
+    files: Record<string, string>;
+    titles: Record<string, string>;
+  }
+  interface InstallEvent extends Event {
+    prompt(): Promise<unknown>;
+  }
+
+  const root = document.querySelector<HTMLElement>('[data-offline]')!;
+  const find = <T extends HTMLElement>(name: string) => root.querySelector<T>(`[data-${name}]`)!;
+  const save = find<HTMLButtonElement>('save');
+  const label = find('save-label');
+  const install = find<HTMLButtonElement>('install');
+  const bar = find<HTMLProgressElement>('bar');
+  const status = find('status');
+  const HASH = 'x-tesoro-hash';
+
+  // The service worker shows this page in place of one that it does not have.
+  if (location.pathname.replace(/\/$/, '') !== '/offline') {
+    find('title').textContent = 'You are offline';
+    find('lead').textContent = 'This page is not saved on this device. Try one of the pages below, or come back when you are connected.';
+  }
+
+  let prompt: InstallEvent | undefined;
+  addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    prompt = event as InstallEvent;
+    install.hidden = false;
+  });
+  install.addEventListener('click', async () => {
+    install.hidden = true;
+    await prompt?.prompt();
+  });
+  const standalone = matchMedia('(display-mode: standalone)').matches;
+  const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  find('ios').hidden = !apple || standalone;
+
+  /** The paths that have a current copy on this device. */
+  async function getSaved({ files }: Listing): Promise<Set<string>> {
+    const saved = new Set<string>();
+    for (const name of await caches.keys()) {
+      if (!name.startsWith('tesoro-')) continue;
+      const cache = await caches.open(name);
+      for (const request of await cache.keys()) {
+        const { pathname } = new URL(request.url);
+        const copy = await cache.match(request);
+        if (files[pathname] && copy?.headers.get(HASH) === files[pathname]) saved.add(pathname);
+      }
+    }
+    return saved;
+  }
+
+  async function show(listing: Listing) {
+    const saved = await getSaved(listing);
+    const paths = Object.keys(listing.titles).filter((path) => saved.has(path) && path !== '/offline');
+    const order = (path: string) => Number(path.startsWith('/docs/'));
+    paths.sort((a, b) => order(a) - order(b) || listing.titles[a]!.localeCompare(listing.titles[b]!, 'en'));
+    find('list').replaceChildren(
+      ...paths.map((path) => {
+        const item = document.createElement('li');
+        const link = document.createElement('a');
+        link.href = path;
+        // The title comes from our own HTML, so it can hold entities such as &amp;.
+        link.textContent = new DOMParser().parseFromString(listing.titles[path]!, 'text/html').body.textContent;
+        item.append(link);
+        return item;
+      }),
+    );
+    find('saved').hidden = paths.length === 0;
+
+    const missing = Object.keys(listing.files).filter((path) => !saved.has(path));
+    save.hidden = missing.length === 0 || !navigator.onLine;
+    label.textContent = `Save everything (about ${Math.max(1, Math.round(listing.size / 1e6))} MB)`;
+    if (missing.length === 0) status.textContent = 'Everything is saved. You can read without a connection.';
+    return missing;
+  }
+
+  async function saveAll(listing: Listing) {
+    save.disabled = true;
+    bar.hidden = false;
+    status.textContent = 'Saving…';
+    const queue = await show(listing);
+    bar.max = queue.length;
+    bar.value = 0;
+    const cache = await caches.open(`tesoro-${listing.build}`);
+    let failed = 0;
+    const work = async () => {
+      for (let path = queue.pop(); path; path = queue.pop()) {
+        try {
+          const response = await fetch(path, { cache: 'no-cache' });
+          if (!response.ok) throw new Error(String(response.status));
+          const headers = { 'content-type': response.headers.get('content-type') ?? '', [HASH]: listing.files[path]! };
+          await cache.put(path, new Response(await response.blob(), { headers }));
+        } catch {
+          failed++;
+        }
+        bar.value++;
+      }
+    };
+    await Promise.all(Array.from({ length: 6 }, work));
+    // Asks the browser not to clear the copies when space runs low.
+    await navigator.storage?.persist?.().catch(() => false);
+    status.textContent = '';
+    await show(listing);
+    if (failed) status.textContent = `${failed} files could not be saved. Check your connection and try again.`;
+    bar.hidden = true;
+    save.disabled = false;
+  }
+
+  async function start() {
+    if (!('caches' in window) || !('serviceWorker' in navigator)) {
+      status.textContent = 'This browser cannot save pages for later.';
+      return;
+    }
+    const response = await fetch('/offline-files.json');
+    if (!response.ok) throw new Error(String(response.status));
+    const listing: Listing = await response.json();
+    await show(listing);
+    save.addEventListener('click', () => void saveAll(listing));
+  }
+  start().catch(() => (status.textContent = 'Saving is not available right now.'));
+</script>

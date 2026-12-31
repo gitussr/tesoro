@@ -58,6 +58,15 @@ Chapter IDs are file paths, which is another reason not to rename published file
 Add `data-pagefind-ignore` to interface text that should not appear in results. The index does not exist
 in `npm run dev`, so test search with `npm run build` and `npm run preview`.
 
+## Offline reading and installing
+
+The site is an installable app (`public/manifest.webmanifest`). After a build, `scripts/offline.mjs` lists every
+file with a hash and writes `dist/sw.js` from `scripts/sw.js`. Pages that a reader opens are saved with what they
+need, and `/offline` can save the whole site. Text always comes from the network when there is one. After a
+deployment, the browser downloads only the saved files that changed.
+
+There is no service worker in `npm run dev`, so test this with `npm run build` and `npm run preview`.
+
 ## Design tokens
 
 Colors, type sizes and widths are defined in `src/styles/global.css`. Interface text is 14px Manrope.
