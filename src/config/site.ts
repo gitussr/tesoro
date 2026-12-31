@@ -4,8 +4,9 @@ export const site = {
     'LLM engineering documentation, from a first Python program to production systems.',
   themeStorageKey: 'tesoro-theme',
   repository: 'https://github.com/gitussr/tesoro',
+  /** For someone who is new. Linked from the home page and the footer, and found by the search. */
+  guide: { label: 'New to code?', href: '/getting-started' },
   navigation: [
-    { label: 'Getting started', href: '/getting-started' },
     { label: 'Roadmap', href: '/roadmap' },
     { label: 'Projects', href: '/projects' },
     { label: 'Glossary', href: '/glossary' },

@@ -181,8 +181,7 @@ const place = (index: number) => {
     }
 
     document.querySelectorAll<HTMLAnchorElement>('[data-next-link]').forEach((link) => (link.href = target.href));
-    const button = document.querySelector('[data-next-label]');
-    if (button) button.textContent = `${done && next ? 'Continue with' : 'Start with'} Chapter ${target.dataset.chapter}`;
+    document.querySelectorAll('[data-next-label]').forEach((button) => (button.textContent = `${done && next ? 'Continue with' : 'Start with'} Chapter ${target.dataset.chapter}`));
   }
   paint();
   // Coming back from a chapter may restore this page without running it again.

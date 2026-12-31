@@ -12,7 +12,7 @@ const { tasks = ['type', 'fix', 'note'], mood = 'ready', class: className } = As
 const eyes = '<ellipse cx="45" cy="37" rx="7.500" ry="9" fill="#7fe9fb" stroke="none"></ellipse><ellipse cx="45" cy="38" rx="5" ry="6.500" fill="#123a63" stroke="none"></ellipse><circle cx="43.5" cy="35" r="2.400" fill="#fff" stroke="none"></circle><circle cx="47.2" cy="41" r="1.300" fill="#fff" stroke="none"></circle><ellipse cx="75" cy="37" rx="7.500" ry="9" fill="#7fe9fb" stroke="none"></ellipse><ellipse cx="75" cy="38" rx="5" ry="6.500" fill="#123a63" stroke="none"></ellipse><circle cx="73.5" cy="35" r="2.400" fill="#fff" stroke="none"></circle><circle cx="77.2" cy="41" r="1.300" fill="#fff" stroke="none"></circle>';
 ---
 
-<svg viewBox="0 0 120 124" class:list={['buddy', className]} data-buddy data-lively data-mood={mood} data-task={tasks[0]} data-tasks={tasks.length > 1 && tasks.join(' ')} aria-hidden="true">
+<svg viewBox="0 0 120 124" class:list={['buddy', className]} data-buddy data-lively data-mood={mood} data-task={tasks[0]} data-tasks={tasks.length > 1 ? tasks.join(' ') : undefined} aria-hidden="true">
   <ellipse cx="60" cy="119" rx="34" ry="4" fill="#000" opacity=".12"></ellipse>
   <g class="idle"><g class="body">
     <g class="arm left"><g class="sway"><path d="M31 76 20 91" stroke="#2f6bff" stroke-width="9" stroke-linecap="round"></path><circle cx="18" cy="94" r="6.500" fill="#1b2130"></circle></g></g>

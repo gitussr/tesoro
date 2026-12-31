@@ -24,7 +24,10 @@ const colors = ['#6541e8', '#bd2267', '#08738a', '#a44b08', '#16703e', '#294ee8'
     font-weight: 800; line-height: 1.05; letter-spacing: -0.045em;
     color: var(--text);
   }
-  .lead { display: block; white-space: nowrap; }
+  /* The blues of the gem in the logo. Every letter has its own step, so the gradient survives the jump. */
+  .lead { --from: #153a9e; --to: #3f78f7; display: block; white-space: nowrap; }
+  :global([data-theme='dark']) .lead { --from: #6c9bff; --to: #c3d7ff; }
+  .lead i { color: color-mix(in oklab, var(--to) calc(var(--n) * 9%), var(--from)); }
   i { display: inline-block; font-style: normal; }
   .words { display: grid; justify-items: start; min-width: 0; }
   b {

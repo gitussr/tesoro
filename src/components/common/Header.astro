@@ -1,281 +1,285 @@
 ---
-/** The header of the light site: brand, search and theme on a phone; all destinations on a wide screen. */
-import { Gamepad2 } from '@lucide/astro';
+/**
+ * The header is a toy control deck: raised keys in the colours of the menu, your real progress as a gem,
+ * and SORO behind the deck, who drives to the key you point at and waits above the page you are on.
+ */
+import { BookOpen, FolderCode, Gamepad2, LibraryBig, Route } from '@lucide/astro';
 import { site } from '@/config/site';
 import Search from '@/components/navigation/Search.astro';
+import Buddy from '@/components/quest/Buddy.astro';
+import { getChapters } from '@/lib/docs';
 import Logo from './Logo.astro';
 import ThemeToggle from './ThemeToggle.astro';
 import PageLoader from './PageLoader.astro';
 
 const isCurrent = (href: string) => Astro.url.pathname.replace(/\/$/, '') === href;
+const chapters = await getChapters();
+
+const keys = {
+  '/roadmap': { icon: Route, tone: 'blue' },
+  '/projects': { icon: FolderCode, tone: 'orange' },
+  '/glossary': { icon: BookOpen, tone: 'purple' },
+  '/resources': { icon: LibraryBig, tone: 'cyan' },
+} as const;
 ---
 
-<header class="masthead">
-  <div class="bar">
-    <slot name="menu" />
+<header class="masthead" data-masthead>
+  <div class="yard">
+    <div class="lookout" data-lookout aria-hidden="true"><Buddy tasks={['inspect']} class="w-full" /></div>
 
-    <div class="brand">
-      <Logo />
-    </div>
+    <div class="deck">
+      <slot name="menu" />
+      <div class="brand"><Logo /></div>
 
-    <nav aria-label="Main">
-      {
-        site.navigation.map(({ label, href }) => (
-          <a class="destination" href={href} aria-current={isCurrent(href) ? 'page' : undefined}>
-            {label}
-          </a>
-        ))
-      }
-      <a class="garage" href="/garage" aria-current={isCurrent('/garage') ? 'page' : undefined}>
-        <Gamepad2 size={21} stroke-width={2.4} aria-hidden="true" />
-        Garage
-      </a>
-    </nav>
+      <nav aria-label="Main">
+        {
+          site.navigation.map(({ label, href }) => {
+            const { icon: Icon, tone } = keys[href];
+            return (
+              <a class="stop" href={href} data-tone={tone} data-perch aria-current={isCurrent(href) ? 'page' : undefined}>
+                <span class="cap"><Icon size={18} stroke-width={2.5} aria-hidden="true" /></span>
+                {label}
+              </a>
+            );
+          })
+        }
+        <a class="stop" href="/garage" data-tone="garage" data-perch>
+          <span class="cap"><Gamepad2 size={20} stroke-width={2.5} aria-hidden="true" /></span>
+          Garage
+        </a>
+      </nav>
 
-    <div class="controls">
-      <Search />
-      <ThemeToggle />
+      <div class="tools">
+        <a
+          class="gem"
+          href={chapters[0]?.href ?? '/roadmap'}
+          data-gem
+          data-perch
+          data-chapters={JSON.stringify(chapters.map(({ entry, href }) => [entry.id, href, entry.data.chapter]))}
+          aria-label={`Start with Chapter ${chapters[0]?.entry.data.chapter ?? 1}`}
+        >
+          <svg viewBox="0 0 40 40" aria-hidden="true">
+            <circle cx="20" cy="20" r="17" class="ring" />
+            <circle cx="20" cy="20" r="17" class="ring full" pathLength="1" data-ring />
+            <path fill="#9dbdff" d="M14 12h12l5 6H9z" /><path fill="#2f6bff" d="M9 18h22L20 30z" />
+            <path fill="#1d4ed8" d="m24 18 7 0-11 12z" /><path fill="#6c9bff" d="m9 18 7 0 4 12z" />
+          </svg>
+          <span data-count>0/{chapters.length}</span>
+        </a>
+        <Search />
+        <ThemeToggle />
+      </div>
+      <slot name="progress" />
     </div>
   </div>
-  <slot name="progress" />
 </header>
 
 <PageLoader />
 
 <style>
+  /* The room above the deck, where SORO looks out, scrolls away. The deck stays. */
   .masthead {
+    --room: 24px;
     position: sticky;
-    top: 0;
+    top: calc(6px - var(--room));
     z-index: 20;
-    background: var(--card);
-    box-shadow:
-      inset 0 -1px var(--border),
-      0 3px 0 color-mix(in srgb, var(--border) 38%, transparent),
-      0 7px 16px -12px color-mix(in srgb, #153a9e 36%, transparent);
-  }
-
-  .bar {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    max-width: 80rem;
-    height: 56px;
-    margin-inline: auto;
-    padding-inline: clamp(10px, 3.5vw, 24px);
-  }
-
-  .brand {
-    flex: none;
-  }
-
-  .brand :global(a) {
-    gap: 6px;
-    color: var(--text);
-    font-size: 1.1875rem;
-    font-weight: 800;
-    letter-spacing: -0.055em;
-    border-radius: 12px;
-  }
-
-  .brand :global(svg) {
-    width: 32px;
-    height: 32px;
-    filter: drop-shadow(0 3px 1px rgb(21 58 158 / 0.16));
-  }
-
-  nav {
-    display: none;
-    align-items: center;
-    gap: 2px;
-    margin-left: auto;
-  }
-
-  .destination,
-  .garage {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 44px;
-    white-space: nowrap;
-    font-weight: 750;
-    line-height: 1.2;
-  }
-
-  .destination {
-    padding-inline: clamp(8px, 0.8vw, 14px);
-    border-radius: 14px;
-    color: var(--muted);
-  }
-
-  .destination:hover {
-    background: var(--surface);
-    color: var(--text);
-  }
-
-  .destination[aria-current] {
-    color: var(--blue-ink);
-    font-weight: 800;
-  }
-
-  .destination[aria-current]::after {
-    content: '';
-    position: absolute;
-    bottom: 3px;
-    left: 50%;
-    width: 18px;
-    height: 4px;
-    border-radius: 4px;
-    background: var(--blue-ink);
-    translate: -50% 0;
-  }
-
-  .garage {
     isolation: isolate;
-    gap: 7px;
-    margin-inline: 8px 4px;
-    padding-inline: 17px;
-    border-radius: 22px;
-    color: #fff;
-    font-weight: 800;
+    padding: var(--room) clamp(6px, 2vw, 20px) 8px;
+    pointer-events: none;
   }
-
-  .garage::before {
+  /* The page fades out behind the deck instead of showing around it. */
+  .masthead::before {
     content: '';
     position: absolute;
     z-index: -1;
-    inset: 2px 0 5px;
-    border-radius: inherit;
-    background:
-      linear-gradient(118deg, transparent 65%, rgb(255 255 255 / 0.09) 65% 76%, transparent 76%),
-      linear-gradient(#3f78f7, #2456d4 56%, #1d4ed8);
-    box-shadow:
-      inset 0 2px 1px rgb(255 255 255 / 0.42),
-      inset 0 -2px 2px rgb(21 58 158 / 0.25),
-      0 3px #153a9e,
-      0 5px 8px -3px rgb(21 58 158 / 0.42);
+    inset: 0;
+    background: linear-gradient(var(--bg) 72%, transparent);
   }
 
-  .garage[aria-current] {
-    text-decoration: underline;
-    text-underline-offset: 4px;
-    text-decoration-thickness: 2px;
-  }
+  .yard { position: relative; max-width: 80rem; margin-inline: auto; }
 
-  .controls {
+  .deck {
+    position: relative;
     display: flex;
-    flex: none;
     align-items: center;
-    gap: 2px;
-    margin-left: auto;
-    padding: 2px;
-    border-radius: 24px;
-    background: var(--surface);
-    box-shadow: inset 0 2px 3px color-mix(in srgb, var(--border) 75%, transparent);
+    gap: 8px;
+    height: calc(var(--header) - 14px);
+    padding-inline: 8px;
+    border-radius: 20px;
+    background: var(--card);
+    box-shadow:
+      inset 0 0 0 1px var(--border),
+      0 5px 0 color-mix(in srgb, var(--border) 82%, #153a9e),
+      0 12px 16px -12px rgb(21 58 158 / 0.4);
+    pointer-events: auto;
   }
 
-  .controls :global([data-search-open]),
-  .controls :global([data-theme-toggle]) {
+  .lookout {
+    position: absolute;
+    top: -23px;
+    left: 0;
+    width: 56px;
+    translate: calc(var(--x, 0px) - 28px) 0;
+    transform: translateY(var(--y, 30px));
+    /* The deck is lower than SORO is tall, so his wheels are cut off. */
+    clip-path: inset(-12px -20px 22px);
+  }
+  .lookout[data-up] { --y: 0px; }
+
+  .brand { flex: none; }
+  .brand :global(a) { gap: 6px; border-radius: 12px; font-size: 1.1875rem; font-weight: 800; letter-spacing: -0.05em; }
+  .brand :global(svg) { width: 32px; height: 32px; }
+
+  nav { display: none; }
+
+  .stop {
+    --cap: #2f6bff; --cap-edge: #1a47b0; --mark: #fff;
+    display: grid;
+    justify-items: center;
+    gap: 5px;
+    padding: 5px 9px 4px;
+    border-radius: 14px;
+    color: var(--text);
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1.15;
+    white-space: nowrap;
+  }
+  .stop[data-tone='orange'] { --cap: #ff9a4d; --cap-edge: #bd5a12; --mark: #431b00; }
+  .stop[data-tone='purple'] { --cap: #9a4df0; --cap-edge: #6627ad; }
+  .stop[data-tone='cyan'] { --cap: #25c3dc; --cap-edge: #0a7d92; --mark: #042f38; }
+  .stop[data-tone='garage'] { --cap: #fbd44a; --cap-edge: #b98504; --mark: #27304f; }
+
+  .cap {
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 27px;
+    margin-bottom: 1px;
+    border-radius: 10px;
+    background: linear-gradient(color-mix(in srgb, var(--cap) 82%, white), var(--cap) 60%);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5), 0 4px 0 var(--cap-edge);
+    color: var(--mark);
+  }
+  .stop[data-tone='garage'] .cap { width: 56px; }
+  .stop:hover { background: var(--surface); }
+  /* The key of this page stays pressed. */
+  .stop[aria-current] { background: var(--quiet); color: var(--on-quiet); font-weight: 800; }
+  .stop:is([aria-current], :active) .cap { transform: translateY(3px); box-shadow: inset 0 2px 2px rgb(0 0 0 / 0.16), 0 1px 0 var(--cap-edge); }
+
+  .tools { display: flex; flex: none; align-items: center; gap: 4px; margin-left: auto; }
+
+  .gem {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 44px;
+    padding-inline: 2px 8px;
+    border-radius: 22px;
+    font-size: 0.8125rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+  .gem:hover { background: var(--surface); }
+  .gem svg { width: 38px; height: 38px; }
+  .ring { fill: none; stroke: var(--border); stroke-width: 4; }
+  .ring.full { stroke: #22a35a; stroke-dasharray: var(--done, 0) 1; transform: rotate(-90deg); transform-origin: center; }
+  .ring.full:not([data-some]) { display: none; }
+
+  .tools :global(:is([data-search-open], [data-theme-toggle])) {
     flex: none;
     width: 44px;
     height: 44px;
-    min-width: 44px;
-    min-height: 44px;
     border: 0;
-    border-radius: 50%;
+    border-radius: 14px;
     color: var(--on-quiet);
   }
+  .tools :global(:is([data-search-open], [data-theme-toggle]) svg) { width: 20px; height: 20px; stroke-width: 2.4; }
 
-  .controls :global([data-search-open]) {
-    background: var(--quiet);
-    box-shadow:
-      inset 0 1px 1px rgb(255 255 255 / 0.4),
-      0 2px 0 var(--border),
-      0 3px 6px rgb(21 58 158 / 0.09);
-  }
-
-  .controls :global([data-search-open] svg),
-  .controls :global([data-theme-toggle] svg) {
-    width: 20px;
-    height: 20px;
-    stroke-width: 2.25;
-  }
-
-  .controls :global([data-theme-toggle]:hover) {
-    background: var(--card);
-  }
-
-  .controls :global([data-search-open]:hover) {
-    color: var(--blue-ink);
-  }
-
-  .bar :global([data-nav-open]:focus-visible),
-  .controls :global([data-search-open]:focus-visible),
-  .controls :global([data-theme-toggle]:focus-visible),
   .brand :global(a:focus-visible),
-  nav a:focus-visible {
+  .stop:focus-visible,
+  .gem:focus-visible,
+  .deck :global(:is([data-nav-open], [data-search-open], [data-theme-toggle]):focus-visible) {
     outline: 3px solid var(--accent);
-    outline-offset: 2px;
+    outline-offset: 1px;
   }
 
-  @media (width < 22rem) {
-    .bar { gap: 6px; padding-inline: 8px; }
-    .brand :global(a) { gap: 4px; font-size: 1.0625rem; }
-    .brand :global(svg) { width: 28px; height: 28px; }
-    .controls { gap: 0; }
+  @media (width < 23rem) {
+    .deck { gap: 4px; padding-inline: 5px; }
+    .brand :global(a) { font-size: 0; gap: 0; }
+    .tools { gap: 0; }
   }
 
   @media (width >= 64rem) {
-    nav { display: flex; }
-    .bar { gap: 12px; }
-    .controls { margin-left: 0; }
-    .controls :global([data-search-open]) {
-      width: clamp(9rem, 16vw, 14rem);
-      border-radius: 22px;
-      padding-inline: 14px 9px;
-      font-weight: 650;
-    }
-    .controls :global([data-search-open] svg) {
-      width: 17px;
-      height: 17px;
-    }
-    .controls :global(kbd) {
-      padding: 2px 7px;
-      border: 1px solid var(--border);
-      border-radius: 7px;
+    .deck { padding-inline: 14px 10px; }
+    nav { display: flex; align-items: center; gap: 2px; margin-inline: auto; }
+    .tools { margin-left: 0; }
+    .tools :global([data-search-open]) {
+      width: auto;
+      padding-inline: 12px 8px;
       background: var(--surface);
-      color: var(--muted);
       font-weight: 700;
-      line-height: 1.35;
-      box-shadow: 0 1px var(--border);
     }
+    .tools :global(kbd) { padding: 2px 6px; border-radius: 6px; background: var(--card); color: var(--muted); font-weight: 700; }
   }
-
-  @media (64rem <= width < 70rem) {
-    .bar { gap: 8px; padding-inline: 16px; }
-    .destination { padding-inline: 7px; }
-    .garage { margin-inline: 5px 2px; padding-inline: 13px; }
-    .controls :global([data-search-open]) { width: 9rem; }
+  @media (width >= 76rem) {
+    .stop { padding-inline: 14px; }
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .garage,
-    .brand :global(svg),
-    .controls :global([data-search-open]),
-    .controls :global([data-theme-toggle]) {
-      transition: transform 160ms cubic-bezier(.2, .8, .3, 1.3);
-    }
-
-    @media (hover: hover) {
-      .garage:hover { transform: translateY(-2px); }
-      .brand :global(a:hover svg) { transform: rotate(-7deg) scale(1.08); }
-      .controls :global([data-theme-toggle]:hover) { transform: rotate(-12deg); }
-    }
-
-    .garage:active,
-    .controls :global([data-search-open]:active),
-    .controls :global([data-theme-toggle]:active) {
-      transform: translateY(2px) scale(0.97);
-    }
+    .lookout { transition: transform 0.4s cubic-bezier(.3, 1.6, .5, 1); }
+    .lookout[data-up] { transition: translate 0.45s cubic-bezier(.3, 1.35, .5, 1), transform 0.4s cubic-bezier(.3, 1.6, .5, 1); }
+    .cap { transition: transform 0.12s ease-out, box-shadow 0.12s ease-out; }
+    .stop:not([aria-current], :active):hover .cap { transform: translateY(-2px); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5), 0 6px 0 var(--cap-edge); }
+    .ring.full { transition: stroke-dasharray 0.4s ease-out; }
   }
 </style>
+
+<script>
+  import { getCompleted } from '@/lib/progress';
+
+  const deck = document.querySelector<HTMLElement>('[data-masthead]')!;
+  const soro = deck.querySelector<HTMLElement>('[data-lookout]')!;
+  const gem = deck.querySelector<HTMLAnchorElement>('[data-gem]')!;
+  const chapters: [id: string, href: string, number: number][] = JSON.parse(gem.dataset.chapters!);
+
+  /** SORO waits above the key of this page. On a phone, and on pages without a key, that is the gem. */
+  function perch(target?: Element | null) {
+    const page = deck.querySelector<HTMLElement>('nav [aria-current]');
+    const spot = target ?? (page?.offsetParent ? page : gem);
+    const box = spot.getBoundingClientRect();
+    soro.style.setProperty('--x', `${box.left + box.width / 2 - soro.parentElement!.getBoundingClientRect().left}px`);
+  }
+
+  function count() {
+    const completed = getCompleted();
+    const done = chapters.filter(([id]) => completed.has(id)).length;
+    const next = chapters.find(([id]) => !completed.has(id));
+    const ring = gem.querySelector<SVGElement>('[data-ring]')!;
+    ring.style.setProperty('--done', String(done / chapters.length));
+    ring.toggleAttribute('data-some', done > 0);
+    gem.querySelector('[data-count]')!.textContent = `${done}/${chapters.length}`;
+    gem.href = next?.[1] ?? '/roadmap';
+    const label = `${done} of ${chapters.length} chapters complete. ${next ? `${done ? 'Continue' : 'Start'} with Chapter ${next[2]}` : 'Open the roadmap'}`;
+    gem.setAttribute('aria-label', label);
+    gem.title = label;
+  }
+
+  count();
+  perch();
+  // The first position is set without a drive. Then SORO comes up from behind the deck.
+  // He goes down again when the page scrolls, because the room above the deck is then gone.
+  const look = () => soro.toggleAttribute('data-up', scrollY < 8);
+  requestAnimationFrame(() => requestAnimationFrame(look));
+  addEventListener('scroll', look, { passive: true });
+
+  for (const key of deck.querySelectorAll('[data-perch]')) {
+    key.addEventListener('pointerenter', () => perch(key));
+    key.addEventListener('focus', () => perch(key));
+    key.addEventListener('pointerleave', () => perch());
+    key.addEventListener('blur', () => perch());
+  }
+  addEventListener('resize', () => perch());
+  document.fonts.ready.then(() => perch());
+  document.addEventListener('tesoro:progress', () => { count(); perch(); });
+</script>

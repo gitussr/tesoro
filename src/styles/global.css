@@ -4,6 +4,10 @@
 
 /* ---------- Design tokens ---------- */
 
+/* What the header covers while the page scrolls. */
+:root { --header: 66px; }
+@media (width >= 64rem) { :root { --header: 76px; } }
+
 /* The faces of the buttons. */
 :root {
   /* The two kinds of button. */
@@ -12,13 +16,13 @@
 
 :root {
   color-scheme: light;
-  --bg: #f1faf7;
+  --bg: #eef5ff;
   /* Panels that sit on the page: header, menus, cards and code. */
   --card: #ffffff;
-  --surface: #e4f3ee;
+  --surface: #e0ebfc;
   --text: #17191c;
   --muted: #525c64;
-  --border: #cfe3dc;
+  --border: #c9d9f0;
   --accent: #2563eb;
   --code-bg: #ffffff;
 
@@ -109,7 +113,7 @@
 
 @layer base {
   html {
-    scroll-padding-top: 5rem;
+    scroll-padding-top: calc(var(--header) + 1.25rem);
     -webkit-text-size-adjust: 100%;
   }
   body {

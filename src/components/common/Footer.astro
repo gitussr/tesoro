@@ -5,7 +5,7 @@ import Buddy from '@/components/quest/Buddy.astro';
 import { site } from '@/config/site';
 import Logo from './Logo.astro';
 
-const links = [...site.navigation, { label: 'Read offline', href: '/offline' }, { label: 'GitHub', href: site.repository }];
+const links = [...site.navigation, site.guide, { label: 'Read offline', href: '/offline' }, { label: 'GitHub', href: site.repository }];
 ---
 
 <footer>
