@@ -3,7 +3,7 @@
  * A game in which the visitor makes the decisions of an AI. The robot goes back and forth between
  * four stops, as real systems do, and waits at every decision until the visitor has made it.
  */
-import { Calculator, Calendar, Check, Globe, RotateCcw, Square, Volume2, VolumeX } from '@lucide/astro';
+import { Calculator, Calendar, Check, Globe, Play, RotateCcw, Square, Volume2, VolumeX } from '@lucide/astro';
 import { pad } from '@/config/curriculum';
 import type { Mood, Prop } from '@/lib/robot';
 
@@ -45,7 +45,10 @@ interface Visit {
 }
 
 interface Demo {
+  /** The technical name. Finished levels are saved under it. */
   kind: string;
+  /** What you do in this level, in words that need no explanation. */
+  title: string;
   /** The idea in one line, for someone who has never heard of it. */
   goal: string;
   question: string;
@@ -57,6 +60,7 @@ interface Demo {
 const demos: Demo[] = [
   {
     kind: 'Words',
+    title: 'Guess the word',
     goal: 'What an AI like ChatGPT does all day.',
     question: 'The cat sat on the …',
     stops: [['Read', 'tokens'], ['Predict', 'model'], ['Add', 'docs'], ['Answer', 'reply']],
@@ -70,6 +74,7 @@ const demos: Demo[] = [
   },
   {
     kind: 'Prompt',
+    title: 'Ask it well',
     goal: 'How to ask, so that you get what you want.',
     question: 'Write about my bakery.',
     stops: [['Read', 'tokens'], ['Write', 'model'], ['Improve', 'code'], ['Answer', 'reply']],
@@ -83,6 +88,7 @@ const demos: Demo[] = [
   },
   {
     kind: 'Memory',
+    title: 'Recall a name',
     goal: 'Why a chat seems to remember you.',
     question: 'What is my name?',
     stops: [['Chat', 'reply'], ['Predict', 'model'], ['Pack', 'docs'], ['Answer', 'reply']],
@@ -96,6 +102,7 @@ const demos: Demo[] = [
   },
   {
     kind: 'RAG',
+    title: 'Look it up',
     goal: 'Look it up first, then answer.',
     question: 'Can I return shoes after 20 days?',
     stops: [['Split', 'tokens'], ['Search', 'docs'], ['Predict', 'model'], ['Answer', 'reply']],
@@ -111,6 +118,7 @@ const demos: Demo[] = [
   },
   {
     kind: 'Tools',
+    title: 'Pick a tool',
     goal: 'Let a program do what you are bad at.',
     question: 'What is 17.5% of 2,340?',
     stops: [['Choose', 'calculator'], ['Ask', 'code'], ['Run', 'calculator'], ['Answer', 'reply']],
@@ -125,6 +133,7 @@ const demos: Demo[] = [
   },
   {
     kind: 'Agent',
+    title: 'Book a flight',
     goal: 'Plan, act and check, until the job is done.',
     question: 'Find me a cheap flight to Goa.',
     stops: [['Plan', 'docs'], ['Act', 'plane'], ['Check', 'bars'], ['Ask', 'reply']],
@@ -143,6 +152,7 @@ const demos: Demo[] = [
   },
   {
     kind: 'Safety',
+    title: 'Spot the trick',
     goal: 'What happens when text tries to trick you.',
     question: 'Summarize this web page.',
     stops: [['Read', 'docs'], ['Decide', 'model'], ['Protect', 'code'], ['Answer', 'reply']],
@@ -155,6 +165,7 @@ const demos: Demo[] = [
   },
   {
     kind: 'Tests',
+    title: 'Test a bot',
     goal: 'How you know that an AI is any good.',
     question: 'Is my shoe shop bot any good?',
     stops: [['Ask', 'docs'], ['Grade', 'bars'], ['Fix', 'code'], ['Report', 'reply']],
@@ -173,26 +184,21 @@ const { firstChapter } = Astro.props;
 const toolIcons = { calculator: Calculator, web: Globe, calendar: Calendar };
 ---
 
-<section aria-labelledby="behind" class="chat" data-chat data-first-chapter={firstChapter}>
+<section aria-labelledby="behind" class="chat" data-chat data-waiting data-first-chapter={firstChapter}>
   <div class="flex items-center justify-between gap-2">
-    <h2 id="behind" class="text-lg font-extrabold">You are SORO’s brain. Can you answer?</h2>
+    <div>
+      <h2 id="behind" class="text-lg font-extrabold">You are SORO’s brain</h2>
+      <p class="mt-1 text-muted">Someone asks SORO a question. You decide what to do.</p>
+    </div>
     <button type="button" class="icon-button flex-none" aria-label="Robot sounds" aria-pressed="true" data-sound>
       <Volume2 size={20} class="sound-on" aria-hidden="true" /><VolumeX size={20} class="sound-off" aria-hidden="true" />
     </button>
   </div>
 
-  <div class="kinds" role="group" aria-label="Choose an example">
-    {
-      demos.map(({ kind }, index) => (
-        <button type="button" class="key" data-kind aria-pressed={index === 0 ? 'true' : 'false'}>{kind}</button>
-      ))
-    }
-  </div>
-
   {
-    demos.map(({ kind, goal, question, stops, visits }, index) => (
-      <div data-demo data-props={stops.map(([, prop]) => prop).join(' ')} class:list={['demo', index > 0 && 'hidden']} role="group" aria-label={kind}>
-        <p class="goal">{goal}</p>
+    demos.map(({ title, goal, question, stops, visits }, index) => (
+      <div data-demo data-props={stops.map(([, prop]) => prop).join(' ')} class:list={['demo', index > 0 && 'hidden']} role="group" aria-label={`Level ${index + 1}: ${title}`}>
+        <p class="goal"><strong>Level {index + 1}: {title}</strong> <span>{goal}</span></p>
         <div class="line">
           <div class="sky">
           <p class="question"><span>{question}</span></p>
@@ -213,14 +219,16 @@ const toolIcons = { calculator: Calculator, web: Globe, calendar: Calendar };
           </div>
           <ol>
             {stops.map(([name], stop) => (
-              <li>
-                <button type="button" class="key" data-step aria-current={stop === 0 ? 'step' : undefined}>{name}</button>
-              </li>
+              <li data-step aria-current={stop === 0 ? 'step' : undefined}>{name}</li>
             ))}
           </ol>
         </div>
 
         <div class="panels">
+          <div class="start">
+            <p>Help SORO answer this</p>
+            <button type="button" class="key" data-start><Play size={20} fill="currentColor" aria-hidden="true" />Play level {index + 1}</button>
+          </div>
           {visits.map((item, visit) => {
             // At a decision, the objects on the desk are buttons.
             const Item = item.ask ? 'button' : 'div';
@@ -314,13 +322,31 @@ const toolIcons = { calculator: Calculator, web: Globe, calendar: Calendar };
     </button>
     </div>
   </div>
-  <noscript><style is:inline>[data-chat] button { pointer-events: none; } [data-replay], [data-sound] { display: none !important; }</style></noscript>
+  <div class="levels">
+    <p id="levels">Levels</p>
+    <div class="kinds" role="group" aria-labelledby="levels">
+      {
+        demos.map(({ kind, title }, index) => (
+          <button type="button" class="key" data-kind={kind} aria-pressed={index === 0 ? 'true' : 'false'}><b>{index + 1}</b><span>{title}</span></button>
+        ))
+      }
+    </div>
+  </div>
+  <noscript><style is:inline>.start { display: none !important; } [data-chat] .panel { visibility: visible; } [data-chat] .panel.invisible { visibility: hidden; } [data-chat] button { pointer-events: none; } [data-replay], [data-sound] { display: none !important; }</style></noscript>
 </section>
 
 <style>
   .chat { display: grid; gap: 0.75rem; min-width: 0; padding: 1rem; border-radius: 24px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border), 0 6px 0 color-mix(in srgb, var(--border) 82%, #153a9e); }
   .chat h2 { font-size: clamp(1.1875rem, 3vw, 1.5rem); }
-  .goal { margin-bottom: 0.5rem; font-weight: 700; }
+  .goal { margin-bottom: 0.5rem; }
+  .goal strong { margin-right: 0.5rem; font-weight: 800; }
+  .goal span { color: var(--muted); }
+  /* Until the visitor presses Play there is one thing to do. */
+  .start { grid-area: 1 / 1; z-index: 1; display: grid; place-content: center; justify-items: center; gap: 1rem; text-align: center; }
+  .start p { font-size: var(--text-xl); font-weight: 800; }
+  .start .key { --key: var(--cta); --key-text: #ffffff; min-height: 3.5rem; padding-inline: 1.75rem; font-size: var(--text-lg); }
+  .chat:not([data-waiting]) .start { display: none; }
+  .chat[data-waiting] :is(.panel, [data-replay]) { visibility: hidden; }
   /* On a wide screen SORO is on the left and the decision beside him, so the whole game fits on one screen. */
   @media (width >= 64rem) {
     .chat { padding: 1.25rem 1.5rem; }
@@ -342,12 +368,13 @@ const toolIcons = { calculator: Calculator, web: Globe, calendar: Calendar };
   .kinds .key:nth-child(6) { --key: #6ad6ea; }
   .kinds .key:nth-child(7) { --key: #ff9a8b; }
   .kinds .key:nth-child(8) { --key: #a9c4ff; }
-  .passed .key:not([aria-current]) { --key: #ffe1a3; --key-text: #5a3503; }
   .kinds .key[aria-pressed='true'] { --key: var(--cta); --key-text: #ffffff; }
-  .key[aria-current] { --key: #ffc04d; --key-text: #3d2400; }
-  .kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; margin-top: 0.75rem; }
+  .levels { padding-top: 0.75rem; border-top: 1px solid var(--border); }
+  .levels > p { font-weight: 800; }
+  .kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem 0.5rem; margin-top: 0.625rem; }
+  .kinds .key { flex-direction: column; gap: 0; min-height: 4rem; padding-block: 0.375rem; white-space: normal; font-size: var(--text-sm); line-height: 1.2; }
+  .kinds b { font-size: var(--text-lg); line-height: 1.3; }
   @media (width >= 48rem) { .kinds { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
-  @media (width < 23rem) { .kinds { gap: 0.25rem; font-size: var(--text-sm); } }
   /* Played to the end: the key gets a mark. */
   .kinds .won::after { content: '✓'; position: absolute; top: -7px; right: -5px; display: grid; place-items: center; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: #16703c; color: #ffffff; font-size: 0.75rem; }
   [data-replay] { padding-inline: 1rem; }
@@ -377,8 +404,12 @@ const toolIcons = { calculator: Calculator, web: Globe, calendar: Calendar };
   .rider { width: 25%; transform: translateX(calc(var(--at, 0) * 100%)); }
   .rider svg { width: 3rem; margin-inline: auto; }
   .line ol { display: grid; grid-template-columns: repeat(4, 1fr); margin-block: 1rem; }
-  .line li { padding-inline: 0.375rem; }
-  .line .key { width: 100%; }
+  /* Signs, not buttons: they show where SORO is. */
+  .line li { color: var(--muted); font-size: var(--text-sm); font-weight: 700; text-align: center; }
+  .line li::before { content: ''; display: block; height: 6px; margin: 0 0.25rem 0.375rem; border-radius: 99px; background: var(--border); }
+  .line .passed::before { background: #ffd98a; }
+  .line [aria-current] { color: var(--text); font-weight: 800; }
+  .line [aria-current]::before { background: #ffb84d; }
 
   /* Panels share one cell, so nothing below moves between steps. */
   .panels { display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -572,13 +603,13 @@ const toolIcons = { calculator: Calculator, web: Globe, calendar: Calendar };
     demo.querySelectorAll('[data-step]').forEach((button, index) => {
       if (String(index) === stop) button.setAttribute('aria-current', 'step');
       else button.removeAttribute('aria-current');
-      button.parentElement!.classList.toggle('passed', seen.has(String(index)));
+      button.classList.toggle('passed', seen.has(String(index)));
     });
     panels.forEach((panel, index) => panel.classList.toggle('invisible', index !== visit));
     if (panels[visit]!.hasAttribute('data-end')) finish(demo);
   }
 
-  const names = kinds.map((button) => button.textContent!.trim());
+  const names = kinds.map((button) => button.dataset.kind!);
   const won = new Set<string>();
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(WON_KEY) ?? '[]');
@@ -588,6 +619,9 @@ const toolIcons = { calculator: Calculator, web: Globe, calendar: Calendar };
   }
   const paintWon = () => kinds.forEach((button, index) => button.classList.toggle('won', won.has(names[index]!)));
   paintWon();
+
+  /** The next level that is not finished yet, or the same one when all are. */
+  const nextLevel = () => kinds.map((_, step) => (current + 1 + step) % kinds.length).find((index) => !won.has(names[index]!)) ?? current;
 
   /** How many decisions were right the first time. */
   function finish(demo: HTMLElement) {
@@ -601,8 +635,8 @@ const toolIcons = { calculator: Calculator, web: Globe, calendar: Calendar };
       // The games still count until the page is closed.
     }
     paintWon();
-    score.textContent = `${first} of ${made.length} right the first time. ${won.size === kinds.length ? 'You won all the games!' : `${won.size} of ${kinds.length} games won.`}`;
-    nextGame.textContent = won.size === kinds.length ? 'Start Chapter 1' : 'Next game';
+    score.textContent = `${first} of ${made.length} right the first time. ${won.size === kinds.length ? 'You finished all the levels!' : `${won.size} of ${kinds.length} levels done.`}`;
+    nextGame.textContent = won.size === kinds.length ? 'Start Chapter 1' : `Play level ${nextLevel() + 1}`;
     nextGame.classList.remove('hidden!');
   }
 
@@ -636,6 +670,7 @@ const toolIcons = { calculator: Calculator, web: Globe, calendar: Calendar };
   /** The robot goes on by itself until there is something to decide. */
   function play(next = 0) {
     clearTimeout(timer);
+    chat.removeAttribute('data-waiting');
     if (next === 0) reset();
     show(next);
     const panel = panelsOf(demos[current]!)[next]!;
@@ -672,33 +707,30 @@ const toolIcons = { calculator: Calculator, web: Globe, calendar: Calendar };
 
   nextGame.addEventListener('click', () => {
     if (won.size === kinds.length) return location.assign(chat.dataset.firstChapter!);
-    // The next one that is not won yet.
-    const order = kinds.map((_, step) => (current + 1 + step) % kinds.length);
-    kinds[order.find((index) => !won.has(names[index]!))!]!.click();
+    kinds[nextLevel()]!.click();
   });
+
+  function choose(index: number) {
+    current = index;
+    kinds.forEach((button, number) => button.setAttribute('aria-pressed', String(number === index)));
+    demos.forEach((demo, number) => demo.classList.toggle('hidden', number !== index));
+    setStage();
+  }
 
   kinds.forEach((button, index) =>
     button.addEventListener('click', () => {
-      current = index;
-      kinds.forEach((other) => other.setAttribute('aria-pressed', String(other === button)));
-      demos.forEach((demo) => demo.classList.toggle('hidden', demo !== demos[index]));
-      setStage();
+      choose(index);
       play();
+      // The levels are below the game, so bring the game back into view.
+      chat.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
     }),
   );
-  for (const demo of demos) {
-    demo.querySelectorAll('[data-step]').forEach((button, index) =>
-      button.addEventListener('click', () => {
-        halt();
-        // Pressing the same stop again shows the robot's next visit to it.
-        const visits = panelsOf(demo).flatMap((panel, number) => (panel.dataset.stop === String(index) ? [number] : []));
-        show(visits.find((number) => number > visit) ?? visits[0]!);
-      }),
-    );
-  }
+  chat.querySelectorAll('[data-start]').forEach((button) => button.addEventListener('click', () => play()));
   document.addEventListener('visibilitychange', () => document.hidden && timer && halt());
   replay.addEventListener('click', () => (timer ? halt() : play()));
 
+  // Someone who comes back goes on with the next level.
+  choose(Math.max(0, names.findIndex((name) => !won.has(name))));
   show(0);
   new IntersectionObserver(async ([entry], observer) => {
     if (!entry!.isIntersecting) return;
@@ -710,6 +742,5 @@ const toolIcons = { calculator: Calculator, web: Globe, calendar: Calendar };
     } catch {
       // No WebGL, or the file did not arrive: the flat robot does the same job.
     }
-    if (!calm.matches) play();
   }, { threshold: 0.25 }).observe(chat);
 </script>

@@ -1,6 +1,9 @@
 ---
-/** Published chapters as stops on a winding trail. Finished stops come from the saved progress. */
-import { ArrowRight, Check } from '@lucide/astro';
+/** Every published chapter by name, one raised block each, grouped by world. SORO waits on the next one. */
+import { Check } from '@lucide/astro';
+import Buddy from '@/components/quest/Buddy.astro';
+import PhaseBot from '@/components/quest/PhaseBot.astro';
+import { phases } from '@/config/curriculum';
 import type { Chapter } from '@/lib/docs';
 
 interface Props {
@@ -8,144 +11,117 @@ interface Props {
 }
 
 const { chapters } = Astro.props;
-const first = chapters[0]!;
-
-/** Rows alternate direction, like a board game. The gem takes the place after the last stop. */
-function position(index: number, columns: number) {
-  const row = Math.floor(index / columns);
-  const step = index % columns;
-  const forward = row % 2 === 0;
-  return {
-    row: row + 1,
-    column: forward ? step + 1 : columns - step,
-    next: step === columns - 1 ? 'down' : forward ? 'right' : 'left',
-  };
-}
-const place = (index: number) => {
-  const narrow = position(index, 6);
-  const wide = position(index, 9);
-  return {
-    style: `--row: ${narrow.row}; --column: ${narrow.column}; --wide-row: ${wide.row}; --wide-column: ${wide.column}`,
-    'data-narrow': narrow.next,
-    'data-wide': wide.next,
-  };
-};
+const worlds = phases
+  .map((phase) => ({ phase, stops: chapters.filter((chapter) => chapter.phase === phase) }))
+  .filter(({ stops }) => stops.length > 0);
+const last = chapters.at(-1);
 ---
 
-<section aria-labelledby="trail" data-phase="1" class="rounded-lg bg-[var(--sun)] p-4 sm:p-6" data-trail-map>
-  <div class="flex items-baseline justify-between gap-4">
-    <h2 id="trail" class="text-2xl font-extrabold">Follow the trail</h2>
-    <p class="text-sm font-bold text-muted" data-count>{chapters.length} chapters</p>
-  </div>
+<section aria-label="All chapters" class="worlds" data-trail-map>
+  {
+    worlds.map(({ phase, stops }) => (
+      <div class="zone" data-phase={phase.number}>
+        <div class="top">
+          <PhaseBot phase={phase.number} class="w-14 flex-none sm:w-16" />
+          <div class="min-w-0">
+            <h2>{phase.title}</h2>
+            <p data-progress-for={stops.map(({ entry }) => entry.id).join(' ')}>{stops.length} chapters</p>
+          </div>
+        </div>
 
-  <ol class="trail">
-    {
-      chapters.map(({ entry, href }, index) => (
-        <li {...place(index)} data-chapter-id={entry.id} class:list={[index === 0 && 'next']}>
-          <a
-            href={href}
-            class="stop"
-            data-stop
-            data-title={entry.data.title}
-            data-chapter={entry.data.chapter}
-            aria-label={`Chapter ${entry.data.chapter}: ${entry.data.title}`}
-            aria-describedby={`stop-${index}`}
-          >
-            <span class="number">{entry.data.chapter}</span>
-            <span id={`stop-${index}`} hidden data-done-mark>
-              <Check size={20} stroke-width={3} aria-hidden="true" /><span class="sr-only">Completed</span>
-            </span>
-          </a>
-        </li>
-      ))
-    }
-    <li {...place(chapters.length)} class="goal" aria-label="The end of the trail so far">
-      <svg viewBox="-20 -16 40 36" aria-hidden="true">
-        <path d="M-9-13H9L17-3 0 16-17-3Z M-17-3H17M-9-13-6-3 0 16 6-3 9-13M-6-3 0-13 6-3"></path>
-      </svg>
-    </li>
-  </ol>
-
-  <a href={first.href} class="card" data-next-link>
-    <span class="min-w-0">
-      <span class="block text-sm font-bold" data-card-label>Start here: Chapter {first.entry.data.chapter}</span>
-      <span class="block truncate text-lg font-extrabold" data-card-title>{first.entry.data.title}</span>
-    </span>
-    <ArrowRight size={20} class="flex-none" aria-hidden="true" />
-  </a>
+        <ol>
+          {stops.map((chapter) => {
+            const { entry, href } = chapter;
+            return (
+              <li data-chapter-id={entry.id} class:list={[chapter === chapters[0] && 'next']}>
+                {chapter === chapters[0] && <span class="soro" data-soro><Buddy tasks={['inspect', 'note']} mood="happy" class="w-full" /></span>}
+                <a href={href} class="stop" data-stop data-chapter={entry.data.chapter}>
+                  <span class="number">
+                    <span class="sr-only">Chapter </span>{entry.data.chapter}
+                    <span class="done" hidden data-done-mark><Check size={14} stroke-width={4} aria-hidden="true" /><span class="sr-only">Completed</span></span>
+                  </span>
+                  <span class="name">{entry.data.title}</span>
+                </a>
+              </li>
+            );
+          })}
+          {stops.at(-1) === last && (
+            <li class="goal" data-goal>
+              <span class="stop">
+                <svg viewBox="-20 -16 40 36" width="30" aria-hidden="true">
+                  <path fill="#2f6bff" d="M-9-13H9L17-3 0 16-17-3Z" /><path fill="#8fb4ff" d="M-9-13H9L6-3H-6Z" /><path fill="#153a9e" d="M17-3 0 16 6-3Z" />
+                </svg>
+                <span class="name">More on the way</span>
+              </span>
+            </li>
+          )}
+        </ol>
+      </div>
+    ))
+  }
 </section>
 
 <style>
-  .trail {
-    isolation: isolate;
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
-    grid-auto-rows: 4.25rem;
-    margin-block: 0.75rem;
-  }
-  li { position: relative; display: grid; place-items: center; grid-area: var(--row) / var(--column); }
-  li::after { content: ''; position: absolute; z-index: -1; border: 0 dashed var(--muted); }
-  .goal::after { content: none; }
-  li:has([data-done-mark]:not([hidden]))::after { border-style: solid; border-color: var(--green-ink); }
-  .stop {
-    display: grid;
-    place-items: center;
-    width: 2.75rem;
-    height: 2.75rem;
-    clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
+  .worlds { display: grid; gap: 24px; }
+  .zone {
+    padding: 16px 14px 22px;
+    border-radius: 24px;
     background: var(--tint);
-    color: var(--ink);
-    font-size: var(--text-lg);
-    font-weight: 800;
-    font-variant-numeric: tabular-nums;
+    box-shadow: 0 6px 0 color-mix(in srgb, var(--ink) 30%, var(--tint));
   }
-  .stop:has([data-done-mark]:not([hidden])) { background: var(--green-tint); color: var(--green-ink); }
-  .stop:is(:hover, :focus-visible), .next .stop { background: var(--ink); color: var(--tint); }
-  /* The cut corners would clip an outline, so focus is shown on the square around the stop. */
-  li:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 8px; }
-  .stop:focus-visible { outline: none; }
-  .stop:has([data-done-mark]:not([hidden])) .number { display: none; }
-  /* The arrow from the game waits above the next stop. */
-  .next::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    width: 14px;
-    height: 11px;
-    background: var(--text);
-    clip-path: polygon(0 0, 50% 25%, 100% 0, 50% 100%);
-  }
-  .goal svg { width: 2.75rem; fill: var(--card); stroke: var(--muted); stroke-width: 1.5; stroke-linejoin: round; stroke-dasharray: 3 3; }
-  .complete .goal svg { fill: var(--tint); stroke: var(--ink); stroke-dasharray: none; }
+  .top { display: flex; align-items: center; gap: 14px; color: var(--ink); }
+  h2 { font-size: clamp(1.125rem, 2.4vw, 1.5rem); font-weight: 800; line-height: 1.2; letter-spacing: -0.03em; }
+  .top p { margin-top: 2px; font-size: 0.875rem; font-weight: 700; }
 
-  .card {
+  ol { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 14px; margin-top: 38px; }
+  li { position: relative; isolation: isolate; min-width: 0; }
+  /* The road between two blocks. */
+  li::before { content: ''; position: absolute; z-index: -1; top: calc(50% - 4px); left: 100%; width: 14px; height: 8px; background: color-mix(in srgb, var(--ink) 30%, var(--tint)); }
+  li:last-child::before { content: none; }
+
+  .stop {
+    --face: var(--card);
+    --edge: color-mix(in srgb, var(--ink) 38%, var(--tint));
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    padding: 0.75rem 1rem;
-    border-radius: 8px;
-    background: var(--ink);
-    color: var(--tint);
+    flex-direction: column;
+    gap: 4px;
+    height: 100%;
+    min-height: 5.25rem;
+    padding: 10px 12px;
+    border-radius: 16px;
+    background: var(--face);
+    box-shadow: 0 5px 0 var(--edge);
+    color: var(--text);
   }
-  .card:hover [data-card-title] { text-decoration: underline; }
+  .number { display: flex; align-items: center; justify-content: space-between; color: var(--ink); font-size: 1.25rem; font-weight: 800; line-height: 1.2; }
+  .name { font-size: 0.875rem; font-weight: 700; line-height: 1.3; overflow-wrap: break-word; }
+  .done { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #16703c; color: #ffffff; }
+  .done[hidden] { display: none; }
+  a.stop:hover { --face: color-mix(in srgb, var(--ink) 9%, var(--card)); }
+  a.stop:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
 
-  @media (width < 64rem) {
-    [data-narrow='right']::after { left: 50%; width: 100%; border-top-width: 2px; }
-    [data-narrow='left']::after { right: 50%; width: 100%; border-top-width: 2px; }
-    [data-narrow='down']::after { top: 50%; height: 100%; border-left-width: 2px; }
+  /* The next chapter is the one thing in the colour of the main button. */
+  .next .stop, .next a.stop:hover { --face: var(--cta); --edge: color-mix(in srgb, var(--cta) 68%, #0b1f63); color: #ffffff; }
+  .next .number { color: #ffffff; }
+  .soro { position: absolute; z-index: -1; right: 14px; bottom: calc(100% - 13px); width: 46px; pointer-events: none; }
+
+  .goal .stop { align-items: center; justify-content: center; background: color-mix(in srgb, var(--card) 45%, var(--tint)); color: var(--ink); text-align: center; }
+
+  @media (width < 40rem) { li:nth-child(2n)::before { content: none; } }
+  @media (40rem <= width < 64rem) {
+    ol { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    li:nth-child(3n)::before { content: none; }
   }
+  @media (width >= 40rem) { .zone { padding: 18px 22px 28px; } }
   @media (width >= 64rem) {
-    .trail { grid-template-columns: repeat(9, 1fr); }
-    li { grid-area: var(--wide-row) / var(--wide-column); }
-    [data-wide='right']::after { left: 50%; width: 100%; border-top-width: 2px; }
-    [data-wide='left']::after { right: 50%; width: 100%; border-top-width: 2px; }
-    [data-wide='down']::after { top: 50%; height: 100%; border-left-width: 2px; }
+    ol { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    li:nth-child(6n)::before { content: none; }
   }
   @media (prefers-reduced-motion: no-preference) {
-    .next::before { animation: point 0.9s ease-in-out infinite alternate; }
+    a.stop { transition: transform 0.12s ease-out, box-shadow 0.12s ease-out; }
+    a.stop:hover { transform: translateY(-3px); box-shadow: 0 8px 0 var(--edge); }
+    a.stop:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--edge); }
   }
-  @keyframes point { from { transform: translateY(-4px); } }
 </style>
 
 <script>
@@ -153,32 +129,18 @@ const place = (index: number) => {
 
   const map = document.querySelector<HTMLElement>('[data-trail-map]')!;
   const stops = [...map.querySelectorAll<HTMLAnchorElement>('[data-stop]')];
-  const label = map.querySelector('[data-card-label]')!;
-  const title = map.querySelector('[data-card-title]')!;
+  const soro = map.querySelector<HTMLElement>('[data-soro]')!;
 
   function paint() {
     paintProgress();
     const completed = getCompleted();
-    const isDone = (stop: HTMLElement) => completed.has(stop.closest<HTMLElement>('[data-chapter-id]')!.dataset.chapterId!);
-    const done = stops.filter(isDone).length;
-    const next = stops.find((stop) => !isDone(stop));
+    const place = (stop: HTMLElement) => stop.closest<HTMLElement>('[data-chapter-id]')!;
+    const done = stops.filter((stop) => completed.has(place(stop).dataset.chapterId!)).length;
+    const next = stops.find((stop) => !completed.has(place(stop).dataset.chapterId!));
     const target = next ?? stops[0]!;
 
-    for (const stop of stops) stop.closest('li')!.classList.toggle('next', stop === next);
-    map.classList.toggle('complete', !next);
-    map.querySelector('[data-count]')!.textContent = `${done} of ${stops.length} chapters done`;
-
-    const lead = !next ? 'Trail complete. Read again' : done ? 'Next' : 'Start here';
-    const show = (stop: HTMLElement, prefix: string) => {
-      label.textContent = `${prefix}Chapter ${stop.dataset.chapter}`;
-      title.textContent = stop.dataset.title!;
-    };
-    show(target, `${lead}: `);
-    // Pointing at a stop previews its name.
-    for (const stop of stops) {
-      stop.onmouseenter = stop.onfocus = () => show(stop, stop === target ? `${lead}: ` : '');
-      stop.onmouseleave = stop.onblur = () => show(target, `${lead}: `);
-    }
+    for (const stop of stops) place(stop).classList.toggle('next', stop === next);
+    (next ? place(next) : map.querySelector('[data-goal]')!).prepend(soro);
 
     document.querySelectorAll<HTMLAnchorElement>('[data-next-link]').forEach((link) => (link.href = target.href));
     document.querySelectorAll('[data-next-label]').forEach((button) => (button.textContent = `${done && next ? 'Continue with' : 'Start with'} Chapter ${target.dataset.chapter}`));
