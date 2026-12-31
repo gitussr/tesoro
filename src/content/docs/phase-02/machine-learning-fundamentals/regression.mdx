@@ -1,0 +1,1662 @@
+---
+title: Regression
+description: Train your first model, compare it with a simple guess, test it on later data, read its mistakes, and give a range instead of a single number.
+chapter: 26
+difficulty: intermediate
+studyTime: 6–8 hours
+prerequisites: [Chapter 25]
+tags: [regression, scikit-learn, evaluation, residuals, prediction]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Explain what a model learns, and set a baseline that it must beat.
+- Fit a line by hand, with NumPy and with scikit-learn.
+- Turn numbers and categories into features inside a pipeline.
+- Test a model on later data without leaking the future into it.
+- Choose between MAE, RMSE and R², and say what each one hides.
+- Find a systematic mistake in a plot of residuals.
+- Give a range for a prediction and check how often it is right.
+
+You should know gradient descent from [Chapter 20](/docs/phase-02/mathematics-for-ai/derivatives-and-gradients), leakage from [Chapter 24](/docs/phase-02/data-science-with-python/cleaning-data) and scatter plots from [Chapter 25](/docs/phase-02/data-science-with-python/visualization). Install the library for this module first.
+
+```bash
+python -m pip install "scikit-learn==1.10.*"
+```
+
+## 26.1 How long will this ticket take?
+
+Priya runs a help desk. When a customer opens a ticket, she wants to tell them roughly how long it will take to resolve.
+
+Last month, the average was 30 minutes. A password reset might take five minutes. A problem with three attached documents might take an hour. The average is wrong for almost everyone.
+
+Priya has a history of resolved tickets. Each row contains information about the ticket and the time it took to resolve.
+
+| Message length (words) | Attachments | Team | Resolution time (minutes) |
+|---:|---:|---|---:|
+| 20 | 0 | Accounts | 12 |
+| 40 | 1 | Accounts | 22 |
+| 60 | 0 | Technical | 28 |
+| 80 | 2 | Technical | 44 |
+| 100 | 3 | Technical | 56 |
+
+In the previous chapter, you used charts to look for patterns in data. Now you want to turn a pattern into a function that works on a new row.
+
+A **model** is a function with numbers learned from examples. Training a model means choosing those numbers using data.
+
+| Term | Meaning | Help desk example |
+|---|---|---|
+| Feature | An input to the model | Message length |
+| Target | The quantity you want to predict | Resolution time |
+| Prediction | The value the model returns | 24 minutes |
+| Training example | A row with a known target | A resolved ticket |
+| Parameter | A number learned during training | Minutes per word |
+
+**Regression** predicts a numerical quantity. You might predict a delivery time, a monthly electricity bill or the latency of an LLM request.
+
+<KeyIdea>A model may only use what you know at the moment of the prediction.</KeyIdea>
+
+The time at which you make the prediction matters. Priya can count the attachments when a ticket arrives. She cannot know how many replies the support team will eventually send.
+
+Start by writing down the prediction you need, its units and the information available at that moment. These decisions determine which columns belong in your model.
+
+## 26.2 Start with a baseline
+
+<KeyIdea>Before you train anything, measure a simple guess. The model must beat it.</KeyIdea>
+
+A baseline is a simple prediction that gives you something to beat. For regression, a useful starting point is to predict the same number for every row.
+
+Suppose five previous tickets took 10, 15, 20, 25 and 80 minutes. The mean is 30 minutes. The median is 20 minutes.
+
+You can measure the error by taking the absolute difference between each prediction and the actual time, then averaging those differences.
+
+```python
+import numpy as np
+
+minutes = np.array([10, 15, 20, 25, 80], dtype=float)
+
+for name, prediction in [
+    ("Mean", minutes.mean()),
+    ("Median", np.median(minutes)),
+]:
+    errors = np.abs(minutes - prediction)
+    print(
+        f"{name}: prediction={prediction:.1f} min, "
+        f"average absolute error={errors.mean():.1f} min"
+    )
+```
+
+```text title="Output"
+Mean: prediction=30.0 min, average absolute error=20.0 min
+Median: prediction=20.0 min, average absolute error=16.0 min
+```
+
+The median wins here. The 80-minute ticket pulls the mean towards it, increasing the error on several shorter tickets.
+
+The choice of baseline depends on how you measure error.
+
+- The mean minimises the sum of squared errors.
+- The median minimises the sum of absolute errors.
+
+These results hold for constant predictions on the data used to calculate them. Later, you will calculate the baseline on training data and measure its performance on separate examples.
+
+A model that needs six columns, a training job and a prediction service should earn that complexity. If it cannot beat a suitable baseline on new tickets, keep the baseline.
+
+## 26.3 A line through five points
+
+Start with one feature. Rahul collects five tickets from the same team, all without attachments.
+
+| Message length (words) | Actual time (minutes) |
+|---:|---:|
+| 10 | 12 |
+| 20 | 13 |
+| 30 | 20 |
+| 40 | 23 |
+| 50 | 32 |
+
+A straight line has two parameters, a slope and an intercept. Try this line first.
+
+```text
+predicted minutes = 5 + 0.5 × words
+```
+
+The **intercept** is 5 minutes. It is the prediction when the message contains zero words.
+
+The **slope** is 0.5 minutes per word. An extra ten words increase the prediction by five minutes.
+
+The intercept needs care. If every ticket in your data contains at least ten words, the prediction at zero words is an extension of the line beyond your observations.
+
+### Check the predictions by hand
+
+A **residual** is the actual value minus the predicted value. A positive residual means the model predicted too little.
+
+| Words | Actual (min) | Calculation | Predicted (min) | Residual (min) |
+|---:|---:|---|---:|---:|
+| 10 | 12 | 5 + 0.5 × 10 | 10 | 2 |
+| 20 | 13 | 5 + 0.5 × 20 | 15 | −2 |
+| 30 | 20 | 5 + 0.5 × 30 | 20 | 0 |
+| 40 | 23 | 5 + 0.5 × 40 | 25 | −2 |
+| 50 | 32 | 5 + 0.5 × 50 | 30 | 2 |
+
+You can draw each residual as a vertical segment between an observation and the line.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+words = np.array([10, 20, 30, 40, 50])
+minutes = np.array([12, 13, 20, 23, 32])
+predicted = 5 + 0.5 * words
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+
+ax.plot(words, predicted, color="#0072B2", label="Prediction")
+ax.vlines(
+    words, predicted, minutes,
+    color="#D55E00", linewidth=2, label="Residual"
+)
+ax.scatter(words, minutes, color="#009E73", s=55, zorder=3,
+           label="Actual time")
+
+ax.set(
+    xlabel="Message length (words)",
+    ylabel="Resolution time (minutes)",
+    title="The line misses four tickets by two minutes each",
+)
+ax.legend()
+fig.savefig("ticket-line.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="26/ticket-line" alt="Five tickets and the line 5 plus 0.5 times words. The middle ticket lies on the line. The other four are two minutes above or below it." />
+
+The middle observation lies on the line. The other four sit equally far above or below it.
+
+## 26.4 Choosing the best line
+
+You could try different slopes and intercepts by hand. First, you need a rule for deciding which line is better.
+
+Adding the residuals gives zero for the line above. That hides four errors because positive and negative values cancel.
+
+### Squared error
+
+Squaring each residual removes its sign. It also gives larger mistakes more influence.
+
+```text
+Sum of squared errors = 2² + (−2)² + 0² + (−2)² + 2²
+                      = 16 minutes²
+
+Mean squared error   = 16 / 5
+                      = 3.2 minutes²
+```
+
+A ten-minute error contributes 100 to the sum. Two five-minute errors contribute only 50.
+
+The method of **ordinary least squares** chooses the parameters that minimise the sum of squared residuals. Dividing by the number of rows gives the same best line.
+
+### Work out the slope
+
+For a single feature and an intercept, you can find the least squares line using the means of the feature and target.
+
+```text
+slope = sum((x − mean(x)) × (y − mean(y)))
+        / sum((x − mean(x))²)
+
+intercept = mean(y) − slope × mean(x)
+```
+
+For the five tickets, the mean message length is 30 words. The mean resolution time is 20 minutes.
+
+| x | y | x − 30 | y − 20 | Product | (x − 30)² |
+|---:|---:|---:|---:|---:|---:|
+| 10 | 12 | −20 | −8 | 160 | 400 |
+| 20 | 13 | −10 | −7 | 70 | 100 |
+| 30 | 20 | 0 | 0 | 0 | 0 |
+| 40 | 23 | 10 | 3 | 30 | 100 |
+| 50 | 32 | 20 | 12 | 240 | 400 |
+| Total | | | | 500 | 1,000 |
+
+The slope is `500 / 1000 = 0.5`. The intercept is `20 − 0.5 × 30 = 5`.
+
+The line you tried happens to be the least squares answer. You can reproduce the calculation with NumPy.
+
+```python
+import numpy as np
+
+x = np.array([10, 20, 30, 40, 50], dtype=float)
+y = np.array([12, 13, 20, 23, 32], dtype=float)
+
+dx = x - x.mean()
+dy = y - y.mean()
+
+slope = (dx @ dy) / (dx @ dx)
+intercept = y.mean() - slope * x.mean()
+
+residuals = y - (intercept + slope * x)
+
+print(f"Slope: {slope:.2f} minutes per word")
+print(f"Intercept: {intercept:.2f} minutes")
+print(f"Squared error sum: {residuals @ residuals:.2f}")
+```
+
+```text title="Output"
+Slope: 0.50 minutes per word
+Intercept: 5.00 minutes
+Squared error sum: 16.00
+```
+
+The denominator is zero if every message has the same length. In that case, the examples tell you nothing about how resolution time changes with length.
+
+### What one outlier does
+
+Suppose the final ticket took 82 minutes because the customer went away during the conversation. Keep the original line for a moment.
+
+Its last residual rises from 2 to 52 minutes. The absolute error on that row rises by 50 minutes. The squared error rises by 2,700 minutes squared.
+
+Refitting with least squares changes the predictions for every message length except one in this example.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+x = np.array([10, 20, 30, 40, 50], dtype=float)
+original = np.array([12, 13, 20, 23, 32], dtype=float)
+changed = np.array([12, 13, 20, 23, 82], dtype=float)
+
+X = np.column_stack([np.ones(len(x)), x])
+before = np.linalg.lstsq(X, original, rcond=None)[0]
+after = np.linalg.lstsq(X, changed, rcond=None)[0]
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+
+ax.scatter(x, changed, color="#6B7280", s=50, zorder=3)
+ax.scatter([50], [32], color="#0072B2", marker="x", s=70)
+ax.plot(x, X @ before, color="#0072B2", label="Original fit")
+ax.plot(x, X @ after, color="#D55E00", label="Fit with outlier")
+
+ax.set(
+    xlabel="Message length (words)",
+    ylabel="Resolution time (minutes)",
+    title="One slow ticket triples the fitted slope",
+)
+ax.legend()
+fig.savefig("outlier.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="26/outlier" alt="Two fitted lines. The original line rises gently through the first four tickets. With one ticket of 82 minutes the line is three times as steep and starts at zero." />
+
+The slope rises from 0.5 to 1.5 minutes per word. The new line even predicts zero minutes for a ten-word ticket.
+
+<KeyIdea>Squared error listens most to the largest mistake.</KeyIdea>
+
+Here, `np.linalg.lstsq` solves the least squares problem using a matrix. The column of ones gives the solver a coefficient for the intercept.
+
+Minimising absolute error gives large residuals less influence. For these altered data, the line `5 + 0.5 × words` is still an absolute-error minimiser.
+
+Absolute error has a corner at zero, so the usual least squares formula does not solve that problem. You need a different optimisation method.
+
+Investigate an outlier before removing it. A recording error needs correction. A genuine delay may be exactly the event your customers care about.
+
+## 26.5 The same answer by gradient descent
+
+You already know how to minimise a function using its derivatives. Here the function is the mean squared error, and the parameters are the intercept and slope.
+
+For a design matrix `X` and parameter vector `w`, the gradient is `2 * X.T @ (X @ w - y) / len(y)`.
+
+Centre the message lengths and measure them in tens of words. This gives feature values from −2 to 2.
+
+```python
+import numpy as np
+
+x = np.array([10, 20, 30, 40, 50], dtype=float)
+y = np.array([12, 13, 20, 23, 32], dtype=float)
+
+z = (x - x.mean()) / 10
+X = np.column_stack([np.ones(len(x)), z])
+
+w = np.zeros(2)
+learning_rate = 0.1
+
+for _ in range(200):
+    gradient = 2 * X.T @ (X @ w - y) / len(y)
+    w -= learning_rate * gradient
+
+slope = w[1] / 10
+intercept = w[0] - slope * x.mean()
+
+print(f"Slope: {slope:.2f}")
+print(f"Intercept: {intercept:.2f}")
+```
+
+```text title="Output"
+Slope: 0.50
+Intercept: 5.00
+```
+
+Without scaling, the message length can be 50 while the intercept column contains ones. The two gradient components can have very different sizes. A learning rate that works for one direction can overshoot badly in the other.
+
+For a modest, dense linear regression problem, a direct least squares solver is usually a good first choice. It needs no learning rate or training loop.
+
+Iterative methods become attractive when the matrix is very large or examples arrive in batches. They also extend to neural networks, where a single least squares solve cannot train all the layers.
+
+## 26.6 Your first scikit-learn estimator
+
+Scikit-learn calls an object that learns from data an **estimator**. Many estimators share the same interface.
+
+| Operation | Purpose |
+|---|---|
+| `LinearRegression()` | Create an estimator |
+| `model.fit(X, y)` | Learn parameters from examples |
+| `model.predict(X_new)` | Predict targets for new rows |
+| `model.coef_` | Read the fitted coefficients |
+| `model.intercept_` | Read the fitted intercept |
+
+The trailing underscore marks an attribute set during fitting. Creating the estimator alone does not calculate a slope.
+
+```python
+import pandas as pd
+from sklearn.linear_model import LinearRegression
+
+tickets = pd.DataFrame({
+    "words": [10, 20, 30, 40, 50],
+    "minutes": [12, 13, 20, 23, 32],
+})
+
+X = tickets[["words"]]
+y = tickets["minutes"]
+
+model = LinearRegression()
+model.fit(X, y)
+
+new_tickets = pd.DataFrame({"words": [25, 40]})
+predictions = model.predict(new_tickets)
+
+print(f"Slope: {model.coef_[0]:.2f}")
+print(f"Intercept: {model.intercept_:.2f}")
+
+for words, minutes in zip(new_tickets["words"], predictions):
+    print(f"{words:d} words: {minutes:.1f} minutes")
+```
+
+```text title="Output"
+Slope: 0.50
+Intercept: 5.00
+25 words: 17.5 minutes
+40 words: 25.0 minutes
+```
+
+### Why X needs two dimensions
+
+Scikit-learn expects ordinary tabular features to have shape `(number_of_rows, number_of_features)`. Even a single feature occupies a column.
+
+Pandas makes it easy to lose that dimension.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "words": [10, 20, 30, 40, 50],
+    "minutes": [12, 13, 20, 23, 32],
+})
+
+series = tickets["words"]
+frame = tickets[["words"]]
+
+print(f"Series: {series.ndim:d} dimension, {series.size:d} values")
+print(f"DataFrame: {frame.shape[0]:d} rows, {frame.shape[1]:d} column")
+```
+
+```text title="Output"
+Series: 1 dimension, 5 values
+DataFrame: 5 rows, 1 column
+```
+
+Passing the Series as `X` stops with an error.
+
+```python
+import pandas as pd
+from sklearn.linear_model import LinearRegression
+
+tickets = pd.DataFrame({
+    "words": [10, 20, 30, 40, 50],
+    "minutes": [12, 13, 20, 23, 32],
+})
+
+try:
+    LinearRegression().fit(tickets["words"], tickets["minutes"])
+except ValueError as error:
+    print(str(error).split(". ")[0])
+```
+
+```text title="Output"
+Expected a 2-dimensional container but got <class 'pandas.Series'> instead
+```
+
+Use `tickets[["words"]]` for the features and a Series for a single target.
+
+With NumPy, `x.reshape(-1, 1)` makes one column from many values. `x.reshape(1, -1)` makes one row with many features.
+
+If you fit using a DataFrame, predict using a DataFrame with the same feature names in the same order. This also lets scikit-learn check the column names.
+
+## 26.7 Several features
+
+Amit suspects that attachments explain some of the variation in resolution time. Add an attachment count to the model.
+
+```text
+predicted minutes = intercept
+                    + word coefficient × words
+                    + attachment coefficient × attachments
+```
+
+For one ticket, the calculation is a dot product plus an intercept. For a whole table, it is a matrix-vector product plus an intercept.
+
+```text
+one prediction = x @ w + b
+all predictions = X @ w + b
+```
+
+The following data have a deliberately simple relationship so that you can check the fitted numbers.
+
+```python
+import pandas as pd
+from sklearn.linear_model import LinearRegression
+
+tickets = pd.DataFrame({
+    "words": [20, 20, 40, 40, 60, 60],
+    "attachments": [0, 2, 0, 2, 0, 2],
+    "minutes": [9, 17, 13, 21, 17, 25],
+})
+
+X = tickets[["words", "attachments"]]
+y = tickets["minutes"]
+
+model = LinearRegression().fit(X, y)
+
+new = pd.DataFrame({"words": [50], "attachments": [3]})
+
+print(f"Intercept: {model.intercept_:.1f} minutes")
+print(f"Words: {model.coef_[0]:.2f} minutes per word")
+print(f"Attachments: {model.coef_[1]:.2f} minutes per attachment")
+print(f"Prediction: {model.predict(new)[0]:.1f} minutes")
+```
+
+```text title="Output"
+Intercept: 5.0 minutes
+Words: 0.20 minutes per word
+Attachments: 4.00 minutes per attachment
+Prediction: 27.0 minutes
+```
+
+The attachment coefficient says that one extra attachment adds four minutes to the prediction, **with the other features held fixed**. Here that means comparing tickets with the same message length.
+
+The coefficient for words is much smaller. Does that make message length less important?
+
+Change the unit from words to hundreds of words. Its coefficient becomes 20 minutes per hundred words, with no change to any prediction.
+
+You can compare coefficients on a common scale by standardising numerical features. Each coefficient then describes a change of one training standard deviation in that feature.
+
+<KeyIdea>A coefficient means “with the other features held fixed”, and its size depends on the unit.</KeyIdea>
+
+Even after scaling, coefficient size is an incomplete measure of importance. Features can share information, and the model can divide that information between them.
+
+## 26.8 Categories as features
+
+The help desk has three teams. Assigning Accounts, Billing and Technical the numbers 0, 1 and 2 would impose an order and equal spacing.
+
+**One-hot encoding** creates indicator columns instead. Each column records whether a row belongs to a particular category.
+
+With an intercept, you can drop one category and use it as the reference level.
+
+| Team | Billing | Technical |
+|---|---:|---:|
+| Accounts | 0 | 0 |
+| Billing | 1 | 0 |
+| Technical | 0 | 1 |
+
+The Billing coefficient now describes the predicted difference from Accounts at the same values of the other features.
+
+### Build a pipeline
+
+A `ColumnTransformer` applies different operations to different columns. A `Pipeline` connects those operations to an estimator.
+
+```python
+import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.linear_model import LinearRegression
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder
+
+tickets = pd.DataFrame({
+    "words": [20, 40, 20, 40, 20, 40],
+    "team": [
+        "Accounts", "Accounts", "Billing",
+        "Billing", "Technical", "Technical",
+    ],
+    "minutes": [9, 13, 12, 16, 17, 21],
+})
+
+features = ColumnTransformer([
+    ("length", "passthrough", ["words"]),
+    (
+        "team",
+        OneHotEncoder(drop="first", handle_unknown="error"),
+        ["team"],
+    ),
+])
+
+model = Pipeline([
+    ("features", features),
+    ("regression", LinearRegression()),
+])
+
+model.fit(tickets[["words", "team"]], tickets["minutes"])
+
+new = pd.DataFrame({
+    "words": [30, 30, 30],
+    "team": ["Accounts", "Billing", "Technical"],
+})
+
+for team, prediction in zip(new["team"], model.predict(new)):
+    print(f"{team}: {prediction:.1f} minutes")
+```
+
+```text title="Output"
+Accounts: 11.0 minutes
+Billing: 14.0 minutes
+Technical: 19.0 minutes
+```
+
+Here the encoder sorts the observed team names and drops the first one, Accounts. The model learns an extra three minutes for Billing and eight for Technical.
+
+### What happens to a new team?
+
+With `handle_unknown="error"`, a new team stops prediction with an exception. That can be useful when an unexpected value means the input is broken.
+
+For a service that must keep working, you can retain every indicator and use `handle_unknown="ignore"`.
+
+```python
+import pandas as pd
+from sklearn.preprocessing import OneHotEncoder
+
+known = pd.DataFrame({"team": ["Accounts", "Billing", "Technical"]})
+new = pd.DataFrame({"team": ["Billing", "Returns"]})
+
+encoder = OneHotEncoder(
+    handle_unknown="ignore",
+    sparse_output=False,
+    dtype=int,
+)
+
+encoder.fit(known)
+encoded = encoder.transform(new)
+
+for team, row in zip(new["team"], encoded):
+    values = ", ".join(f"{value:d}" for value in row)
+    print(f"{team}: [{values}]")
+```
+
+```text title="Output"
+Billing: [0, 1, 0]
+Returns: [0, 0, 0]
+```
+
+The unknown team receives an all-zero vector. The model has learned no specific effect for Returns.
+
+Keeping every indicator alongside an intercept creates redundant columns. Least squares can still produce predictions, but individual coefficients no longer have a unique reference-level interpretation.
+
+<Callout type="warning" title="Do not combine both options">
+  With a dropped level and ignored unknowns, a new team gets the same code as the reference team. The model then treats Returns as Accounts.
+</Callout>
+
+Choose an explicit policy for new categories and monitor how often it applies.
+
+## 26.9 Test on examples the model has never seen
+
+A model can fit historical tickets closely and perform poorly on new ones. You need examples that played no part in fitting it.
+
+A **training set** supplies examples for learning. A **test set** supplies examples for the final evaluation.
+
+For independent rows drawn from a stable population, a random split can work well. Scikit-learn provides `train_test_split` for this purpose.
+
+Priya's tickets arrive over time. Staffing, products and customer behaviour change. A random split could let the model learn from December tickets while you measure its performance on October tickets.
+
+Use earlier tickets for training and later tickets for testing.
+
+```python
+import pandas as pd
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_absolute_error
+
+tickets = pd.DataFrame({
+    "opened": pd.date_range("2026-01-01", periods=8, freq="D"),
+    "words": [10, 20, 30, 40, 50, 60, 70, 80],
+    "minutes": [10, 15, 20, 25, 30, 35, 43, 42],
+}).sort_values("opened")
+
+train = tickets.iloc[:6]
+test = tickets.iloc[6:]
+
+model = LinearRegression().fit(train[["words"]], train["minutes"])
+predictions = model.predict(test[["words"]])
+
+baseline = [train["minutes"].median()] * len(test)
+
+print(f"Baseline MAE: {mean_absolute_error(test['minutes'], baseline):.1f} min")
+print(f"Model MAE: {mean_absolute_error(test['minutes'], predictions):.1f} min")
+```
+
+```text title="Output"
+Baseline MAE: 20.0 min
+Model MAE: 3.0 min
+```
+
+Two test tickets illustrate the calculation. They are too few to support a deployment decision.
+
+### Keep the future out of training
+
+**Data leakage** occurs when training uses information that would be unavailable at prediction time. A column containing the closing timestamp is an obvious leak.
+
+Preprocessing can leak information too. A scaler fitted on all rows knows something about the future distribution of message lengths. An imputer fitted on all rows uses future values to fill gaps.
+
+<Diagram
+  code={`flowchart TD
+  R["Tickets in time order"] --> A["Earlier: fit the pipeline"]
+  R --> B["Later: kept apart"]
+  A --> M["Fitted model"]
+  M --> E["Error on later tickets"]
+  B --> E`}
+  caption="Only the earlier tickets teach the model anything."
+  description="Tickets in time order are divided into earlier tickets, which fit the pipeline, and later tickets, which are kept apart. The fitted model then predicts the later tickets, and that gives the error."
+/>
+
+<KeyIdea>Split first. Then fit everything, scalers and encoders too, on the training rows only.</KeyIdea>
+
+Split the raw rows first. Fit the entire pipeline on the training set, then call `predict` on the test set. The fitted pipeline reuses the transformations learned from training.
+
+For a historical simulation, also check when the target became available. A ticket opened before the cut-off but resolved afterwards would still have been unresolved when the model was trained.
+
+## 26.10 Measuring errors
+
+Consider four test tickets. A model returns the following predictions.
+
+| Actual (min) | Predicted (min) | Residual (min) | Absolute error (min) | Squared error (min²) |
+|---:|---:|---:|---:|---:|
+| 10 | 12 | −2 | 2 | 4 |
+| 20 | 18 | 2 | 2 | 4 |
+| 30 | 30 | 0 | 0 | 0 |
+| 40 | 34 | 6 | 6 | 36 |
+| Total | | | 10 | 44 |
+
+### Mean absolute error
+
+**MAE** is the average absolute error.
+
+```text
+MAE = (2 + 2 + 0 + 6) / 4
+    = 2.5 minutes
+```
+
+MAE is easy to explain to a customer support manager. It can hide a small number of very large mistakes.
+
+### Root mean squared error
+
+**RMSE** takes the square root of the mean squared error. The square root restores the target's units.
+
+```text
+RMSE = sqrt((4 + 4 + 0 + 36) / 4)
+     = sqrt(11)
+     ≈ 3.32 minutes
+```
+
+RMSE gives more weight to large errors. A handful of exceptional incidents can dominate it, even if most predictions improve.
+
+### R squared
+
+**R squared**, written `R²`, compares the squared errors with those from predicting the evaluation set's mean.
+
+The four actual times have a mean of 25 minutes.
+
+```text
+Total variation = (10 − 25)² + (20 − 25)²
+                  + (30 − 25)² + (40 − 25)²
+                = 500
+
+R² = 1 − 44 / 500
+   = 0.912
+```
+
+An R² of 1 means perfect predictions on these examples. A negative value means the model has more squared error than the evaluation mean would have produced.
+
+R² has no units. The same five-minute errors can give a high R² on a varied collection of tickets and a low R² on tickets that all take about the same time.
+
+### Compare with a deployable baseline
+
+Suppose the training mean was also 25 minutes. You can calculate all three measures using scikit-learn.
+
+```python
+import numpy as np
+from sklearn.metrics import (
+    mean_absolute_error,
+    r2_score,
+    root_mean_squared_error,
+)
+
+actual = np.array([10, 20, 30, 40])
+predicted = np.array([12, 18, 30, 34])
+baseline = np.full(4, 25.0)
+
+for name, values in [("Baseline", baseline), ("Model", predicted)]:
+    mae = mean_absolute_error(actual, values)
+    rmse = root_mean_squared_error(actual, values)
+    r2 = r2_score(actual, values)
+
+    print(f"{name}: MAE={mae:.2f}, RMSE={rmse:.2f}, R²={r2:.3f}")
+```
+
+```text title="Output"
+Baseline: MAE=10.00, RMSE=11.18, R²=0.000
+Model: MAE=2.50, RMSE=3.32, R²=0.912
+```
+
+Usually, the training mean and test mean differ. The test mean is part of the definition of R². You cannot use it to make predictions before the test targets arrive.
+
+Choose your main measure according to the cost of mistakes. The Metrics chapter will examine that choice in more detail.
+
+## 26.11 Look at the residuals
+
+<KeyIdea>A good score can hide a pattern. If the residuals have a shape, the model has missed something.</KeyIdea>
+
+A single score can hide a systematic mistake. Plot residuals against predictions, individual features and time.
+
+The following three examples use constructed residuals so that you can recognise the patterns clearly.
+
+### A curve
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+words = np.arange(10, 111, 10)
+residuals = np.array([15, 6, -1, -6, -9, -10, -9, -6, -1, 6, 15])
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.axhline(0, color="#6B7280", linestyle="--")
+ax.scatter(words, residuals, color="#0072B2", s=50)
+
+ax.set(
+    xlabel="Message length (words)",
+    ylabel="Residual (minutes)",
+    title="The line underestimates short and long tickets",
+)
+
+fig.savefig("residual-curve.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="26/residual-curve" alt="Residuals in a U shape: 15 minutes at both ends and about minus 10 in the middle." />
+
+The residuals form a U shape. The model predicts too much in the middle and too little at both ends.
+
+Try adding `words ** 2` as another feature. A model such as `b + w1 * words + w2 * words ** 2` can fit a curve while remaining linear in its learned coefficients.
+
+Check the new feature on separate data. A more flexible model can also fit accidental patterns.
+
+### A funnel
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+predicted = np.repeat([10, 20, 30, 40, 50, 60], 4)
+spread = np.repeat([1, 2, 4, 6, 8, 10], 4)
+residuals = spread * np.tile([-1.5, -0.5, 0.5, 1.5], 6)
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.axhline(0, color="#6B7280", linestyle="--")
+ax.scatter(predicted, residuals, color="#E69F00", s=45)
+
+ax.set(
+    xlabel="Predicted resolution time (minutes)",
+    ylabel="Residual (minutes)",
+    title="Longer tickets have less predictable resolution times",
+)
+
+fig.savefig("residual-funnel.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="26/residual-funnel" alt="Residuals that spread out like a funnel, from under 2 minutes for short predictions to 15 minutes for long ones." />
+
+The residuals spread out as the prediction increases. A fixed range of plus or minus five minutes would work much better for short tickets.
+
+If errors grow in proportion to the target, try predicting `np.log(minutes)` for strictly positive times. Differences on the log scale correspond to ratios on the original scale.
+
+There is a subtle change in what you predict. Least squares on the log scale estimates the conditional mean of the log target. Applying `np.exp` gives the conditional geometric mean.
+
+When log errors are symmetric around zero, this back-transformed prediction is also the conditional median. It generally falls below the arithmetic mean when the distribution has a long right tail.
+
+If your application needs the arithmetic mean, investigate a correction for the transformation or fit a model that estimates that mean directly. Evaluate the result in minutes.
+
+### A pattern over time
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+days = np.arange(1, 15)
+residuals = np.array([-1, 2, -2, 1, 0, -1, 1, 7, 9, 8, 11, 9, 10, 8])
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.axhline(0, color="#6B7280", linestyle="--")
+ax.plot(days, residuals, marker="o", color="#009E73")
+
+ax.set(
+    xlabel="Time since evaluation began (days)",
+    ylabel="Residual (minutes)",
+    title="The model consistently underestimates after day seven",
+)
+
+fig.savefig("residual-time.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="26/residual-time" alt="Residuals per day. They stay near zero for seven days, then jump to between 7 and 11 minutes and stay there." />
+
+The errors move above zero and stay there. Investigate what changed around day eight.
+
+Perhaps the help desk lost a member of staff. Perhaps a new release introduced more difficult tickets. Check the data collection process too, since a change in timestamp handling can produce a similar pattern.
+
+## 26.12 When coefficients mislead
+
+A fitted coefficient answers a question about the relationships in your data. Several things can make that answer difficult to interpret.
+
+### Correlated features
+
+Suppose you include message length in both words and characters. Longer messages usually have more of both.
+
+The model may assign a large positive coefficient to one and a negative coefficient to the other. A small change to the training data can move both coefficients substantially while leaving predictions almost unchanged.
+
+Inspect correlations and consider whether you need both features. If two columns are exact multiples, the data cannot identify a unique pair of coefficients.
+
+### A missing cause
+
+Tickets with attachments take longer. Would asking customers to remove their attachments speed up the help desk?
+
+Difficult problems may cause customers to attach screenshots. The same difficulty may increase resolution time. Removing the screenshot could make the problem harder to diagnose.
+
+A predictive association is not evidence of a causal effect. You need a suitable experiment or causal analysis to answer questions about interventions.
+
+### Predicting outside the observed range
+
+A model trained on messages from 10 to 100 words will still return a number for a 5,000-word message. This is **extrapolation**.
+
+The relationship may change completely at that length. Record the ranges seen during training and decide when unusual inputs should trigger a fallback or human review.
+
+## 26.13 Regularisation in brief
+
+A model with many related features can produce large coefficients that depend heavily on the training sample. **Regularisation** adds a cost for certain parameter values during training.
+
+Two common choices are Ridge and Lasso.
+
+| Model | Penalty on coefficients | Typical effect |
+|---|---|---|
+| Ridge | Sum of squared coefficients | Shrinks coefficients towards zero |
+| Lasso | Sum of absolute coefficients | Can set some coefficients exactly to zero |
+
+Both estimators have an `alpha` parameter. Increasing it strengthens the penalty. Their objective functions use different conventions, so the same numerical alpha does not imply the same penalty strength across estimators.
+
+Scaling matters because the penalty operates on coefficients. A feature measured in thousands can obtain a small coefficient simply because of its units.
+
+```python
+import numpy as np
+from sklearn.linear_model import Lasso, Ridge
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+X = np.array([
+    [10, 0],
+    [10, 2],
+    [30, 0],
+    [30, 2],
+], dtype=float)
+
+y = np.array([10, 14, 20, 24], dtype=float)
+
+for estimator in [Ridge(alpha=4.0), Lasso(alpha=1.0)]:
+    model = make_pipeline(StandardScaler(), estimator)
+    model.fit(X, y)
+
+    coefficients = model.steps[-1][1].coef_
+    print(
+        f"{type(estimator).__name__}: "
+        f"{coefficients[0]:.2f}, {coefficients[1]:.2f}"
+    )
+```
+
+```text title="Output"
+Ridge: 2.50, 1.00
+Lasso: 4.00, 1.00
+```
+
+Try several alpha values on validation data, such as `0.01`, `0.1`, `1` and `10`. Fit the scaler inside the pipeline for each training split.
+
+<KeyIdea>Choose alpha on validation data. The test set is for one final look.</KeyIdea>
+
+Keep the final test set separate from this choice. For tickets ordered in time, validate on later periods than the corresponding training periods.
+
+The Overfitting chapter will look more closely at how much flexibility to allow a model.
+
+## 26.14 Give customers a range
+
+Priya would like to say, “We expect this ticket to take between 20 and 45 minutes.”
+
+A range for an individual future observation is a **prediction interval**. It needs to account for the variation between tickets, even when you know the average resolution time accurately.
+
+One simple approach uses residual percentiles from a separate calibration set.
+
+1. Fit the model on the training period.
+2. Predict tickets in the following calibration period.
+3. Calculate signed residuals.
+4. Add the lower and upper residual percentiles to each new prediction.
+5. Measure coverage on a later test period.
+
+### Calculate a range and check coverage
+
+<KeyIdea>Report coverage and width together. A range that is always right is usually too wide to use.</KeyIdea>
+
+Suppose the model predicts 30 minutes. The calibration residuals have a 10th percentile of −10 minutes and a 90th percentile of 15 minutes.
+
+```python
+import numpy as np
+
+calibration_residuals = np.array([
+    -15, -10, -8, -5, -2, 0, 2, 5, 10, 15, 20,
+])
+
+low, high = np.percentile(calibration_residuals, [10, 90])
+
+prediction = 30.0
+print(f"Range: {prediction + low:.0f} to {prediction + high:.0f} minutes")
+
+test_predictions = np.array([30, 40, 20, 50, 35])
+test_actual = np.array([22, 54, 18, 62, 55])
+
+lower = test_predictions + low
+upper = test_predictions + high
+covered = (test_actual >= lower) & (test_actual <= upper)
+
+print(f"Coverage: {covered.mean():.0%}")
+print(f"Average width: {(upper - lower).mean():.1f} minutes")
+```
+
+```text title="Output"
+Range: 20 to 45 minutes
+Coverage: 80%
+Average width: 25.0 minutes
+```
+
+Four of five test times fall inside their ranges. That is far too small a sample to establish reliable 80% coverage.
+
+The central 80% of calibration residuals gives a useful starting point. Ordinary sample percentiles do not guarantee 80% future coverage.
+
+Check coverage and width together. An interval that covers everything by stretching from zero to several days tells a customer very little.
+
+### When the range should grow
+
+Also check coverage by team and predicted duration. If the residuals form a funnel, one fixed width is too wide for short tickets and too narrow for long ones.
+
+**Quantile regression** learns a separate line for each percentile. The two lines can move apart as the ticket gets longer.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.linear_model import QuantileRegressor
+
+rng = np.random.default_rng(3)
+words = rng.uniform(10, 200, size=300)
+minutes = 5 + 0.3 * words * rng.uniform(0.6, 1.4, size=300)
+
+X = words.reshape(-1, 1)
+low = QuantileRegressor(quantile=0.1, alpha=0).fit(X, minutes)
+high = QuantileRegressor(quantile=0.9, alpha=0).fit(X, minutes)
+
+grid = np.array([[10], [200]])
+lower, upper = low.predict(grid), high.predict(grid)
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+
+ax.scatter(words, minutes, s=12, color="#6B7280", alpha=0.6, label="Ticket")
+ax.plot(grid[:, 0], upper, color="#D55E00", label="90th percentile")
+ax.plot(grid[:, 0], lower, color="#0072B2", label="10th percentile")
+ax.fill_between(grid[:, 0], lower, upper, color="#0072B2", alpha=0.12)
+
+ax.set(
+    xlabel="Message length (words)",
+    ylabel="Resolution time (minutes)",
+    title="Long tickets get a wider range than short ones",
+)
+ax.legend(loc="upper left")
+fig.savefig("quantile-range.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="26/quantile-range" alt="Three hundred tickets with a 10th and a 90th percentile line. The lines are close together for short messages and far apart for long ones." />
+
+About 80% of the tickets lie between the two lines. For a short message the range is a few minutes, and for a long one it is much wider.
+
+These lines were fitted to the same tickets that you see. Measure their coverage on later tickets, as you did for the fixed range.
+
+## 26.15 Regression in LLM engineering
+
+Riya operates an LLM service. She wants to estimate how long requests will occupy a worker.
+
+Two useful features are the number of input tokens and the number of output tokens. The model can assign a different cost to each.
+
+```python
+import pandas as pd
+from sklearn.linear_model import LinearRegression
+
+requests = pd.DataFrame({
+    "input_tokens": [100, 100, 300, 300, 500, 500],
+    "output_tokens": [10, 30, 10, 30, 10, 30],
+    "latency_ms": [170, 370, 210, 410, 250, 450],
+})
+
+columns = ["input_tokens", "output_tokens"]
+model = LinearRegression().fit(requests[columns], requests["latency_ms"])
+
+new = pd.DataFrame({
+    "input_tokens": [400],
+    "output_tokens": [20],
+})
+
+print(f"Fixed cost: {model.intercept_:.1f} ms")
+print(f"Input: {model.coef_[0]:.2f} ms per token")
+print(f"Output: {model.coef_[1]:.2f} ms per token")
+print(f"Estimated latency: {model.predict(new)[0]:.1f} ms")
+```
+
+```text title="Output"
+Fixed cost: 50.0 ms
+Input: 0.20 ms per token
+Output: 10.00 ms per token
+Estimated latency: 330.0 ms
+```
+
+In these constructed measurements, an extra output token adds ten milliseconds at a fixed input length. An extra input token adds 0.2 milliseconds at a fixed output length.
+
+Real coefficients depend on hardware, batching, caching, model size and load. The intercept may absorb several kinds of overhead.
+
+<Callout type="tip" title="Output tokens cost the most">
+  In this example one output token costs as much time as 50 input tokens. That is why a shorter answer often makes a service faster than a shorter prompt.
+</Callout>
+
+There is also a timing problem. You know the actual output length only after generation finishes. For a prediction made before generation, use an output budget, an estimated length or several possible lengths.
+
+### The last layer of a network
+
+Suppose a neural network turns a ticket into a vector `h` containing 768 numbers. A final layer can predict a resolution time using `h @ w + b`.
+
+That is a linear regression calculation on learned features. The network before it can learn a highly nonlinear relationship between the original text and those features.
+
+A language model also commonly uses a linear projection from hidden features to vocabulary scores. That projection produces many scores, followed by a different prediction process.
+
+### When a simple model is enough
+
+If the useful inputs are already numerical, try a small regression model before sending a prompt to an LLM.
+
+A fitted linear model needs a dot product and an addition for each row. It can run locally, handle batches cheaply and return a consistent numerical result.
+
+An LLM may help when the important information is buried in free text. Measure whether extracting that information improves predictions enough to justify the extra latency, cost and data handling.
+
+## 26.16 Project: a resolution time predictor
+
+Build a small predictor that estimates resolution time when a ticket arrives. Assume the ticket has already been routed to a team.
+
+The project generates tidy data with a known pattern. It uses the first 60% of tickets for training, the next 20% for calibration and the final 20% for testing.
+
+The pipeline standardises numerical features, encodes teams and fits Ridge regression. A fixed alpha keeps the project small. In a production project, choose it using validation periods within the training data.
+
+### The predictor
+
+```python title="predictor.py"
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.linear_model import Ridge
+from sklearn.metrics import mean_absolute_error
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+FEATURES = ["words", "attachments", "team"]
+NUMERIC = ["words", "attachments"]
+
+
+def generate_tickets(n: int = 500, seed: int = 42) -> pd.DataFrame:
+    if n < 50:
+        raise ValueError("Generate at least 50 tickets")
+
+    rng = np.random.default_rng(seed)
+    words = rng.integers(10, 201, size=n)
+    attachments = rng.integers(0, 5, size=n)
+    team = rng.choice(["Accounts", "Billing", "Technical"], size=n)
+
+    team_effect = np.select(
+        [team == "Billing", team == "Technical"],
+        [4.0, 10.0],
+        default=0.0,
+    )
+
+    minutes = (
+        6.0
+        + 0.2 * words
+        + 5.0 * attachments
+        + team_effect
+        + rng.uniform(-3.0, 3.0, size=n)
+    )
+
+    return pd.DataFrame({
+        "opened": pd.date_range("2025-01-01", periods=n, freq="D"),
+        "words": words,
+        "attachments": attachments,
+        "team": team,
+        "minutes": minutes,
+    })
+
+
+def check_features(rows: pd.DataFrame) -> pd.DataFrame:
+    if rows.empty:
+        raise ValueError("At least one ticket is required")
+
+    if not rows.columns.is_unique:
+        raise ValueError("Column names must be unique")
+
+    missing = set(FEATURES) - set(rows.columns)
+    if missing:
+        raise ValueError(f"Missing features: {sorted(missing)}")
+
+    X = rows[FEATURES].copy()
+
+    for name in NUMERIC:
+        column = X[name]
+
+        if (
+            not pd.api.types.is_numeric_dtype(column)
+            or pd.api.types.is_bool_dtype(column)
+            or pd.api.types.is_complex_dtype(column)
+        ):
+            raise ValueError(f"{name} must contain numbers")
+
+        values = column.to_numpy(dtype=float, na_value=np.nan)
+
+        if not np.isfinite(values).all():
+            raise ValueError(f"{name} must be finite")
+
+        if (values < 0).any() or (values != np.floor(values)).any():
+            raise ValueError(f"{name} must contain non-negative counts")
+
+    valid_team = X["team"].map(
+        lambda value: isinstance(value, str) and bool(value.strip())
+    )
+
+    if not valid_team.all():
+        raise ValueError("Team names must be non-empty strings")
+
+    X["team"] = X["team"].str.strip()
+    return X
+
+
+def split_tickets(
+    rows: pd.DataFrame,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    if len(rows) < 50:
+        raise ValueError("At least 50 tickets are required")
+
+    check_features(rows)
+
+    if not {"opened", "minutes"}.issubset(rows.columns):
+        raise ValueError("Training data needs opened and minutes")
+
+    data = rows.copy()
+    data["opened"] = pd.to_datetime(data["opened"], errors="raise")
+
+    if data["opened"].isna().any():
+        raise ValueError("Opening times cannot be missing")
+
+    if data["opened"].duplicated().any():
+        raise ValueError("This project requires unique opening times")
+
+    target = data["minutes"]
+
+    if (
+        not pd.api.types.is_numeric_dtype(target)
+        or pd.api.types.is_bool_dtype(target)
+        or pd.api.types.is_complex_dtype(target)
+    ):
+        raise ValueError("Resolution times must be numeric")
+
+    minutes = target.to_numpy(dtype=float, na_value=np.nan)
+
+    if not np.isfinite(minutes).all() or (minutes < 0).any():
+        raise ValueError("Resolution times must be finite and non-negative")
+
+    data = data.sort_values("opened").reset_index(drop=True)
+    first = 3 * len(data) // 5
+    second = 4 * len(data) // 5
+
+    return (
+        data.iloc[:first].copy(),
+        data.iloc[first:second].copy(),
+        data.iloc[second:].copy(),
+    )
+
+
+def build_model() -> Pipeline:
+    features = ColumnTransformer([
+        ("counts", StandardScaler(), NUMERIC),
+        (
+            "team",
+            OneHotEncoder(handle_unknown="ignore", sparse_output=False),
+            ["team"],
+        ),
+    ])
+
+    return Pipeline([
+        ("features", features),
+        ("regression", Ridge(alpha=1.0)),
+    ])
+
+
+def predict_minutes(model: Pipeline, rows: pd.DataFrame) -> np.ndarray:
+    predictions = model.predict(check_features(rows))
+    return np.maximum(predictions, 0.0)
+
+
+def evaluate(rows: pd.DataFrame) -> dict[str, float]:
+    train, calibration, test = split_tickets(rows)
+
+    model = build_model()
+    model.fit(check_features(train), train["minutes"])
+
+    calibration_errors = (
+        calibration["minutes"].to_numpy()
+        - predict_minutes(model, calibration)
+    )
+    low, high = np.percentile(calibration_errors, [10, 90])
+
+    actual = test["minutes"].to_numpy()
+    predicted = predict_minutes(model, test)
+    baseline = np.full(len(test), train["minutes"].median())
+
+    lower = np.maximum(0.0, predicted + low)
+    upper = np.maximum(0.0, predicted + high)
+    covered = (actual >= lower) & (actual <= upper)
+
+    return {
+        "baseline_mae": float(mean_absolute_error(actual, baseline)),
+        "model_mae": float(mean_absolute_error(actual, predicted)),
+        "lower_offset": float(low),
+        "upper_offset": float(high),
+        "coverage": float(covered.mean()),
+        "mean_width": float((upper - lower).mean()),
+    }
+
+
+def save_report(results: dict[str, float], path: Path) -> None:
+    lines = [
+        "Resolution time predictor",
+        f"Baseline MAE: {results['baseline_mae']:.2f} minutes",
+        f"Model MAE: {results['model_mae']:.2f} minutes",
+        f"Lower offset: {results['lower_offset']:.2f} minutes",
+        f"Upper offset: {results['upper_offset']:.2f} minutes",
+        f"Test coverage: {results['coverage']:.1%}",
+        f"Mean interval width: {results['mean_width']:.2f} minutes",
+    ]
+
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    results = evaluate(generate_tickets())
+    save_report(results, Path("report.txt"))
+```
+
+The program writes `report.txt` and prints nothing itself. Show the report with `cat`, or with `type` in the Windows command prompt.
+
+```bash
+python predictor.py
+cat report.txt
+```
+
+```text title="Output"
+Resolution time predictor
+Baseline MAE: 10.41 minutes
+Model MAE: 1.57 minutes
+Lower offset: -2.13 minutes
+Upper offset: 2.61 minutes
+Test coverage: 77.0%
+Mean interval width: 4.74 minutes
+```
+
+The model is wrong by about a minute and a half, against more than ten for the baseline. The generated noise is at most three minutes, so there is little left to learn. Coverage is 77%, close to the intended 80%.
+
+The report includes two signed offsets. Add them to a point prediction to obtain its range, clipping the endpoints at zero.
+
+The generator creates one ticket each day, and every ticket resolves within that day. This keeps the training targets available at each split boundary.
+
+Real help desks receive simultaneous tickets and carry unresolved work across days. Use timestamp cut-offs that keep simultaneous arrivals together, and check target availability before fitting.
+
+### Tests
+
+Keep the tests in the same folder.
+
+```python title="test_predictor.py"
+import numpy as np
+import pandas as pd
+import pytest
+
+from predictor import (
+    build_model,
+    check_features,
+    evaluate,
+    generate_tickets,
+    predict_minutes,
+    split_tickets,
+)
+
+
+def test_model_beats_baseline_on_known_pattern():
+    results = evaluate(generate_tickets(n=500, seed=12))
+
+    assert results["model_mae"] < results["baseline_mae"]
+    assert results["model_mae"] < 3.0
+
+
+def test_unseen_team_works():
+    train, _, _ = split_tickets(generate_tickets(seed=7))
+    model = build_model()
+    model.fit(check_features(train), train["minutes"])
+
+    ticket = pd.DataFrame({
+        "words": [50],
+        "attachments": [1],
+        "team": ["Returns"],
+    })
+
+    predictions = predict_minutes(model, ticket)
+
+    assert predictions.shape == (1,)
+    assert np.isfinite(predictions).all()
+    assert predictions[0] >= 0.0
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("words", -1),
+        ("words", np.nan),
+        ("attachments", 1.5),
+        ("attachments", np.inf),
+        ("team", ""),
+        ("team", None),
+    ],
+)
+def test_bad_input_raises(column: str, value: object):
+    row = {"words": 30, "attachments": 1, "team": "Accounts"}
+    row[column] = value
+
+    with pytest.raises(ValueError):
+        check_features(pd.DataFrame([row]))
+
+
+def test_same_seed_gives_same_result():
+    first = generate_tickets(seed=99)
+    second = generate_tickets(seed=99)
+
+    pd.testing.assert_frame_equal(first, second)
+    assert evaluate(first) == pytest.approx(evaluate(second))
+
+
+def test_split_is_in_time_order():
+    rows = generate_tickets(seed=3).iloc[::-1]
+    train, calibration, test = split_tickets(rows)
+
+    assert train["opened"].max() < calibration["opened"].min()
+    assert calibration["opened"].max() < test["opened"].min()
+
+
+def test_interval_summary_is_valid():
+    results = evaluate(generate_tickets(seed=8))
+
+    assert results["lower_offset"] <= results["upper_offset"]
+    assert 0.0 <= results["coverage"] <= 1.0
+    assert results["mean_width"] >= 0.0
+```
+
+```bash
+python -m pytest -q
+```
+
+```text title="Example output"
+...........                                                    [100%]
+11 passed in 2.85s
+```
+
+The performance test uses generated data with a known relationship and small noise. You have a reason to expect the model to beat the baseline.
+
+The same assertion on arbitrary production data would be a poor unit test. A change in customer behaviour could make the assertion fail even when the implementation is correct.
+
+Treat production performance as something to monitor over time. Record the model version, evaluation period, sample size, error and interval coverage.
+
+## 26.17 Common mistakes and debugging
+
+| Symptom | Likely cause | What to check |
+|---|---|---|
+| Expected a 2D array | A Series was passed as `X` | Select features with double brackets |
+| One ticket looks like several rows | The array was reshaped incorrectly | Use shape `(1, number_of_features)` |
+| `coef_` is missing | The estimator has not been fitted | Call `fit` before reading fitted attributes |
+| Feature names do not match | Training and prediction columns differ | Reuse the same feature list and order |
+| Predictions fail for a new team | The encoder rejects unknown categories | Decide how unknown teams should be handled |
+| Gradient descent diverges | Features have different scales or the step is too large | Scale features and reduce the learning rate |
+| Coefficients change between samples | Features contain overlapping information | Inspect correlations and try Ridge |
+| Training error is tiny but test error is large | The model fits accidental patterns | Check the split and simplify the model |
+| Test performance looks implausibly good | Information from the future entered training | Audit each feature at prediction time |
+| R² is negative | Squared error exceeds the test-mean reference | Compare predictions and residuals with a baseline |
+| Negative times appear | The model has no lower bound | Inspect unusual inputs and consider a positive-target model |
+| Ranges miss long tickets | Error spread grows with duration | Measure coverage by predicted duration |
+| Predictions become worse each month | The data distribution has changed | Plot errors over time and investigate changes |
+
+## 26.18 Practical exercises
+
+### Lines and baselines
+
+**Exercise 1.** Five tickets take 5, 10, 15, 20 and 100 minutes. Calculate the mean and median baselines.
+
+Work out the MAE of each baseline. Which would you choose if every minute of absolute error costs the same amount?
+
+**Exercise 2.** A model predicts resolution time using the following equation.
+
+```text
+minutes = 8 + 0.15 × words + 6 × attachments
+```
+
+Calculate the prediction for an 80-word ticket with two attachments. The actual time is 40 minutes. Calculate the residual and explain its sign.
+
+<Question ask="Solution for exercise 2">
+
+The word contribution is `0.15 × 80 = 12` minutes. The attachments contribute `6 × 2 = 12` minutes.
+
+The prediction is `8 + 12 + 12 = 32` minutes. The residual is `40 − 32 = 8` minutes.
+
+The positive residual means the model underestimated the resolution time.
+
+</Question>
+
+**Exercise 3.** Three tickets have message lengths of 10, 20 and 30 words. Their resolution times are 8, 12 and 16 minutes.
+
+Calculate the least squares slope and intercept by hand. Predict the time for a 25-word ticket.
+
+<Question ask="Solution for exercise 3">
+
+The mean message length is 20 words. The mean resolution time is 12 minutes.
+
+```text
+Centred words = [−10, 0, 10]
+Centred times = [−4, 0, 4]
+
+Sum of products = 40 + 0 + 40 = 80
+Sum of squared word differences = 100 + 0 + 100 = 200
+
+Slope = 80 / 200 = 0.4
+Intercept = 12 − 0.4 × 20 = 4
+Prediction = 4 + 0.4 × 25 = 14 minutes
+```
+
+</Question>
+
+### Features and errors
+
+**Exercise 4.** Using the project generator, fit a model with message length alone. Fit a second model with message length, attachments and team.
+
+Use identical time periods for both evaluations. Compare their MAE and draw a residual plot against attachment count for each model.
+
+Explain which pattern you expect to disappear when you add attachments.
+
+**Exercise 5.** A model predicts 12, 22, 28 and 38 minutes. The actual times are 10, 20, 30 and 40 minutes.
+
+Calculate MAE, RMSE and R² by hand.
+
+<Question ask="Solution for exercise 5">
+
+The residuals are −2, −2, 2 and 2 minutes. Every absolute error is two minutes.
+
+```text
+MAE = (2 + 2 + 2 + 2) / 4 = 2 minutes
+
+RMSE = sqrt((4 + 4 + 4 + 4) / 4)
+     = 2 minutes
+
+Mean actual time = 25 minutes
+Total variation = 225 + 25 + 25 + 225 = 500
+
+R² = 1 − 16 / 500 = 0.968
+```
+
+MAE and RMSE are equal here because the absolute errors are identical.
+
+</Question>
+
+**Exercise 6.** An LLM service records input tokens, actual output tokens, requested maximum output tokens, queue length at arrival, model name and final latency.
+
+Design two feature lists. One model must predict latency before generation starts. The other must explain latency after generation finishes.
+
+Explain why the two lists differ.
+
+### Ranges and change
+
+**Exercise 7.** Your calibration residuals have a 10th percentile of −6 minutes and a 90th percentile of 14 minutes.
+
+For three new tickets, the model predicts 20, 30 and 50 minutes. The actual times are 15, 46 and 60 minutes.
+
+Calculate the three prediction intervals, their average width and their observed coverage.
+
+<Question ask="Solution for exercise 7">
+
+Add the two signed offsets to each prediction.
+
+| Prediction (min) | Interval (min) | Actual (min) | Covered |
+|---:|---|---:|---|
+| 20 | 14 to 34 | 15 | Yes |
+| 30 | 24 to 44 | 46 | No |
+| 50 | 44 to 64 | 60 | Yes |
+
+Every interval is 20 minutes wide. Coverage is two out of three, or about 66.7%.
+
+You need more test observations before drawing a conclusion about the intended 80% coverage.
+
+</Question>
+
+**Exercise 8.** Modify the project generator so that tickets opened in the final 20% of the period take an extra ten minutes.
+
+Leave the training and calibration periods unchanged. Measure the new MAE, average signed residual and interval coverage.
+
+Explain why the original calibration residuals may no longer give useful ranges.
+
+## 26.19 Challenge: a score that is too good
+
+A colleague reports an R² of 0.98 for a model that predicts ticket resolution time at arrival. The model used a random split and the following columns.
+
+| Feature | Description |
+|---|---|
+| `message_words` | Length of the opening message |
+| `attachment_count` | Attachments present at arrival |
+| `initial_team` | Team assigned during initial routing |
+| `opened_hour` | Hour of arrival |
+| `customer_plan` | Customer plan at arrival |
+| `reply_count` | Total replies before closure |
+| `first_response_minutes` | Time until the first agent reply |
+| `last_activity_at` | Timestamp of the final ticket update |
+| `closed_at` | Timestamp of closure |
+| `opened_at` | Timestamp of arrival |
+
+The target is elapsed minutes between `opened_at` and `closed_at`.
+
+Identify every feature that would be unavailable at prediction time. Explain which combination of columns could reconstruct the target directly.
+
+Rebuild the model using only information available immediately after initial routing. Use a time-ordered split, keep preprocessing inside a pipeline and compare the result with a training-median baseline.
+
+Report MAE, RMSE and R² on the same held-out period. Inspect the residuals by team and date.
+
+Finally, write a short message to your colleague explaining why the new score is lower, what the original evaluation measured and which result should guide a deployment decision.
+
+## 26.20 Further reading
+
+- [Scikit-learn: Ordinary least squares](https://scikit-learn.org/stable/modules/linear_model.html#ordinary-least-squares) covers linear regression, numerical considerations and related estimators.
+- [Scikit-learn: Pipelines and composite estimators](https://scikit-learn.org/stable/modules/compose.html) explains how to combine preprocessing and prediction.
+- [Scikit-learn: Common pitfalls](https://scikit-learn.org/stable/common_pitfalls.html) gives examples of inconsistent preprocessing and data leakage.
+- [Scikit-learn: Regression metrics](https://scikit-learn.org/stable/modules/model_evaluation.html#regression-metrics) documents the definitions and behaviour of regression scores.
+- [Scikit-learn: Quantile regression](https://scikit-learn.org/stable/auto_examples/linear_model/plot_quantile_regression.html) illustrates predictions for different parts of a target distribution.
+- [An Introduction to Statistical Learning](https://www.statlearning.com/) develops linear regression and regularisation in greater mathematical detail.
+
+## 26.21 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="What does a regression model predict?">
+  A numerical quantity, such as resolution time in minutes.
+</Question>
+<Question ask="Which constant minimises absolute error?">
+  A median of the target values.
+</Question>
+<Question ask="What does a positive residual mean?">
+  The actual value was higher than the prediction.
+</Question>
+<Question ask="Why does least squares give outliers more influence?">
+  Squaring makes the contribution grow faster than the size of the error.
+</Question>
+<Question ask="What shape should X have for 200 tickets and three features?">
+  `(200, 3)`.
+</Question>
+<Question ask="What does a coefficient of four minutes per attachment mean?">
+  One additional attachment increases the prediction by four minutes with the other features held fixed.
+</Question>
+<Question ask="Why fit preprocessing inside a pipeline?">
+  The pipeline learns transformations from training rows and applies them consistently to new rows.
+</Question>
+<Question ask="Can R² be negative?">
+  Yes. The model can have more squared error than predicting the evaluation mean.
+</Question>
+<Question ask="Why scale features before fitting Ridge?">
+  Feature units affect coefficient sizes and therefore the penalty applied to them.
+</Question>
+<Question ask="What does 80% observed interval coverage mean?">
+  Eight in every ten evaluated targets fell inside their predicted ranges.
+</Question>
+
+The next chapter predicts a category instead of a number.

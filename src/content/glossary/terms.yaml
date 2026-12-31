@@ -947,6 +947,54 @@ simpsons-paradox:
   learn: phase-02/data-science-with-python/visualization#a-relationship-that-reverses
   related: [group-by]
 
+baseline:
+  term: Baseline
+  definition: "A simple prediction, such as always answering the average. A model is only useful if it beats the baseline on data it has not seen."
+  learn: phase-02/machine-learning-fundamentals/regression#262-start-with-a-baseline
+  related: [evaluation]
+
+mean-absolute-error:
+  term: Mean absolute error
+  definition: "The average size of the mistakes, in the unit of the target. Also called MAE. An MAE of 3 minutes means that predictions are 3 minutes off on average."
+  learn: phase-02/machine-learning-fundamentals/regression#mean-absolute-error
+  related: [residual, r-squared]
+
+one-hot-encoding:
+  term: One-hot encoding
+  definition: "Turning a category into columns of zeros and ones, one column for each possible value, so that a model does not see an order that is not there."
+  learn: phase-02/machine-learning-fundamentals/regression#268-categories-as-features
+  related: [regression]
+
+prediction-interval:
+  term: Prediction interval
+  definition: "A range that should contain a single new value with a chosen probability, such as “between 20 and 45 minutes” for eight tickets out of ten."
+  learn: phase-02/machine-learning-fundamentals/regression#2614-give-customers-a-range
+  related: [percentile, residual]
+
+r-squared:
+  term: R squared
+  definition: "A score that compares the squared errors of a model with those of always predicting the mean. 1 is perfect, 0 is no better than the mean, and it can be negative."
+  learn: phase-02/machine-learning-fundamentals/regression#r-squared
+  related: [mean-absolute-error]
+
+regression:
+  term: Regression
+  definition: "Predicting a number, such as a time, a price or a temperature, from what is known about an example."
+  learn: phase-02/machine-learning-fundamentals/regression#261-how-long-will-this-ticket-take
+  related: [classification, model]
+
+regularisation:
+  term: Regularisation
+  definition: "A penalty for large parameters during training. It keeps a model from following accidental patterns in the training data."
+  learn: phase-02/machine-learning-fundamentals/regression#2613-regularisation-in-brief
+  related: [overfitting, parameter]
+
+residual:
+  term: Residual
+  definition: "The actual value minus the predicted value. Residuals that form a pattern show what a model has missed."
+  learn: phase-02/machine-learning-fundamentals/regression#check-the-predictions-by-hand
+  related: [regression]
+
 # ---------- Deep learning ----------
 
 backpropagation:

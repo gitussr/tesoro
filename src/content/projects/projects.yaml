@@ -138,3 +138,8 @@ chart-report:
   section: phase-02/data-science-with-python/visualization#2514-project-a-ticket-report
   summary: Write a report that draws its own four charts, describes them in words, and is tested without looking at pixels.
   uses: Matplotlib, pandas, pytest
+
+time-predictor:
+  section: phase-02/machine-learning-fundamentals/regression#2616-project-a-resolution-time-predictor
+  summary: Predict how long a ticket will take, beat a simple guess, and give a range that is checked on later tickets.
+  uses: scikit-learn, pandas, pytest
