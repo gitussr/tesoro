@@ -1,5 +1,5 @@
 ---
-import { ChevronDown, Lock } from '@lucide/astro';
+import { ArrowRight, ChevronDown, Lock } from '@lucide/astro';
 import DoneMark from '@/components/common/DoneMark.astro';
 import { pad, phases } from '@/config/curriculum';
 import PhaseBot from '@/components/quest/PhaseBot.astro';
@@ -7,6 +7,7 @@ import BaseLayout from '@/layouts/BaseLayout.astro';
 import { getChapters } from '@/lib/docs';
 
 const chapters = await getChapters();
+const first = chapters[0]!;
 ---
 
 <BaseLayout
@@ -14,28 +15,36 @@ const chapters = await getChapters();
   description="All nine phases and 36 modules of the LLM engineering curriculum, with objectives, prerequisites and projects."
 >
   <main data-pagefind-body id="main" tabindex="-1" class="mx-auto max-w-page px-4 pb-12 outline-none sm:px-6">
-    <header class="mt-4 max-w-reading rounded-2xl bg-[var(--sky)] p-4">
-      <h1 class="text-3xl font-extrabold">Roadmap</h1>
-      <p class="mt-1 text-lg font-semibold">Nine worlds, nine robots. Pick one to see what it teaches.</p>
-      <ul class="mt-4 grid grid-cols-3 gap-x-2 gap-y-3 sm:grid-cols-9" data-pagefind-ignore>
+    <header class="mt-4 rounded-2xl bg-[var(--sky)] p-4 sm:p-5">
+      <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <div>
+          <h1 class="text-3xl font-extrabold">Roadmap</h1>
+          <p class="mt-1 text-lg font-semibold">Nine worlds, nine robots. Pick one to see what it teaches.</p>
+        </div>
+        <a href={first.href} class="game-key" data-next-link data-pagefind-ignore>
+          <span data-next-label>Start with Chapter {first.entry.data.chapter}</span>
+          <ArrowRight size={18} class="flex-none" aria-hidden="true" />
+        </a>
+      </div>
+      <ul class="mt-4 grid grid-cols-5 gap-x-2 gap-y-3 sm:grid-cols-9" data-pagefind-ignore>
         {phases.map((phase) => (
           <li>
             <a href={`#${phase.slug}`} class="pick" aria-label={`Phase ${phase.number}: ${phase.title}`} title={phase.title}>
-              <PhaseBot phase={phase.number} class="w-full max-w-20" />
+              <PhaseBot phase={phase.number} class="w-full max-w-24" />
             </a>
           </li>
         ))}
       </ul>
     </header>
 
-    <div class="mt-6 grid max-w-reading gap-4">
+    <div class="worlds mt-5 grid items-start gap-4">
       {
         phases.map((phase, index) => {
           const available = chapters.filter((chapter) => chapter.phase === phase);
           return (
-            <details id={phase.slug} data-phase={phase.number} open={index === 0} class="world group">
+            <details name="world" id={phase.slug} data-phase={phase.number} open={index === 0} class="world group">
               <summary>
-                <PhaseBot phase={phase.number} class="w-20 flex-none" />
+                <PhaseBot phase={phase.number} class="w-16 flex-none sm:w-20" />
                 <span class="min-w-0 flex-1">
                   <span class="block text-sm font-bold">World {phase.number}</span>
                   <h2 class="text-xl font-extrabold">{phase.title}</h2>
@@ -52,7 +61,7 @@ const chapters = await getChapters();
 
               <div class="px-4 pb-4">
                 <p class="font-semibold">{phase.summary}</p>
-                <ol class="mt-4 grid gap-3">
+                <ol class="modules mt-3">
                   {phase.modules.map((module) => {
                     const items = available.filter((chapter) => chapter.module === module);
                     return (
@@ -63,12 +72,13 @@ const chapters = await getChapters();
                         </p>
                         {items.length === 0 && <p class="text-sm text-muted">{module.topics}</p>}
                         {items.length > 0 && (
-                          <ul class="mt-2 grid gap-2">
+                          <ul class="mt-2 grid gap-1.5">
                             {items.map(({ entry, href }) => (
                               <li>
-                                <a href={href} data-chapter-id={entry.id} class="game-key quiet w-full justify-start! py-2">
+                                <a href={href} data-chapter-id={entry.id} class="chapter game-key quiet">
                                   <span class="phase-badge" aria-hidden="true">{entry.data.chapter}</span>
-                                  <span class="flex-1"><span class="sr-only">Chapter {entry.data.chapter}: </span>{entry.data.title}</span>
+                                  <span class="min-w-0 flex-1"><span class="sr-only">Chapter {entry.data.chapter}: </span>{entry.data.title}</span>
+                                  <span class="next-mark">Next</span>
                                   <DoneMark />
                                 </a>
                               </li>
@@ -79,18 +89,22 @@ const chapters = await getChapters();
                     );
                   })}
                 </ol>
-                <h3 class="mt-4 font-bold">You will learn to</h3>
-                <ul class="mt-1 list-disc pl-5">
-                  {phase.objectives.map((objective) => <li>{objective}</li>)}
-                </ul>
-                <dl class="mt-4 grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[7rem_1fr]">
-                  <dt>Before this</dt>
-                  <dd class="font-bold">{phase.prerequisites}</dd>
-                  <dt>Tools</dt>
-                  <dd class="font-bold">{phase.technologies.join(', ')}</dd>
-                  <dt>Final build</dt>
-                  <dd class="font-bold">{phase.project}</dd>
-                </dl>
+                <div class="mt-4 grid gap-x-8 gap-y-4 lg:grid-cols-2">
+                  <div>
+                    <h3 class="font-bold">You will learn to</h3>
+                    <ul class="mt-1 list-disc pl-5">
+                      {phase.objectives.map((objective) => <li>{objective}</li>)}
+                    </ul>
+                  </div>
+                  <dl class="grid content-start gap-x-4 gap-y-1 sm:grid-cols-[6rem_1fr]">
+                    <dt>Before this</dt>
+                    <dd class="font-bold">{phase.prerequisites}</dd>
+                    <dt>Tools</dt>
+                    <dd class="font-bold">{phase.technologies.join(', ')}</dd>
+                    <dt>Final build</dt>
+                    <dd class="font-bold">{phase.project}</dd>
+                  </dl>
+                </div>
               </div>
             </details>
           );
@@ -103,6 +117,20 @@ const chapters = await getChapters();
 <style>
   .world { border-radius: 16px; background: var(--tint); color: var(--ink); box-shadow: 0 5px 0 color-mix(in srgb, var(--ink) 30%, var(--tint)); }
   summary { display: flex; align-items: center; gap: 0.75rem; padding: 0.875rem 1rem; border-radius: 16px; }
+  .modules { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15.5rem), 1fr)); align-items: start; gap: 0.75rem; }
+  /* The raised keys of the site, with less padding so that a module fits in one column. */
+  .chapter { justify-content: flex-start; width: 100%; min-width: 0; min-height: 2.75rem; padding: 0.3rem 0.625rem; border-radius: 12px; font-weight: 700; }
+  .chapter[data-next] { --key: var(--cta); --key-text: var(--on-cta); }
+  .next-mark { display: none; font-size: var(--text-xs); font-weight: 800; }
+  .chapter[data-next] .next-mark { display: inline; }
+  /* Closed worlds stand in pairs. The open one takes the full row, and so does a world left without a partner. */
+  @media (width >= 64rem) {
+    .worlds { grid-template-columns: 1fr 1fr; }
+    .world[open],
+    .world:nth-child(odd):has(+ .world[open]),
+    .worlds:not(:has(> .world:nth-child(odd)[open])) > .world:last-child { grid-column: 1 / -1; }
+  }
+  @media (width >= 64rem) and (pointer: fine) { .chapter { min-height: 2.5rem; } }
   .pick { display: grid; place-items: center; border-radius: 12px; }
   @media (prefers-reduced-motion: no-preference) {
     .pick { transition: transform 0.2s cubic-bezier(.3, 1.6, .5, 1); }
@@ -111,14 +139,42 @@ const chapters = await getChapters();
 </style>
 
 <script>
+  import { getCompleted } from '@/lib/progress';
+
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('.worlds [data-chapter-id]')];
+
+  /** Points the button and the "Next" mark at the first chapter that is not complete. */
+  function markNext() {
+    const completed = getCompleted();
+    const isDone = (link: HTMLAnchorElement) => completed.has(link.dataset.chapterId!);
+    const next = links.find((link) => !isDone(link));
+    links.forEach((link) => link.toggleAttribute('data-next', link === next));
+
+    const button = document.querySelector<HTMLAnchorElement>('[data-next-link]')!;
+    const target = next ?? links[0];
+    if (!target) return;
+    button.href = target.href;
+    const number = target.querySelector('.phase-badge')!.textContent;
+    button.querySelector('[data-next-label]')!.textContent = !next
+      ? 'All done. Play again'
+      : `${links.some(isDone) ? 'Continue' : 'Start'} with Chapter ${number}`;
+    return next;
+  }
+
   // A link to a phase or a module opens the world that holds it.
   function reveal() {
     const target = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
     const world = target && target.closest('details');
-    if (!world) return;
+    if (!world) return false;
     world.open = true;
     target.scrollIntoView();
+    return true;
   }
-  reveal();
+
+  const next = markNext();
+  if (!reveal()) next?.closest('details')?.setAttribute('open', '');
   addEventListener('hashchange', reveal);
+  document.addEventListener('tesoro:progress', markNext);
+  // A robot picked twice has no new hash, but must still open its world.
+  document.querySelectorAll('.pick').forEach((pick) => pick.addEventListener('click', () => setTimeout(reveal)));
 </script>

@@ -63,7 +63,7 @@ function markTexture(text: string, color: string) {
   canvas.width = canvas.height = 128;
   const pen = canvas.getContext('2d')!;
   pen.fillStyle = new Color(color).getHSL({ h: 0, s: 0, l: 0 }).l > 0.62 ? '#1d2b45' : '#ffffff';
-  pen.font = '800 84px "Manrope Variable", sans-serif';
+  pen.font = '800 84px "Plus Jakarta Sans Variable", sans-serif';
   pen.textAlign = 'center';
   pen.textBaseline = 'middle';
   pen.fillText(text, 64, 70);

@@ -71,5 +71,5 @@ There is no service worker in `npm run dev`, so test this with `npm run build` a
 
 ## Design tokens
 
-Colors, type sizes and widths are defined in `src/styles/global.css`. Interface text is 14px Manrope.
+Colors, type sizes and widths are defined in `src/styles/global.css`. Interface text is 14px Plus Jakarta Sans. The Garage uses Inter.
 Chapter text is 17px on phones and 20px from 64rem (`.prose`).
