@@ -1,0 +1,1728 @@
+---
+title: Pipelines
+description: Put every learned step and the model into one fitted object. Test it, save it with its evidence, and get the same answer in the notebook, the nightly job and the service.
+chapter: 31
+difficulty: intermediate
+studyTime: 6–8 hours
+prerequisites: [Chapter 30]
+tags: [pipelines, scikit-learn, model persistence, data contracts, deployment]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Explain what each step of a pipeline does during fitting and during prediction.
+- Write a contract for the raw input and refuse rows that break it.
+- Combine numbers, categories and text in one fitted object.
+- Write your own transformer, with learned state, and test it.
+- Keep feature selection, target changes and thresholds from leaking or getting lost.
+- Save a model with the evidence that someone needs to trust it.
+- Release, compare and roll back a complete version.
+
+You should know preprocessing and cross-validation from [Chapter 28](/docs/phase-02/machine-learning-fundamentals/overfitting), thresholds from [Chapter 29](/docs/phase-02/machine-learning-fundamentals/metrics), and leaks and target encoding from [Chapter 30](/docs/phase-02/machine-learning-engineering/features).
+
+## 31.1 Problem first
+
+Riya trains a model to decide whether a help desk ticket is urgent. It works well in her notebook. The service gives the same model a ticket from the same file and gets a different answer.
+
+Three things have gone wrong. Riya ran the notebook cells in a different order from the order on the page. The service fits a new scaler on each batch of incoming tickets. It also puts the attachment count where the model expects the message length.
+
+The coefficients are identical. The numbers that reach them are different.
+
+You could fix all three bugs and still have a fragile system. Every change to the notebook would require someone to remember the corresponding change to the service.
+
+Instead, give the service one fitted object that takes a raw row and returns a prediction. Keep the rules for constructing that row explicit. Save the object, test it and give it a version.
+
+<KeyIdea>One fitted object takes a raw row and returns the decision. Nobody has to remember the steps.</KeyIdea>
+
+That is the engineering job of a pipeline.
+
+## 31.2 What a pipeline promises
+
+You have already used `make_pipeline` and `Pipeline`. Look more closely at what happens when you call `fit` once on the whole object.
+
+Consider four tickets and one feature, the number of attachments. One count is missing. The first step fills missing counts with the training median. The second standardises the result.
+
+| Ticket | Raw count | After imputation | After scaling |
+|---|---:|---:|---:|
+| A | 0 | 0 | -1.414 |
+| B | 2 | 2 | 0.000 |
+| C | Missing | 2 | 0.000 |
+| D | 4 | 4 | 1.414 |
+
+The median is 2. After imputation, the mean is 2 and the variance is 2. `StandardScaler` uses the number of observations as the denominator here.
+
+```python
+import numpy as np
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+
+X = np.array([[0.0], [2.0], [np.nan], [4.0]])
+y = np.array([10.0, 20.0, 20.0, 30.0])
+
+pipe = Pipeline([
+    ("fill", SimpleImputer(strategy="median")),
+    ("scale", StandardScaler()),
+    ("model", Ridge(alpha=1.0)),
+])
+
+pipe.fit(X, y)
+
+print(pipe.named_steps["fill"].statistics_.round(3))
+print(pipe.named_steps["scale"].mean_.round(3))
+print(pipe[:-1].transform(X).ravel().round(3))
+print(pipe.predict([[4.0], [np.nan]]).round(3))
+```
+
+```text title="Output"
+[2.]
+[2.]
+[-1.414  0.     0.     1.414]
+[28. 20.]
+```
+
+The slice `pipe[:-1]` contains the fitted steps before the regressor. It lets you inspect the matrix that reaches the model.
+
+<Diagram
+  code={`flowchart TD
+  T["Training rows"] --> A["fit: learn the median, the mean and the coefficients"]
+  A --> M["One fitted object"]
+  N["New ticket"] --> M
+  M --> B["predict: use the stored values, learn nothing"]
+  B --> D["Prediction"]`}
+  caption="Fit learns once. Predict only applies."
+  description="Training rows go into fit, which learns the median, the mean and the coefficients and stores them in one fitted object. A new ticket goes into the same object. Predict uses the stored values, learns nothing, and returns a prediction."
+/>
+
+### Follow the calls
+
+| Step | During `pipe.fit(X, y)` | During `pipe.predict(X_new)` |
+|---|---|---|
+| Imputer | Learn the median and fill gaps | Fill gaps with the stored median |
+| Scaler | Learn the mean and scale, then apply them | Apply the stored mean and scale |
+| Regressor | Fit coefficients to the resulting matrix | Calculate predictions |
+
+For intermediate steps, the pipeline uses `fit_transform` where available. Otherwise it calls `fit` followed by `transform`. It passes the target to steps that accept it during fitting.
+
+Do not assume that `fit_transform(X, y)` always produces the same training matrix as `fit(X, y).transform(X)`. The cross-fitted target encoder from Chapter 30 is an important exception.
+
+At prediction time, ordinary intermediate steps only call `transform`. A ticket should get the same treatment whether it arrives alone or with another thousand tickets.
+
+### What happens if you fit again?
+
+Suppose the training counts are 0, 2, 2 and 4. The live batch contains 4, 6 and 8. Look at what happens to the count of 4.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.preprocessing import StandardScaler
+
+train = np.array([[0.0], [2.0], [2.0], [4.0]])
+live = np.array([[4.0], [6.0], [8.0]])
+
+stored = StandardScaler().fit(train)
+correct = stored.transform(live).ravel()
+refitted = StandardScaler().fit_transform(live).ravel()
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.plot(live.ravel(), correct, "o-", color="#0072B2",
+        label="Training scaler")
+ax.plot(live.ravel(), refitted, "s--", color="#D55E00",
+        label="Scaler fitted on live rows")
+ax.axhline(0, color="#6B7280", linewidth=0.8)
+ax.set(
+    xlabel="Attachments (count)",
+    ylabel="Scaled value (standard deviations)",
+    title="Refitting changes the meaning of every live count",
+    xticks=[4, 6, 8],
+)
+ax.legend()
+fig.savefig("refit.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="31/refit" alt="The scaled value of 4, 6 and 8 attachments. With the training scaler all three are positive, from 1.4 to 4.2. A scaler fitted on the live rows gives minus 1.2, 0 and 1.2." />
+
+Four attachments are above the training mean and below the live mean. Refitting even changes the sign of this feature.
+
+<KeyIdea>Live rows are transformed. They are never fitted.</KeyIdea>
+
+### Where the pipeline starts
+
+Put learned operations inside the fitted object. These include imputation, scaling, vocabulary building, category grouping and feature selection. Put deterministic row transformations there too when you want to share their implementation between training and prediction.
+
+Usually you construct the raw row outside the object. You join the customer record, obtain the history available at prediction time and validate the result. A database query hidden inside `transform` makes it hard to reproduce yesterday's prediction.
+
+Write down which system owns each operation. A pipeline can only promise consistency for the steps it contains.
+
+## 31.3 The contract of the input
+
+A model that expects attachment counts should reject a column of file sizes. It should also distinguish a missing count from a negative count.
+
+Here is a small contract for a prediction frame. Missing attachment counts are allowed. Missing messages and plans are errors.
+
+```python
+import pandas as pd
+from pandas.api.types import is_bool_dtype, is_numeric_dtype
+
+def validate_rows(rows: pd.DataFrame) -> pd.DataFrame:
+    required = ["message", "attachments", "plan"]
+
+    if not rows.columns.is_unique:
+        raise ValueError("Duplicate column names")
+
+    missing = sorted(set(required) - set(rows.columns))
+    extra = sorted(set(rows.columns) - set(required))
+    if missing or extra:
+        raise ValueError(f"Missing {missing}, unexpected {extra}")
+
+    for name in ["message", "plan"]:
+        values = rows[name]
+        if not values.map(
+            lambda x: isinstance(x, str) and bool(x.strip())
+        ).all():
+            raise ValueError(f"{name} must contain non-empty strings")
+
+    counts = rows["attachments"]
+    if is_bool_dtype(counts) or not is_numeric_dtype(counts):
+        raise TypeError("attachments must be numeric")
+
+    known = counts.dropna()
+    if not (known.between(0, 100) & (known % 1 == 0)).all():
+        raise ValueError("attachments must be whole numbers from 0 to 100")
+
+    return rows.loc[:, required].copy()
+
+rows = pd.DataFrame({
+    "plan": ["basic", "plus"],
+    "attachments": [2.0, float("nan")],
+    "message": ["Cannot sign in", "Change address"],
+})
+
+print(validate_rows(rows).columns.tolist())
+
+try:
+    validate_rows(rows.assign(attachments=[2, -1]))
+except ValueError as error:
+    print(error)
+```
+
+```text title="Output"
+['message', 'attachments', 'plan']
+attachments must be whole numbers from 0 to 100
+```
+
+The upper limit is a business rule for this example. Agree it with the system that produces the tickets. A guessed limit can turn a valid change in the product into a service outage.
+
+<KeyIdea>The shape can be right while the meaning is wrong. A contract checks the meaning.</KeyIdea>
+
+Select columns by name where possible. With a NumPy array, columns 0 and 1 can change places without changing the shape or the data type.
+
+Many scikit-learn estimators record `feature_names_in_` when fitted on a DataFrame with string column names. This tells you which names the estimator saw. It cannot tell you whether `attachments` now measures megabytes.
+
+A named `ColumnTransformer` can select the right columns from a reordered DataFrame. Other estimators may require the original order. Returning the columns in a canonical order at the boundary covers both cases.
+
+## 31.4 A complete ticket pipeline
+
+Priya wants to use message length, attachment count, customer plan, message text and a flag for tickets submitted through the priority form. The flag already contains zeroes and ones.
+
+Give each branch a name. You will use those names to inspect fitted state and change settings.
+
+```python
+import numpy as np
+import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+tickets = pd.DataFrame({
+    "length": [10, 10, 11, 11],
+    "attachments": [0.0, np.nan, 2.0, 1.0],
+    "plan": ["basic", "plus", "basic", "plus"],
+    "message": ["login down", "login help", "server down", "server help"],
+    "priority_form": [1, 0, 1, 0],
+    "ticket_id": [101, 102, 103, 104],
+})
+urgent = np.array([1, 0, 1, 0])
+
+numbers = Pipeline([
+    ("fill", SimpleImputer(strategy="median")),
+    ("scale", StandardScaler()),
+])
+
+features = ColumnTransformer([
+    ("num", numbers, ["length", "attachments"]),
+    ("plan", OneHotEncoder(handle_unknown="ignore"), ["plan"]),
+    ("words", TfidfVectorizer(), "message"),
+    ("flag", "passthrough", ["priority_form"]),
+], remainder="drop", sparse_threshold=1.0)
+
+pipe = Pipeline([
+    ("features", features),
+    ("model", LogisticRegression(alpha=1.0, max_iter=1000)),
+])
+pipe.fit(tickets, urgent)
+
+fitted = pipe.named_steps["features"]
+matrix = fitted.transform(tickets)
+print(matrix.shape)
+print(fitted.get_feature_names_out().tolist())
+print(fitted.named_transformers_["num"].named_steps[
+    "fill"
+].statistics_.round(2))
+print(fitted.named_transformers_["plan"].categories_[0].tolist())
+```
+
+```text title="Output"
+(4, 9)
+['num__length', 'num__attachments', 'plan__plan_basic', 'plan__plan_plus', 'words__down', 'words__help', 'words__login', 'words__server', 'flag__priority_form']
+[10.5  1. ]
+['basic', 'plus']
+```
+
+The text selector is `"message"`. It gives the vectoriser a one-dimensional sequence of documents. The selector `["plan"]` gives the encoder a two-dimensional table.
+
+`remainder="drop"` excludes `ticket_id`. With `remainder="passthrough"`, unused columns seen at fit time would join the output. An explicit list of allowed features is easier to review when the source table grows.
+
+<KeyIdea>List the columns that may enter. Everything else stays outside.</KeyIdea>
+
+Use `named_transformers_` to reach the fitted branches. The original `numbers` object supplied to the constructor may still be unfitted because `ColumnTransformer` clones its estimators.
+
+### Dense tables for inspection
+
+For a small numeric and categorical pipeline, a DataFrame makes a useful debugging view.
+
+```python
+import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+rows = pd.DataFrame({
+    "attachments": [0, 2],
+    "plan": ["basic", "plus"],
+})
+
+features = ColumnTransformer([
+    ("num", StandardScaler(), ["attachments"]),
+    ("plan", OneHotEncoder(sparse_output=False), ["plan"]),
+]).set_output(transform="pandas")
+
+result = features.fit_transform(rows)
+print(result.columns.tolist())
+print(result.round(2).values.tolist())
+```
+
+```text title="Output"
+['num__attachments', 'plan__plan_basic', 'plan__plan_plus']
+[[-1.0, 1.0, 0.0], [1.0, 0.0, 1.0]]
+```
+
+`set_output` requires support from the participating transformers. Ordinary pandas output also requires dense values from the one-hot encoder. Do not apply this setting blindly to a text branch.
+
+When some branches produce sparse matrices, `ColumnTransformer` uses the combined density and `sparse_threshold` to choose the output representation. A threshold of 0 forces dense output. A threshold of 1 favours sparse output whenever the combined density is below 1.
+
+A dense matrix of 100,000 tickets and 50,000 words needs about 40 GB at eight bytes per value. Inspect a few rows and their non-zero entries before calling `toarray()`.
+
+## 31.5 Your own steps
+
+### A function for work without fitted state
+
+A `FunctionTransformer` is useful when each output depends only on the current input and fixed settings.
+
+```python
+import numpy as np
+from sklearn.preprocessing import FunctionTransformer
+
+counts = np.array([[0.0], [1.0], [3.0]])
+
+step = FunctionTransformer(
+    np.log1p,
+    feature_names_out="one-to-one",
+)
+
+print(step.fit_transform(counts).ravel().round(3))
+print(step.get_feature_names_out(["attachments"]).tolist())
+```
+
+```text title="Output"
+[0.    0.693 1.386]
+['attachments']
+```
+
+A lambda works in many interactive examples. Standard pickle usually cannot save it by an importable name. Use a library function or a named function defined at the top level of a module.
+
+### A class for learned state
+
+Rahul wants to cap unusual attachment counts at a percentile learnt from training data. The cap must stay fixed when a large batch arrives.
+
+```python
+from typing import Self
+
+import numpy as np
+import pandas as pd
+from sklearn.base import BaseEstimator, TransformerMixin, clone
+from sklearn.utils.validation import check_is_fitted, validate_data
+
+class UpperCap(TransformerMixin, BaseEstimator):
+    def __init__(self, quantile: float = 0.75):
+        self.quantile = quantile
+
+    def fit(self, X, y=None) -> Self:
+        if not 0 <= self.quantile <= 1:
+            raise ValueError("quantile must be between 0 and 1")
+        values = validate_data(self, X, dtype=float)
+        self.cap_ = np.quantile(values, self.quantile, axis=0)
+        return self
+
+    def transform(self, X) -> np.ndarray:
+        check_is_fitted(self, "cap_")
+        values = validate_data(self, X, reset=False, dtype=float)
+        return np.minimum(values, self.cap_)
+
+    def get_feature_names_out(self, input_features=None) -> np.ndarray:
+        check_is_fitted(self, "cap_")
+        names = getattr(
+            self, "feature_names_in_",
+            np.array([f"x{i}" for i in range(self.n_features_in_)])
+        )
+        if input_features is not None:
+            supplied = np.asarray(input_features, dtype=object)
+            if supplied.shape != (self.n_features_in_,):
+                raise ValueError("Wrong number of feature names")
+            if hasattr(self, "feature_names_in_") and not np.array_equal(
+                supplied, names
+            ):
+                raise ValueError("Feature names differ from fit")
+            names = supplied
+        return np.asarray(names, dtype=object)
+
+train = pd.DataFrame({"attachments": [0, 2, 4, 10, 100]})
+live = pd.DataFrame({"attachments": [3, 500]})
+original = live.copy()
+
+step = UpperCap().fit(train)
+fresh = clone(step)
+
+np.testing.assert_allclose(step.transform(live), [[3], [10]])
+pd.testing.assert_frame_equal(live, original)
+assert not hasattr(fresh, "cap_")
+assert fresh.get_params() == step.get_params()
+
+print(step.cap_.round(2))
+print(step.get_feature_names_out().tolist())
+print(fresh.get_params())
+```
+
+```text title="Output"
+[10.]
+['attachments']
+{'quantile': 0.75}
+```
+
+The constructor stores settings unchanged. `fit` learns `cap_`, and the trailing underscore marks it as fitted state. `validate_data` records the input dimensions and, where available, names.
+
+`reset=False` checks new data against the fitted contract. `np.minimum` creates a result without modifying the caller's frame.
+
+`BaseEstimator` provides `get_params` and `set_params`. `TransformerMixin` supplies the usual `fit_transform`. A clone carries the constructor settings into a fresh estimator and leaves the learned cap behind.
+
+<KeyIdea>Settings go in the constructor. Whatever comes from data is learned in fit and ends with an underscore.</KeyIdea>
+
+Test a custom step with a value well beyond the training range. Also test a call before fitting, a missing column, the feature names and whether two calls change the input. These tests catch errors that a good validation score can hide.
+
+## 31.6 Leakage and pipelines
+
+Amit has 20,000 candidate features and 200 tickets. He picks the 100 features most strongly associated with urgency. Then he runs cross-validation on those columns.
+
+The selection has already seen every validation label. You can measure the damage with labels that contain no signal at all.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.feature_selection import SelectKBest, f_classif
+from sklearn.linear_model import RidgeClassifier
+from sklearn.model_selection import StratifiedKFold, cross_val_score
+from sklearn.pipeline import Pipeline
+
+rng = np.random.default_rng(31)
+X = rng.normal(size=(200, 20_000))
+y = rng.permutation(np.repeat([0, 1], 100))
+
+folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=31)
+
+selected = SelectKBest(f_classif, k=100).fit_transform(X, y)
+outside = cross_val_score(
+    RidgeClassifier(alpha=100.0), selected, y,
+    cv=folds, scoring="accuracy",
+)
+
+safe = Pipeline([
+    ("select", SelectKBest(f_classif, k=100)),
+    ("model", RidgeClassifier(alpha=100.0)),
+])
+inside = cross_val_score(safe, X, y, cv=folds, scoring="accuracy")
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.bar(
+    ["Before cross-validation", "Inside pipeline"],
+    [outside.mean(), inside.mean()],
+    color=["#D55E00", "#0072B2"], width=0.55,
+)
+for x, scores in enumerate([outside, inside]):
+    ax.scatter(x + np.linspace(-0.12, 0.12, len(scores)), scores,
+               color="#6B7280", zorder=3)
+ax.axhline(0.5, linestyle="--", color="#009E73", label="Chance")
+ax.set(
+    xlabel="When features are selected",
+    ylabel="Accuracy (fraction correct)",
+    ylim=(0, 1.05),
+    title="Selection before validation makes random labels look predictable",
+)
+ax.legend()
+fig.savefig("selection.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="31/selection" alt="Accuracy on random labels. Selecting features before cross-validation gives 0.96. Selecting them inside the pipeline gives 0.49, close to chance at 0.5." />
+
+The labels are random, so nobody can predict them. Yet the first bar reaches an accuracy of 0.96. With selection inside the pipeline, the average is 0.49, which is chance.
+
+With enough random columns, some happen to agree with the labels. Selecting those columns using all the rows preserves a little information about the answers in every fold.
+
+When you pass the whole pipeline to `cross_val_score`, each fit gets a fresh selector. It must choose columns using only the training part available to that fit.
+
+<KeyIdea>Whatever looks at the labels belongs inside the pipeline.</KeyIdea>
+
+### What the pipeline cannot see
+
+A ticket might contain the name of the team that eventually resolved it. A history count might include tomorrow's events. A copy of the same conversation might appear on both sides of a split.
+
+All three can survive a perfectly implemented pipeline. Check when each value became available and how rows relate to one another. The next chapter deals with choosing the split.
+
+## 31.7 Targets too
+
+Suppose you predict the time it takes to resolve a ticket. Most tickets take a few hours. A few take weeks.
+
+`TransformedTargetRegressor` can train a regressor on `log1p(hours)` and apply `expm1` to its predictions. Callers still receive hours.
+
+```python
+import numpy as np
+from sklearn.compose import TransformedTargetRegressor
+from sklearn.dummy import DummyRegressor
+
+X = np.zeros((3, 1))
+hours = np.array([0.0, 3.0, 15.0])
+
+model = TransformedTargetRegressor(
+    regressor=DummyRegressor(strategy="mean"),
+    func=np.log1p,
+    inverse_func=np.expm1,
+)
+model.fit(X, hours)
+
+print(f"Mean hours: {hours.mean():.2f}")
+print(f"Back-transformed prediction: {model.predict([[0]])[0]:.2f}")
+```
+
+```text title="Output"
+Mean hours: 6.00
+Back-transformed prediction: 3.00
+```
+
+The shifted times are 1, 4 and 16. Their geometric mean is 4. Subtracting 1 gives 3 hours.
+
+The inverse of the mean log value generally differs from the mean on the original scale. The difference grows important when long delays vary widely.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+high = np.arange(3.0, 61.0)
+hours = np.column_stack([np.zeros_like(high), np.full_like(high, 3), high])
+ordinary = hours.mean(axis=1)
+back = np.expm1(np.log1p(hours).mean(axis=1))
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.plot(high, ordinary, color="#0072B2", label="Mean in hours")
+ax.plot(high, back, color="#E69F00", label="Inverse of mean log1p")
+ax.set(
+    xlabel="Longest of three tickets (hours)",
+    ylabel="Constant prediction (hours)",
+    title="Long delays widen the gap between the two predictions",
+)
+ax.legend()
+fig.savefig("log-target.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="31/log-target" alt="Constant prediction for three tickets while the longest grows from 3 to 60 hours. The mean in hours rises to 21, the inverse of the mean log only to about 5." />
+
+The ordinary mean rises faster as the longest ticket takes more time. The other two tickets stay fixed at zero and three hours.
+
+If staffing depends on total expected hours, check the mean error and totals in hours. A correction estimated from suitable held-out residuals can help, but a single correction factor may fail when the spread depends on the ticket.
+
+<KeyIdea>A model of log hours predicts a typical ticket. A staffing plan needs the average ticket.</KeyIdea>
+
+### The threshold belongs to the decision
+
+The service might send a ticket to a human whenever its urgency probability reaches 0.25. If the threshold lives only in a notebook, the service may quietly use 0.5.
+
+```python
+import numpy as np
+from sklearn.dummy import DummyClassifier
+from sklearn.model_selection import FixedThresholdClassifier
+
+X = np.arange(5).reshape(-1, 1)
+y = np.array([0, 0, 0, 1, 1])
+
+model = FixedThresholdClassifier(
+    DummyClassifier(strategy="prior"),
+    threshold=0.25,
+    response_method="predict_proba",
+    pos_label=1,
+)
+model.fit(X, y)
+
+print(model.estimator_.predict_proba([[5]])[0].round(2))
+print(model.predict([[5]]).tolist())
+```
+
+```text title="Output"
+[0.6 0.4]
+[1]
+```
+
+`FixedThresholdClassifier` can wrap a whole classification pipeline. `TunedThresholdClassifierCV` can estimate a threshold against a chosen scoring rule using validation predictions. Treat that choice as part of fitting when you evaluate the result.
+
+## 31.8 Settings of steps
+
+A double underscore separates a step name from one of its settings. You can keep following the path through nested objects.
+
+For example, `features__words__min_df` reaches the `min_df` setting of the text branch in Section 31.4. `model__alpha` reaches the classifier.
+
+```python
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import GridSearchCV
+from sklearn.pipeline import Pipeline
+
+messages = [
+    "server down", "login down", "payment down", "site down",
+    "server guide", "login guide", "payment guide", "site guide",
+]
+urgent = [1, 1, 1, 1, 0, 0, 0, 0]
+
+pipe = Pipeline([
+    ("words", TfidfVectorizer()),
+    ("model", LogisticRegression(alpha=1.0, max_iter=1000)),
+])
+pipe.set_params(words__lowercase=True)
+
+search = GridSearchCV(
+    pipe,
+    param_grid={
+        "words__ngram_range": [(1, 1), (1, 2)],
+        "model__alpha": [0.1, 1.0],
+    },
+    scoring="accuracy",
+    cv=2,
+)
+search.fit(messages, urgent)
+
+print(len(search.cv_results_["params"]))
+print(search.best_estimator_.predict(["login down", "site guide"]).tolist())
+```
+
+```text title="Output"
+4
+[1, 0]
+```
+
+The grid contains four combinations. Each one describes a complete training procedure. Larger `alpha` means stronger regularisation.
+
+After changing a setting on a fitted pipeline, fit it again before relying on its predictions. `set_params` changes configuration. It does not retrain downstream steps.
+
+<KeyIdea>A search over a pipeline compares whole training procedures, not only models.</KeyIdea>
+
+### Cache expensive transformations
+
+`Pipeline(memory="cache-directory", ...)` lets joblib reuse fitted intermediate transformations when their inputs and settings match. The final step is never cached by the pipeline.
+
+If a search tries ten classifier settings on the same training rows, a slow text transformation may only need to run once for those rows. Change the vocabulary settings or the training rows and the cached result may no longer apply.
+
+Caching costs time for hashing, writing and reading. It can slow down small jobs. Enabling it also causes intermediate transformers to be cloned, so inspect the fitted pipeline itself.
+
+Treat the cache as disposable and private. It can contain training data and serialised Python objects.
+
+## 31.9 Saving and loading
+
+Save the fitted preprocessing and estimator together. A vocabulary with a different column order can make a perfectly readable coefficient array useless.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import joblib
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+model = make_pipeline(StandardScaler(), Ridge(alpha=1.0))
+model.fit([[0.0], [2.0]], [10.0, 20.0])
+
+with TemporaryDirectory() as directory:
+    path = Path(directory) / "model.joblib"
+    joblib.dump(model, path)
+    restored = joblib.load(path)
+    print(restored.predict([[1.0]]).round(2))
+```
+
+```text title="Output"
+[15.]
+```
+
+Joblib is convenient for objects containing large NumPy arrays. It uses Python's pickle machinery. A pickle can specify functions to call while reconstructing an object, so loading an untrusted file can execute code before you call `predict`.
+
+<Callout type="warning" title="Loading a pickle can run code">
+  A joblib file is a pickle. Treat a model file from a stranger like a program from a stranger.
+</Callout>
+
+Only load artefacts from a trusted source. A SHA-256 digest detects a changed file when you trust the expected digest. Someone who can replace both the file and its manifest can replace the digest too.
+
+`skops.io` offers another persistence format for supported scikit-learn objects. It lets you inspect unknown types and decide which ones to trust before loading. Review that list carefully, especially for custom code, and check that the format supports your whole pipeline.
+
+Loading across different scikit-learn versions is unsupported. Keep a record of the environment and a way to rebuild it. Test an upgrade by rebuilding or retraining under the new environment and comparing predictions.
+
+### Save the evidence beside the object
+
+| Item | Why it matters |
+|---|---|
+| Model, code and library versions | Reconstruct the training environment |
+| Input schema and units | Construct valid prediction rows |
+| Training snapshot ID and hash | Identify the exact data used |
+| Evaluation period and metrics | Understand the evidence for release |
+| Positive class and threshold | Reproduce the decision |
+| Golden rows and expected answers | Check a loaded model quickly |
+
+A short model card can fit in five lines.
+
+```text
+Purpose: Flag incoming help desk tickets for urgent review.
+Inputs: Initial message, plan and attachment count at submission.
+Training: Tickets received from January to September 2026.
+Evaluation: October 2026, recall 0.91 and precision 0.63 at 0.25.
+Limits: English messages only. A person decides the final priority.
+```
+
+Keep the full evaluation report separately. The card gives someone on call enough information to understand what the model is supposed to do.
+
+## 31.10 The same answers everywhere
+
+A golden file contains fixed raw inputs and the answers produced by an approved version. Run it against the loaded object in the environment that will serve predictions.
+
+Include ordinary tickets and awkward ones. A single perfect example is a weak test of a preprocessing pipeline.
+
+```python
+import numpy as np
+import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import OneHotEncoder
+
+train = pd.DataFrame({
+    "attachments": [0.0, 2.0, 0.0, 2.0],
+    "plan": ["basic", "basic", "plus", "plus"],
+})
+y = [10.0, 20.0, 10.0, 20.0]
+
+features = ColumnTransformer([
+    ("count", SimpleImputer(strategy="median"), ["attachments"]),
+    ("plan", make_pipeline(
+        SimpleImputer(strategy="constant", fill_value="missing"),
+        OneHotEncoder(handle_unknown="ignore"),
+    ), ["plan"]),
+])
+
+model = make_pipeline(features, Ridge(alpha=1.0)).fit(train, y)
+
+golden = pd.DataFrame({
+    "attachments": [0.0, 2.0, np.nan],
+    "plan": pd.Series(["basic", "new", np.nan], dtype=object),
+})
+expected = np.array([11.0, 19.0, 15.0])
+
+batch = model.predict(golden)
+single = np.concatenate([
+    model.predict(golden.iloc[[i]]) for i in range(len(golden))
+])
+reordered = model.predict(golden[["plan", "attachments"]])
+
+for actual in [batch, single, reordered]:
+    np.testing.assert_allclose(actual, expected, rtol=1e-9, atol=1e-10)
+
+print(batch.round(2))
+```
+
+```text title="Output"
+[11. 19. 15.]
+```
+
+The last row has all its values missing. This particular contract permits that. The contract in Section 31.3 would reject it, and its test should expect a clear error.
+
+Also try a batch in which an entire optional column is missing in every row. That differs from a training column containing no observed values. Some imputers drop empty training features unless you configure `keep_empty_features` appropriately.
+
+Use exact equality for labels and identifiers. For floating-point predictions, choose a tolerance small enough to catch meaningful changes. Check the final decisions separately because even a tiny probability change can cross a threshold.
+
+<KeyIdea>Same row, same answer: alone, in a batch and with the columns in another order.</KeyIdea>
+
+Keep golden answers under review. Regenerating them automatically whenever a test fails removes their value as an independent check.
+
+## 31.11 Batch and online prediction
+
+A nightly job might read 100,000 tickets and write a table. An online service might receive a single ticket and return a probability immediately.
+
+Both can call the same fitted object. The main difference is how you collect rows and what delay the caller can accept.
+
+```python
+from time import perf_counter_ns
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+
+train = ["payment failed", "server down", "update address", "user guide"]
+model = make_pipeline(
+    TfidfVectorizer(),
+    LogisticRegression(alpha=1.0, max_iter=1000),
+).fit(train, [1, 1, 0, 0])
+
+def predict_batch(rows: pd.DataFrame) -> np.ndarray:
+    return model.predict_proba(rows["message"])[:, 1]
+
+def predict_one(message: str) -> float:
+    return float(predict_batch(pd.DataFrame({"message": [message]}))[0])
+
+def measure(rows: pd.DataFrame, repeats: int = 100) -> np.ndarray:
+    for _ in range(10):
+        predict_batch(rows)
+
+    elapsed = []
+    for _ in range(repeats):
+        start = perf_counter_ns()
+        predict_batch(rows)
+        elapsed.append((perf_counter_ns() - start) / 1_000_000)
+    return np.asarray(elapsed)
+
+sizes = np.array([1, 10, 100, 1000])
+times = np.array([
+    measure(pd.DataFrame({"message": ["payment failed"] * int(size)}))
+    for size in sizes
+])
+per_row = 1000 * times / sizes[:, None]
+p50, p95 = np.percentile(per_row, [50, 95], axis=1)
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.plot(sizes, p50, "o-", color="#0072B2", label="Median")
+ax.plot(sizes, p95, "s--", color="#E69F00", label="95th percentile")
+ax.set_xscale("log")
+ax.set_yscale("log")
+ax.set(
+    xlabel="Batch size (tickets)",
+    ylabel="Prediction time per ticket (microseconds)",
+    title="Larger batches spread the fixed cost across more tickets",
+)
+ax.legend()
+fig.savefig("batch-time.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="31/batch-time" alt="Prediction time per ticket against batch size on log scales. The median falls from about 1,500 microseconds for one ticket to about 7 for a batch of 1,000. The 95th percentile lies above it." />
+
+On the machine that drew this chart, one ticket alone takes about 1.5 milliseconds. In a batch of 1,000, each ticket costs less than 0.01 milliseconds. The exact curve depends on your machine and its workload.
+
+The chart divides each batch duration by its size. A person waiting for a batch of 1,000 experiences the whole batch duration, plus any time spent waiting for the batch to fill.
+
+Warm-up calls reduce the influence of first-use costs. Measure cold starts separately if your service starts new workers frequently. Keep model loading outside the request path where possible.
+
+This benchmark excludes network time, request parsing and construction of the input frame. It also uses repeated short messages. Measure the full service with realistic message lengths, concurrency and arrival rates before setting a latency target.
+
+## 31.12 From steps to a workflow
+
+A scikit-learn pipeline handles the path through a fitted model. A training workflow also needs to fetch data, check it, evaluate a candidate and make the approved version available.
+
+Give each step a clear input and a durable result.
+
+| Step | Reads | Produces |
+|---|---|---|
+| Extract | Source snapshot | `tickets.parquet` |
+| Validate | Raw tickets and schema | Validation report |
+| Build features | Tickets and customer history | Prediction-time rows |
+| Train | Rows and settings | Candidate model |
+| Evaluate | Candidate and later labels | Metrics and slice report |
+| Register | Approved candidate and report | Versioned model folder |
+| Predict | Versioned model and incoming rows | Predictions with model version |
+
+A step is idempotent if repeating it with the same inputs has the same intended effect. Writing a replacement table for a particular date can be idempotent. Appending the same predictions on every retry usually creates duplicates.
+
+Write a result to a temporary file on the same filesystem. Close it, check it and replace the destination atomically. A reader then sees either the previous file or the complete new file.
+
+For several files, publish a complete versioned directory and switch a small pointer to it. Replacing the model and manifest separately leaves a window in which they disagree.
+
+<KeyIdea>Publish the complete version first. Then switch the pointer.</KeyIdea>
+
+### Rerun only what changed
+
+Compute a key from the input hashes, settings, code version and relevant environment details. Include a source snapshot identifier for external data. Reuse a completed result only if the key matches and the expected files are intact.
+
+Changing a chart colour should not force a new training run. Changing the history query should invalidate every result that depends on its output.
+
+A script and a schedule are enough for many nightly jobs. An orchestrator earns its cost when you need several dependent schedules, retries, backfills, resource limits or a record of which jobs completed across several machines.
+
+## 31.13 Changing a live pipeline
+
+Suppose version 12 routes tickets to a support team. Version 13 adds message text and changes how an unknown plan is handled.
+
+Start with a shadow run. Give both versions the same incoming rows. Keep version 12 in control of the actual routing and record what version 13 would have done.
+
+Compare probabilities, decisions, latency and errors on paired rows. Break the disagreements down by plan, message length, missing values and team. A small overall change can hide a large change for a new customer plan.
+
+Once labels arrive, compare the costs of the disagreements. A model that changes 3% of decisions could be fixing urgent cases or missing them.
+
+Keep the previous complete version available. Rollback should switch the model, preprocessing, threshold and compatible input contract together. Practise the switch before you need it.
+
+<KeyIdea>A rollback switches everything together: model, preprocessing, threshold and contract.</KeyIdea>
+
+### When to retrain
+
+A schedule makes the workload predictable. It can also retrain a stable model for little benefit.
+
+A signal can trigger earlier investigation when the input distribution shifts, recall falls or the rate of manual overrides rises. Check the data feed first. Retraining on a broken feed can make the fault permanent.
+
+A useful compromise is a regular review with extra checks when a signal crosses an agreed limit. A retraining trigger need not authorise automatic release.
+
+## 31.14 Pipelines in LLM work
+
+An LLM service might route simple requests to a small model and difficult requests to a large one. It retrieves relevant guidance, builds a prompt, calls a model, parses the answer and checks it.
+
+Each boundary needs a contract. The retriever returns documents with identifiers. The template accepts a question and documents. The parser expects a particular structure. The final check rejects unsupported references.
+
+You can test the wiring without a network call.
+
+```python
+import json
+from collections.abc import Callable
+
+ModelCall = Callable[[str, str], str]
+
+def retrieve(question: str) -> dict[str, str]:
+    if "password" in question.lower():
+        return {"D1": "Use the reset link on the sign-in page."}
+    return {"D2": "Open a ticket with the support team."}
+
+def fake_model(model: str, prompt: str) -> str:
+    if model not in {"small-v1", "large-v1"}:
+        raise ValueError("Unknown model")
+    if "[D1]" in prompt:
+        return json.dumps({"answer": "Use the reset link.", "source": "D1"})
+    return json.dumps({"answer": "Open a ticket.", "source": "D2"})
+
+def answer(question: str, call: ModelCall) -> tuple[str, str]:
+    if not question.strip():
+        raise ValueError("Empty question")
+
+    model = "small-v1" if len(question) <= 60 else "large-v1"
+    documents = retrieve(question)
+    context = "\n".join(
+        f"[{key}] {value}" for key, value in documents.items()
+    )
+    prompt = (
+        "Answer using the supplied guidance. Return answer and source as JSON.\n"
+        f"Guidance:\n{context}\nQuestion:\n{question}"
+    )
+
+    result = json.loads(call(model, prompt))
+    if not isinstance(result, dict) or set(result) != {"answer", "source"}:
+        raise ValueError("Unexpected response structure")
+    if not isinstance(result["answer"], str) or not result["answer"].strip():
+        raise ValueError("Missing answer")
+    if not isinstance(result["source"], str) or result["source"] not in documents:
+        raise ValueError("Unknown source")
+    return model, result["answer"]
+
+print(answer("How do I reset my password?", fake_model))
+print(answer("Where can I ask for help?", fake_model))
+```
+
+```text title="Output"
+('small-v1', 'Use the reset link.')
+('small-v1', 'Open a ticket.')
+```
+
+The length rule is deliberately simple. In a real router, compare the cost and quality of both models on representative requests before choosing a rule.
+
+Nothing is fitted in this example. The remote model and retrieval index may already have been built elsewhere. Version the prompt template, model identifier, generation settings, routing rule and index snapshot together.
+
+<Callout type="note" title="The prompt is part of the version">
+  A changed template or a new model identifier is a release. Compare it with the old one before you switch.
+</Callout>
+
+A real call may vary between runs, take several seconds and cost money. Set timeouts and spending limits. Decide which failures justify a retry and whether a repeated call could repeat an external action.
+
+Use the fake for fast tests of control flow and error handling. Use separate evaluations for answer quality. A source identifier can be valid even when the document fails to support the answer.
+
+## 31.15 Project: A training pipeline that can be trusted
+
+Build a small command-line program called `ticket_pipeline.py`. It reads `tickets.csv` and estimates urgency at submission time.
+
+The training file has six columns. Prediction files may omit `urgent`.
+
+| Column | Contract |
+|---|---|
+| `ticket_id` | Unique non-empty string within the file |
+| `created_at` | ISO 8601 timestamp with a time zone |
+| `plan` | Non-empty string, unseen plans allowed |
+| `message` | Non-empty string |
+| `attachments` | Whole number from 0 to 100, or missing |
+| `urgent` | 0 or 1 for training |
+
+The program reserves the last fifth of distinct timestamps for evaluation. It saves the model fitted on the earlier rows. The reported metrics therefore describe the saved model.
+
+The published folder contains a `CURRENT` file pointing to a version directory. Each version holds `model.joblib` and `manifest.json`. A failed training run leaves the previous pointer untouched.
+
+### The program
+
+```python title="ticket_pipeline.py"
+from __future__ import annotations
+
+import argparse
+import hashlib
+import io
+import json
+import os
+import platform
+import shutil
+import tempfile
+import uuid
+from pathlib import Path
+from typing import Any, Self
+
+import joblib
+import numpy as np
+import pandas as pd
+import scipy
+import sklearn
+from sklearn.base import BaseEstimator, TransformerMixin
+from sklearn.compose import ColumnTransformer
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import log_loss, precision_score, recall_score
+from sklearn.pipeline import Pipeline, make_pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.utils.validation import check_is_fitted
+
+INPUTS = ["ticket_id", "created_at", "plan", "message", "attachments"]
+FEATURES = ["plan", "message", "attachments"]
+SCHEMA = {
+    "ticket_id": "unique non-empty string",
+    "created_at": "ISO 8601 with time zone",
+    "plan": "non-empty string",
+    "message": "non-empty string",
+    "attachments": "nullable integer 0..100",
+    "urgent": "binary training label",
+}
+THRESHOLD = 0.35
+FORMAT_VERSION = 1
+
+
+class TextLength(TransformerMixin, BaseEstimator):
+    def fit(self, X: pd.DataFrame, y: Any = None) -> Self:
+        if list(X.columns) != ["message"]:
+            raise ValueError("Expected message column")
+        self.feature_names_in_ = np.array(["message"], dtype=object)
+        self.n_features_in_ = 1
+        return self
+
+    def transform(self, X: pd.DataFrame) -> np.ndarray:
+        check_is_fitted(self, "feature_names_in_")
+        if list(X.columns) != ["message"]:
+            raise ValueError("Expected message column")
+        return X["message"].str.len().to_numpy(dtype=float).reshape(-1, 1)
+
+    def get_feature_names_out(
+        self, input_features: Any = None
+    ) -> np.ndarray:
+        check_is_fitted(self, "feature_names_in_")
+        if input_features is not None and list(input_features) != ["message"]:
+            raise ValueError("Expected message column")
+        return np.array(["message_length"], dtype=object)
+
+
+def versions() -> dict[str, str]:
+    return {
+        "python": platform.python_version(),
+        "numpy": np.__version__,
+        "pandas": pd.__version__,
+        "scipy": scipy.__version__,
+        "sklearn": sklearn.__version__,
+        "joblib": joblib.__version__,
+    }
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def atomic_write(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        dir=path.parent, delete=False
+    ) as temporary:
+        name = Path(temporary.name)
+        try:
+            temporary.write(data)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        except BaseException:
+            temporary.close()
+            name.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(name, path)
+    finally:
+        name.unlink(missing_ok=True)
+
+
+def demo(path: Path, seed: int = 31, n: int = 200) -> None:
+    rng = np.random.default_rng(seed)
+    urgent = np.arange(n) % 2
+    messages = np.where(
+        urgent == 1, "Payment failed, service down",
+        "Please update my address",
+    )
+    messages = np.where(
+        rng.random(n) < 0.12, "Need help with my account", messages
+    )
+    counts = rng.integers(0, 5, size=n).astype(float)
+    counts[rng.random(n) < 0.1] = np.nan
+    rows = pd.DataFrame({
+        "ticket_id": [f"T{i:04d}" for i in range(n)],
+        "created_at": pd.date_range(
+            "2026-01-01", periods=n, freq="h", tz="UTC"
+        ).astype(str),
+        "plan": rng.choice(["basic", "plus", "team"], size=n),
+        "message": messages,
+        "attachments": counts,
+        "urgent": urgent,
+    })
+    atomic_write(path, rows.to_csv(index=False).encode("utf-8"))
+
+
+def validate(rows: pd.DataFrame, training: bool) -> pd.DataFrame:
+    if rows.empty or not rows.columns.is_unique:
+        raise ValueError("Expected rows with unique column names")
+
+    required = set(INPUTS)
+    if training:
+        required.add("urgent")
+    missing = required - set(rows.columns)
+    extra = set(rows.columns) - set(SCHEMA)
+    if missing or extra:
+        raise ValueError(f"Missing {sorted(missing)}, extra {sorted(extra)}")
+
+    result = rows.copy()
+    for name in ["ticket_id", "plan", "message", "created_at"]:
+        valid = result[name].map(
+            lambda value: isinstance(value, str) and bool(value.strip())
+        )
+        if not valid.all():
+            raise ValueError(f"Invalid {name}")
+
+    if result["ticket_id"].duplicated().any():
+        raise ValueError("Duplicate ticket_id")
+
+    dates = result["created_at"]
+    if not dates.str.contains(r"(?:Z|[+-]\d{2}:?\d{2})$").all():
+        raise ValueError("created_at requires a time zone")
+    result["created_at"] = pd.to_datetime(
+        dates, format="ISO8601", utc=True, errors="raise"
+    )
+
+    raw = result["attachments"].replace("", np.nan)
+    counts = pd.to_numeric(raw, errors="raise").astype(float)
+    known = counts.dropna()
+    if not (known.between(0, 100) & (known % 1 == 0)).all():
+        raise ValueError("Invalid attachments")
+    result["attachments"] = counts
+
+    if "urgent" in result:
+        labels = pd.to_numeric(result["urgent"], errors="raise")
+        if not labels.isin([0, 1]).all():
+            raise ValueError("urgent must be 0 or 1")
+        result["urgent"] = labels.astype(int)
+
+    columns = INPUTS + (["urgent"] if "urgent" in result else [])
+    return result.loc[:, columns]
+
+
+def read_rows(data: bytes, training: bool) -> pd.DataFrame:
+    rows = pd.read_csv(
+        io.BytesIO(data), dtype=str, keep_default_na=False
+    )
+    return validate(rows, training)
+
+
+def build(seed: int) -> Pipeline:
+    features = ColumnTransformer([
+        ("length", make_pipeline(TextLength(), StandardScaler()),
+         ["message"]),
+        ("count", make_pipeline(
+            SimpleImputer(
+                strategy="median", add_indicator=True,
+                keep_empty_features=True,
+            ),
+            StandardScaler(),
+        ), ["attachments"]),
+        ("plan", OneHotEncoder(handle_unknown="ignore"), ["plan"]),
+        ("words", TfidfVectorizer(
+            analyzer="char", ngram_range=(1, 3)
+        ), "message"),
+    ], remainder="drop")
+
+    return Pipeline([
+        ("features", features),
+        ("model", LogisticRegression(
+            alpha=0.1, max_iter=2000, random_state=seed
+        )),
+    ])
+
+
+def probabilities(model: Pipeline, rows: pd.DataFrame) -> np.ndarray:
+    return model.predict_proba(rows.loc[:, FEATURES])[:, 1]
+
+
+def golden_rows() -> list[dict[str, Any]]:
+    return [
+        {
+            "ticket_id": "G1", "created_at": "2026-01-01T00:00:00Z",
+            "plan": "basic", "message": "Payment failed",
+            "attachments": 2,
+        },
+        {
+            "ticket_id": "G2", "created_at": "2026-01-02T00:00:00Z",
+            "plan": "unseen-plan", "message": "Update my address",
+            "attachments": None,
+        },
+    ]
+
+
+def train(path: Path, root: Path, seed: int = 31) -> None:
+    data = path.read_bytes()
+    rows = read_rows(data, training=True).sort_values("created_at")
+    times = rows["created_at"].drop_duplicates().to_list()
+    if len(times) < 5:
+        raise ValueError("Need at least five distinct timestamps")
+
+    cutoff = times[4 * len(times) // 5]
+    earlier = rows.loc[rows["created_at"] < cutoff]
+    later = rows.loc[rows["created_at"] >= cutoff]
+    if earlier["urgent"].nunique() != 2:
+        raise ValueError("Training requires both classes")
+
+    model = build(seed)
+    model.fit(earlier[FEATURES], earlier["urgent"])
+    p = probabilities(model, later)
+    labels = (p >= THRESHOLD).astype(int)
+    y = later["urgent"]
+
+    metrics = {
+        "log_loss": float(log_loss(y, p, labels=[0, 1])),
+        "precision": float(precision_score(y, labels, zero_division=0)),
+        "recall": float(recall_score(y, labels, zero_division=0)),
+    }
+
+    examples = golden_rows()
+    golden = validate(pd.DataFrame(examples), training=False)
+    expected = probabilities(model, golden)
+
+    root.mkdir(parents=True, exist_ok=True)
+    version = uuid.uuid4().hex
+    staging = Path(tempfile.mkdtemp(prefix=".stage-", dir=root))
+    try:
+        model_path = staging / "model.joblib"
+        joblib.dump(model, model_path, compress=3)
+        manifest = {
+            "format": FORMAT_VERSION,
+            "version": version,
+            "versions": versions(),
+            "schema": SCHEMA,
+            "training_sha256": digest(data),
+            "model_sha256": digest(model_path.read_bytes()),
+            "seed": seed,
+            "threshold": THRESHOLD,
+            "positive_class": 1,
+            "evaluation_start": cutoff.isoformat(),
+            "training_rows": len(earlier),
+            "evaluation_rows": len(later),
+            "metrics": metrics,
+            "golden": {
+                "rows": examples,
+                "probabilities": expected.tolist(),
+                "labels": (expected >= THRESHOLD).astype(int).tolist(),
+            },
+        }
+        payload = json.dumps(
+            manifest, indent=2, allow_nan=False
+        ).encode("utf-8")
+        atomic_write(staging / "manifest.json", payload)
+
+        os.replace(staging, root / version)
+        atomic_write(root / "CURRENT", version.encode("ascii"))
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging)
+
+
+def load(root: Path) -> tuple[Pipeline, dict[str, Any]]:
+    version = (root / "CURRENT").read_text(encoding="ascii").strip()
+    if len(version) != 32 or any(c not in "0123456789abcdef" for c in version):
+        raise ValueError("Invalid model version")
+
+    folder = root / version
+    manifest = json.loads(
+        (folder / "manifest.json").read_text(encoding="utf-8")
+    )
+    if manifest["format"] != FORMAT_VERSION or manifest["version"] != version:
+        raise ValueError("Model format or version mismatch")
+    if manifest["versions"] != versions():
+        raise ValueError("Library version mismatch")
+    if manifest["schema"] != SCHEMA:
+        raise ValueError("Schema mismatch")
+
+    data = (folder / "model.joblib").read_bytes()
+    if digest(data) != manifest["model_sha256"]:
+        raise ValueError("Model hash mismatch")
+
+    model = joblib.load(io.BytesIO(data))
+    return model, manifest
+
+
+def predict(rows: pd.DataFrame, root: Path) -> pd.DataFrame:
+    model, manifest = load(root)
+    clean = validate(rows, training=False)
+    p = probabilities(model, clean)
+    return pd.DataFrame({
+        "ticket_id": clean["ticket_id"].to_numpy(),
+        "probability": p,
+        "urgent": (p >= manifest["threshold"]).astype(int),
+    })
+
+
+def check(root: Path) -> None:
+    model, manifest = load(root)
+    expected = manifest["golden"]
+    rows = validate(pd.DataFrame(expected["rows"]), training=False)
+    p = probabilities(model, rows)
+    np.testing.assert_allclose(
+        p, expected["probabilities"], rtol=1e-8, atol=1e-10
+    )
+    np.testing.assert_array_equal(
+        (p >= manifest["threshold"]).astype(int), expected["labels"]
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("command", choices=["demo", "train", "predict", "check"])
+    parser.add_argument("--csv", type=Path, default=Path("tickets.csv"))
+    parser.add_argument("--model", type=Path, default=Path("model"))
+    parser.add_argument("--out", type=Path, default=Path("predictions.csv"))
+    parser.add_argument("--seed", type=int, default=31)
+    args = parser.parse_args()
+
+    if args.command == "demo":
+        demo(args.csv, args.seed)
+    elif args.command == "train":
+        train(args.csv, args.model, args.seed)
+    elif args.command == "predict":
+        rows = pd.read_csv(args.csv, dtype=str, keep_default_na=False)
+        result = predict(rows, args.model)
+        atomic_write(args.out, result.to_csv(index=False).encode("utf-8"))
+    else:
+        check(args.model)
+
+
+if __name__ == "__main__":
+    import ticket_pipeline
+
+    ticket_pipeline.main()
+```
+
+Run the four commands from the directory containing the program. They finish silently on success. `predict` writes `predictions.csv`, and `check` raises an exception if the golden answers differ.
+
+```bash
+python ticket_pipeline.py demo
+python ticket_pipeline.py train
+python ticket_pipeline.py predict
+python ticket_pipeline.py check
+```
+
+### Why import the program at the end?
+
+When Python runs a file directly, its module name is `__main__`. A class constructed there can be saved under the name `__main__.TextLength`. When pytest loads that model, its own `__main__` may have no such class.
+
+The small entry point imports `ticket_pipeline` by its stable name and calls that module's `main`. The saved transformer therefore refers to `ticket_pipeline.TextLength`. Keep the module available when loading the model.
+
+In a larger package, put the command-line entry point in a separate module. Give the package a version and record it in the manifest.
+
+### The tests
+
+Keep this file beside the program.
+
+```python title="test_ticket_pipeline.py"
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import ticket_pipeline as tp
+
+
+@pytest.fixture
+def trained(tmp_path: Path) -> tuple[Path, Path, pd.DataFrame]:
+    path = tmp_path / "tickets.csv"
+    root = tmp_path / "model"
+    tp.demo(path, seed=31)
+    tp.train(path, root, seed=31)
+    rows = pd.read_csv(path, dtype=str, keep_default_na=False)
+    return path, root, rows
+
+
+def current_folder(root: Path) -> Path:
+    return root / (root / "CURRENT").read_text(encoding="ascii").strip()
+
+
+def test_single_matches_batch(trained):
+    _, root, rows = trained
+    batch = tp.predict(rows, root)
+    one = tp.predict(rows.iloc[[7]], root)
+    np.testing.assert_allclose(
+        one["probability"].to_numpy(),
+        batch["probability"].iloc[[7]].to_numpy(),
+        rtol=1e-9, atol=1e-10,
+    )
+    assert one["urgent"].iloc[0] == batch["urgent"].iloc[7]
+
+
+def test_column_order(trained):
+    _, root, rows = trained
+    original = tp.predict(rows, root)
+    swapped = tp.predict(rows.loc[:, rows.columns[::-1]], root)
+    pd.testing.assert_frame_equal(original, swapped)
+
+
+def test_unknown_plan_and_missing_counts(trained):
+    _, root, rows = trained
+    changed = rows.iloc[:3].assign(plan="enterprise-new", attachments="")
+    result = tp.predict(changed, root)
+    assert len(result) == 3
+    assert result["probability"].between(0, 1).all()
+
+
+def test_changed_model_refused(trained):
+    _, root, _ = trained
+    path = current_folder(root) / "model.joblib"
+    path.write_bytes(path.read_bytes() + b"changed")
+    with pytest.raises(ValueError, match="hash mismatch"):
+        tp.load(root)
+
+
+def test_version_mismatch_refused(trained):
+    _, root, _ = trained
+    path = current_folder(root) / "manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["versions"]["sklearn"] = "different"
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="version mismatch"):
+        tp.load(root)
+
+
+def test_failed_training_keeps_old_model(trained, monkeypatch):
+    path, root, rows = trained
+    before = (root / "CURRENT").read_bytes()
+    original = tp.predict(rows, root)
+
+    def fail_dump(*args, **kwargs):
+        raise OSError("Simulated write failure")
+
+    monkeypatch.setattr(tp.joblib, "dump", fail_dump)
+    with pytest.raises(OSError, match="write failure"):
+        tp.train(path, root)
+
+    assert (root / "CURRENT").read_bytes() == before
+    pd.testing.assert_frame_equal(original, tp.predict(rows, root))
+    tp.check(root)
+
+
+@pytest.mark.parametrize("column, value", [
+    ("attachments", "-1"),
+    ("attachments", "1.5"),
+    ("message", " "),
+    ("plan", ""),
+    ("created_at", "2026-01-01"),
+    ("urgent", "2"),
+])
+def test_bad_input_raises(trained, column, value):
+    _, root, rows = trained
+    bad = rows.iloc[:3].copy()
+    bad.loc[0, column] = value
+    with pytest.raises(ValueError):
+        tp.predict(bad, root)
+
+
+def test_repeatable_training(trained, tmp_path):
+    path, root, rows = trained
+    other = tmp_path / "other"
+    tp.train(path, other, seed=31)
+    first = tp.predict(rows, root)
+    second = tp.predict(rows, other)
+    np.testing.assert_allclose(
+        first["probability"], second["probability"],
+        rtol=1e-9, atol=1e-10,
+    )
+    np.testing.assert_array_equal(first["urgent"], second["urgent"])
+
+
+def test_command_line_model_loads_in_python(tmp_path):
+    script = Path(tp.__file__).resolve()
+    path = tmp_path / "tickets.csv"
+    root = tmp_path / "model"
+    for command in ["demo", "train", "check"]:
+        subprocess.run(
+            [
+                sys.executable, str(script), command,
+                "--csv", str(path), "--model", str(root),
+            ],
+            check=True,
+        )
+    tp.check(root)
+    model, _ = tp.load(root)
+    length = model.named_steps["features"].named_transformers_["length"]
+    assert isinstance(length.steps[0][1], tp.TextLength)
+```
+
+```bash
+python -m pytest -q
+```
+
+```text title="Example output"
+..............                                                 [100%]
+14 passed in 16.83s
+```
+
+The last test crosses a process boundary. An ordinary save and load in the same notebook would miss the module-name problem.
+
+### What the project guarantees
+
+The hash covers the same training bytes that the parser reads. The loader checks the model bytes before deserialising those same bytes. The golden rows are synthetic, so the manifest need not contain real customer messages.
+
+The version check is deliberately strict, including patch versions. This may block a compatible upgrade. It gives you an explicit point at which to test and approve a rebuilt model.
+
+The publishing scheme assumes a local filesystem with atomic replacement and a single publisher. A crash after the directory rename can leave an unused version, which you can remove later. Multiple publishers need coordination, and storage services may require a different publication mechanism.
+
+The program reads the model into memory for verification. That is reasonable for this small model. Large models may need a different integrity check and loading strategy.
+
+The demo data makes the command-line behaviour easy to test. Its metrics tell you little about a real help desk. You would still need representative data, release criteria, access controls and a trusted location for the manifest.
+
+## 31.16 Common mistakes and debugging
+
+Start at the raw row and find the first point where the two paths disagree. Compare names, shapes and values before inspecting coefficients.
+
+| Symptom | Likely cause | First check |
+|---|---|---|
+| One ticket changes when others arrive | A step fits on the live batch | Compare single and batch transforms |
+| Offline score looks extraordinary | Selection or encoding saw validation labels | Locate every call to `fit` |
+| Correct shape, wrong answers | Columns changed order or units | Compare named raw rows and feature names |
+| New plan causes an exception | Encoder rejects unknown values | Test an unseen plan explicitly |
+| Memory use jumps after a change | A sparse matrix became dense | Inspect output type, shape and density |
+| A transformer appears unfitted | You inspected the original object | Follow `named_steps` and `named_transformers_` |
+| Saved model fails in a new process | Custom class refers to `__main__` | Inspect the class's module name |
+| Probabilities match, labels differ | Threshold or positive class changed | Compare the decision rule |
+| Cached training gives stale results | External input missing from cache key | Inspect dependencies and snapshot IDs |
+| Predictions change after deployment | Environment or feature construction differs | Replay golden rows at each boundary |
+| Entire optional column disappears | Imputer saw only missing training values | Inspect fitted statistics and output names |
+| Latency looks good locally | Benchmark excluded queueing or long inputs | Measure full requests at realistic load |
+
+For a difficult case, save a small approved debugging fixture containing the raw row, transformed feature names, non-zero values, probability and decision. Avoid copying private ticket text into ordinary service logs.
+
+## 31.17 Practical exercises
+
+### Inside the pipeline
+
+**Exercise 1.** The training attachment counts are 0, 1, 3 and 4. A new batch contains 3 and 5.
+
+Calculate the scaled value of 3 using the training scaler and then using a scaler fitted on the new batch. Explain which value the classifier expects.
+
+**Exercise 2.** A pipeline has a step named `features`. Its `ColumnTransformer` has a branch named `numbers` containing a pipeline with steps `fill` and `scale`.
+
+Write the parameter names for the imputer's `strategy` and the scaler's `with_mean`. Explain how to obtain the fitted imputer's statistics.
+
+<Question ask="Solution for exercise 2">
+
+The parameter names are `features__numbers__fill__strategy` and `features__numbers__scale__with_mean`.
+
+Starting from the fitted pipeline, use `pipe.named_steps["features"].named_transformers_["numbers"].named_steps["fill"].statistics_`. The underscore on `named_transformers_` matters because you want the fitted branch.
+
+</Question>
+
+**Exercise 3.** A notebook builds a TF-IDF vocabulary from all tickets, selects 200 words using all urgency labels and then evaluates a classifier with cross-validation.
+
+Which operations must move inside the pipeline? Explain the difference between the two sources of leakage.
+
+<Question ask="Solution for exercise 3">
+
+Move both the vectoriser and the selector inside. The vectoriser learns which words exist and how common they are from documents that should be unseen during fitting.
+
+The selector also uses the validation answers to decide which words matter. This can create apparent predictive power even when the labels are random.
+
+</Question>
+
+### Your own steps and targets
+
+**Exercise 4.** Extend `UpperCap` to learn a lower and an upper quantile for every column. Reject settings where the lower quantile exceeds the upper one.
+
+Test a constant column, values outside both limits, a clone and a DataFrame whose columns arrive in the wrong order.
+
+**Exercise 5.** A regressor trained with squared error on `log1p(hours)` predicts the mean transformed value for tickets taking 1 and 17 hours.
+
+Calculate the back-transformed prediction. Compare it with the mean in hours. Which quantity would you prefer when estimating total staff time?
+
+<Question ask="Solution for exercise 5">
+
+The shifted values are 2 and 18. Their geometric mean is the square root of 36, which is 6. Subtracting 1 gives 5 hours.
+
+The ordinary mean is 9 hours. For expected total staff time, you generally want the conditional mean in hours. Check the total predicted hours against observed totals on later data.
+
+</Question>
+
+### In production
+
+**Exercise 6.** Add a `team` column to the project. First suppose it records the team selected by the customer at submission. Then suppose it records the team that resolved the ticket.
+
+Decide whether each version is available at prediction time. For the usable version, add a test for a team that never occurred during fitting.
+
+**Exercise 7.** A service receives 1,000 tickets. Predicting one ticket takes 2 milliseconds. Predicting the whole batch takes 80 milliseconds.
+
+Calculate the throughput of both approaches and the time per ticket for the batch. Explain why these figures do not settle the question of online latency.
+
+<Question ask="Solution for exercise 7">
+
+Sequential single-ticket calls process 500 tickets per second. The batch processes 12,500 tickets per second, or 0.08 milliseconds of batch time per ticket.
+
+A ticket in the batch can still wait 80 milliseconds for the calculation. It may also wait for the other tickets to arrive. Measure end-to-end latency at the expected arrival rate.
+
+</Question>
+
+**Exercise 8.** Extend the fake LLM example with three alternative model functions. Have one return invalid JSON, another cite a missing document and the third return an empty answer.
+
+Write tests for all three failures. Decide which failures you would retry, how many calls you would allow and how you would measure the extra cost.
+
+## 31.18 Challenge: the harmless library upgrade
+
+A release described as a harmless library upgrade changes 6% of live decisions. Every automated test passes.
+
+You have a paired replay of 50,000 tickets.
+
+| Observation | Result |
+|---|---:|
+| Changed decisions | 3,000 |
+| Routine becoming urgent | 2,400 |
+| Urgent becoming routine | 600 |
+| Changed decisions within 0.02 of the old threshold | 1,850 |
+| Changed decisions on previously unseen plans | 900 |
+| Changed decisions on missing attachment counts | 720 |
+| Tickets with both an unseen plan and missing count among changes | 310 |
+| Median absolute probability change | 0.001 |
+| 99th percentile absolute probability change | 0.18 |
+| Old urgent rate | 12.0% |
+| New urgent rate | 15.6% |
+
+The release contains several changes.
+
+- Python, pandas and scikit-learn were upgraded.
+- The model was retrained from a refreshed export with the same date range.
+- The export now represents missing counts with empty strings.
+- Customer plan names are converted to lower case.
+- The old service passed a named DataFrame. The new adapter builds an array and reconstructs a DataFrame.
+- The threshold moved from service configuration into the model manifest.
+- The golden file contains 20 common tickets with complete values.
+- The tests compare probabilities with an absolute tolerance of 0.01. They do not compare decisions.
+- The previous model and its environment are still available.
+
+Find at least four plausible explanations. Order your checks so that you can separate changes in raw inputs, transformations, fitted parameters and decision rules.
+
+Decide whether to roll back while you investigate. State what additional information about missed urgent tickets and review capacity would affect that decision.
+
+Design a release test that would have caught the problem. Specify the replay rows, the quantities to compare, the tolerances and the conditions that should stop publication.
+
+## 31.19 Further reading
+
+- [Scikit-learn's guide to pipelines and composite estimators](https://scikit-learn.org/stable/modules/compose.html) covers nested parameters, caching and combining feature branches.
+- [Common pitfalls and recommended practices](https://scikit-learn.org/stable/common_pitfalls.html) includes worked examples of inconsistent preprocessing and leakage.
+- [Developing scikit-learn estimators](https://scikit-learn.org/stable/developers/develop.html) explains constructor conventions, cloning and fitted attributes.
+- [Model persistence](https://scikit-learn.org/stable/model_persistence.html) compares persistence formats, compatibility and security.
+- [Tuning the decision threshold](https://scikit-learn.org/stable/modules/classification_threshold.html) explains the relationship between probabilities and decisions.
+- [Joblib's guide to caching](https://joblib.readthedocs.io/en/latest/memory.html) describes cache keys, storage and reuse.
+- [Rules of Machine Learning](https://developers.google.com/machine-learning/guides/rules-of-ml) discusses production features, training and serving consistency, and monitoring.
+
+## 31.20 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="Why should the service use the training scaler?">
+  The fitted model expects values expressed relative to the training distribution.
+</Question>
+<Question ask="What does an intermediate step do during prediction?">
+  It transforms the input using its stored state.
+</Question>
+<Question ask="Why can fit_transform differ from fit followed by transform?">
+  A transformer can use a special training procedure, such as cross-fitting.
+</Question>
+<Question ask="What does feature_names_in_ tell you?">
+  It records the input names seen during fitting when suitable names were supplied.
+</Question>
+<Question ask="What does cloning an ordinary estimator preserve?">
+  Its constructor settings. The clone starts without learned state.
+</Question>
+<Question ask="Why put feature selection inside the pipeline?">
+  Each fit must choose features without seeing its validation answers.
+</Question>
+<Question ask="Does reversing a log transformation recover the arithmetic mean?">
+  Generally no. Averaging and applying a nonlinear inverse give different results depending on their order.
+</Question>
+<Question ask="Why is a matching model hash insufficient evidence of trust?">
+  An attacker who controls the manifest can change the expected hash too.
+</Question>
+<Question ask="Why test a ticket alone and in a batch?">
+  Its prediction should be independent of the other tickets in the request.
+</Question>
+<Question ask="What makes a multi-file model release safe to switch?">
+  Publish a complete version first, then atomically change the pointer that readers use.
+</Question>
+
+The next chapter asks how to split the data so that the score you see is the score you will get.

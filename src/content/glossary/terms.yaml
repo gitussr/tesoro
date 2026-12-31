@@ -1247,6 +1247,54 @@ training-serving-skew:
   learn: phase-02/machine-learning-engineering/features#3013-features-in-production
   related: [feature, data-drift]
 
+data-contract:
+  term: Data contract
+  definition: "The agreed rules for an input: its columns, types, units and allowed values. Rows that break it are refused."
+  learn: phase-02/machine-learning-engineering/pipelines#313-the-contract-of-the-input
+  related: [feature, training-serving-skew]
+
+golden-file:
+  term: Golden file
+  definition: "Fixed inputs with approved answers. A new version must give the same answers before it is released."
+  learn: phase-02/machine-learning-engineering/pipelines#3110-the-same-answers-everywhere
+  related: [data-contract, model-pipeline]
+
+model-card:
+  term: Model card
+  definition: "A short text that says what a model is for, what it was trained on, how good it is and where it fails."
+  learn: phase-02/machine-learning-engineering/pipelines#save-the-evidence-beside-the-object
+  related: [model, metric]
+
+model-pipeline:
+  term: Model pipeline
+  definition: "One fitted object that holds every learned step and the model, from the raw row to the prediction."
+  learn: phase-02/machine-learning-engineering/pipelines#312-what-a-pipeline-promises
+  related: [pipeline, transformer-step]
+
+orchestrator:
+  term: Orchestrator
+  definition: "A program that starts jobs in the right order, repeats failed ones and records what has run."
+  learn: phase-02/machine-learning-engineering/pipelines#3112-from-steps-to-a-workflow
+  related: [idempotent, model-pipeline]
+
+rollback:
+  term: Rollback
+  definition: "Going back to the previous complete version when a new release behaves badly."
+  learn: phase-02/machine-learning-engineering/pipelines#3113-changing-a-live-pipeline
+  related: [shadow-run, golden-file]
+
+shadow-run:
+  term: Shadow run
+  definition: "A new version answers the same live inputs as the old one, but its answers are only recorded, not used."
+  learn: phase-02/machine-learning-engineering/pipelines#3113-changing-a-live-pipeline
+  related: [rollback, golden-file]
+
+transformer-step:
+  term: Transformer (scikit-learn)
+  definition: "A pipeline step that learns something from the training rows and then changes any row with it. It has nothing to do with the transformer network of an LLM."
+  learn: phase-02/machine-learning-engineering/pipelines#315-your-own-steps
+  related: [model-pipeline, standardisation]
+
 # ---------- Deep learning ----------
 
 backpropagation:
