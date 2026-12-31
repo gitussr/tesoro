@@ -790,6 +790,42 @@ unit-vector:
   learn: phase-02/mathematics-for-ai/vectors#unit-vectors
   related: [vector, dot-product, cosine-similarity]
 
+base-rate:
+  term: Base rate
+  definition: "How common something is before you look at any evidence. When the base rate is low, most alarms can be false even if the detector is good."
+  learn: phase-02/mathematics-for-ai/probability#the-base-rate
+  related: [conditional-probability]
+
+calibration:
+  term: Calibration
+  definition: "How well confidence numbers match reality. If a model is well calibrated, about 80 of every 100 answers given with 0.80 confidence are correct."
+  learn: phase-02/mathematics-for-ai/probability#2112-is-the-number-honest
+  related: [softmax, evaluation]
+
+conditional-probability:
+  term: Conditional probability
+  definition: "The probability of one event when you already know that another has happened. The order matters: P(A given B) and P(B given A) are different numbers."
+  learn: phase-02/mathematics-for-ai/probability#conditional-probability
+  related: [base-rate]
+
+cross-entropy:
+  term: Cross-entropy
+  definition: "The usual loss for classifiers and language models. For one example it is minus the logarithm of the probability given to the correct answer, so confident wrong answers cost the most."
+  learn: phase-02/mathematics-for-ai/probability#cross-entropy
+  related: [loss-function, softmax, perplexity]
+
+perplexity:
+  term: Perplexity
+  definition: "A score for how well a language model predicts a text. A perplexity of 4 means it was as unsure as if it chose among 4 equally likely tokens each time. Lower is better on the same text."
+  learn: phase-02/mathematics-for-ai/probability#perplexity
+  related: [cross-entropy, token]
+
+softmax:
+  term: Softmax
+  definition: "A function that turns any list of scores into probabilities that add up to 1. Higher scores get higher probabilities. It does not guarantee that the probabilities are right."
+  learn: phase-02/mathematics-for-ai/probability#218-from-scores-to-probabilities
+  related: [temperature, calibration, cross-entropy]
+
 # ---------- Deep learning ----------
 
 backpropagation:
@@ -895,8 +931,8 @@ pretraining:
 temperature:
   term: Temperature
   definition: A setting that controls how random a model's choice of the next token is. Low values favor the most likely tokens, and higher values give more varied output. A low temperature does not make an answer correct.
-  learn: llm-training-and-inference
-  related: [token, inference]
+  learn: phase-02/mathematics-for-ai/probability#219-temperature-and-token-selection
+  related: [softmax, token, inference]
 
 token:
   term: Token
