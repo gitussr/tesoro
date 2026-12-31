@@ -1,13 +1,13 @@
 ---
 /**
- * Plays any chapter as a set of levels, one for each h2. The text in the MDX files is not changed:
- * without JavaScript, or in "page" mode, everything is shown as one ordinary page.
+ * A chapter opens as one ordinary page. Its reader can also play it as a set of levels, one for each h2.
+ * The text in the MDX files is the same for both.
  *
  * The script cuts a level into small cards, hides each output until the reader has guessed it, and
  * turns a run of questions into flash cards.
  */
 import type { MarkdownHeading } from 'astro';
-import { BookOpen, Bug, ChevronDown, Dumbbell, Flag, Gem, Hammer, Layers, Library, Map, Swords, Volume2, VolumeX } from '@lucide/astro';
+import { BookOpen, Bug, ChevronDown, Dumbbell, Flag, Gamepad2, Gem, Hammer, Layers, Library, Map, Swords, Volume2, VolumeX } from '@lucide/astro';
 import { levelColors, levelKind, levelNames, levelTitle } from '@/lib/quest';
 import World from './World.astro';
 import Buddy from './Buddy.astro';
@@ -45,9 +45,9 @@ const icons = { mission: Flag, lesson: BookOpen, build: Hammer, bugs: Bug, pract
 <script is:inline>
   // Chosen before the text is drawn, so that it does not flash. If the script never arrives, show the page.
   (() => {
-    let mode = 'play';
+    let mode = 'page';
     try {
-      if (localStorage.getItem('tesoro-reading') === 'page') mode = 'page';
+      if (localStorage.getItem('tesoro-mode') === 'play') mode = 'play';
     } catch {}
     const root = document.documentElement;
     root.dataset.quest = mode;
@@ -71,37 +71,31 @@ const icons = { mission: Flag, lesson: BookOpen, build: Hammer, bugs: Bug, pract
       </dl>
     )}
 
-    <World islands={islands} progress={id} label="3D level map. Use the arrow keys to drive SORO, and Enter to play a level. The same levels are in the list below." class="mt-3" />
+    <div class="switch" data-pagefind-ignore role="group" aria-label="How to learn this chapter">
+      <button type="button" class="game-key" data-mode="page" aria-pressed="true"><BookOpen size={20} aria-hidden="true" />Read</button>
+      <button type="button" class="game-key" data-mode="play" aria-pressed="false"><Gamepad2 size={20} aria-hidden="true" />Play as a game</button>
+    </div>
 
-    <nav aria-label="Levels" data-pagefind-ignore class="map">
-      <div class="flex items-baseline justify-between gap-4">
-        <h2 class="text-lg font-extrabold">Your levels</h2>
-        <p class="text-sm font-bold text-muted" data-gems>{levels.length} levels</p>
-      </div>
-      <a href={`#${levels[0]?.slug}`} class="game-key start" data-start>
-        <span data-start-label>Start: {levels[0]?.title}</span>
-      </a>
-      <details class="group mt-3" data-world-list>
-        <summary class="flex min-h-11 items-center justify-center gap-2 font-bold">All levels<ChevronDown size={16} class="group-open:rotate-180" aria-hidden="true" /></summary>
-      <ol>
-        {levels.map(({ slug, title, kind }, index) => {
-          const Icon = icons[kind];
-          return (
-            <li data-kind={kind}>
-              <a href={`#${slug}`} data-stone data-title={title} data-kind-name={levelNames[kind]} title={title}>
-                <span class="face"><Icon size={20} aria-hidden="true" /><Gem size={22} class="gem" aria-hidden="true" /></span>
-                <span class="sr-only">Level {index + 1}, {levelNames[kind]}: {title}<span data-stone-state></span></span>
-              </a>
-            </li>
-          );
-        })}
-      </ol>
+    <World islands={islands} progress={id} label="3D level map. Use the arrow keys to drive SORO, and Enter to play a level. The same levels are in the list below." class="mt-5" />
+
+    <nav aria-label="In this chapter" data-pagefind-ignore class="map">
+      <details class="group" data-world-list>
+        <summary class="game-key quiet">In this chapter<span class="gems" data-gems></span><ChevronDown size={18} class="group-open:rotate-180" aria-hidden="true" /></summary>
+        <ol>
+          {levels.map(({ slug, title, kind }) => {
+            const Icon = icons[kind];
+            return (
+              <li data-kind={kind}>
+                <a href={`#${slug}`} data-stone>
+                  <span class="face"><Icon size={18} aria-hidden="true" /><Gem size={18} class="gem" aria-hidden="true" /></span>
+                  <span class="min-w-0">{title}<span class="sr-only" data-stone-state></span></span>
+                </a>
+              </li>
+            );
+          })}
+        </ol>
       </details>
     </nav>
-    <div class="switch" data-pagefind-ignore role="group" aria-label="How to read">
-      <button type="button" data-mode="play" aria-pressed="true">Play in levels</button>
-      <button type="button" data-mode="page" aria-pressed="false">Read as one page</button>
-    </div>
   </header>
 
   <div class="top" data-pagefind-ignore>
@@ -175,29 +169,31 @@ const icons = { mission: Flag, lesson: BookOpen, build: Hammer, bugs: Bug, pract
       .facts { gap: 0.25rem 0.75rem; margin-top: 0.625rem; }
     }
 
-    .map { margin-top: 0.75rem; padding: 1rem; border-radius: 16px; background: var(--sun); }
-    .map ol { display: grid; grid-template-columns: repeat(auto-fill, minmax(3.25rem, 1fr)); gap: 0.75rem 0.25rem; margin-block: 1.25rem 0.25rem; }
-    .map li { display: grid; place-items: center; --stone: #ffffff; --side: #c3d2ea; --mark: #2456d4; }
-    .map li:nth-child(even) { translate: 0 5px; }
-    .map [data-kind='build'] { --stone: #ffd98a; --side: #dba23c; --mark: #5c3a00; }
-    .map [data-kind='bugs'] { --stone: #ffd0c2; --side: #e59a83; --mark: #8a2a10; }
-    .map [data-kind='practice'] { --stone: #c6f0d2; --side: #80c597; --mark: #14532d; }
-    .map [data-kind='boss'] { --stone: #8b3fe0; --side: #5f22a6; --mark: #ffffff; }
-    .map [data-kind='books'] { --stone: #b9e6fb; --side: #6bb4d8; --mark: #0b4a68; }
-    .map [data-kind='cards'] { --stone: #e2d6ff; --side: #a993e6; --mark: #4c2a9c; }
-    .map li a { display: grid; place-items: center; width: 3rem; height: 3.25rem; border-radius: 12px; }
-    a[data-stone] .face { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 46% 54% 50% 50% / 55% 52% 48% 45%; background: var(--stone); box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.6), 0 6px 12px -3px color-mix(in srgb, var(--side) 80%, transparent); color: var(--mark); }
-    .map a:hover .face { transform: translateY(-3px) rotate(-6deg) scale(1.08); }
+    .map { margin-top: 1.25rem; }
+    .map summary { display: flex; width: fit-content; margin-inline: auto; }
+    .gems:empty { display: none; }
+    .gems { font-size: var(--text-sm); }
+    .map ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 0.75rem; margin-block: 1.25rem 0.5rem; }
+    .map li { --stone: #dbe6ff; --mark: #2456d4; }
+    .map [data-kind='build'] { --stone: #ffd98a; --mark: #5c3a00; }
+    .map [data-kind='bugs'] { --stone: #ffd0c2; --mark: #8a2a10; }
+    .map [data-kind='practice'] { --stone: #c6f0d2; --mark: #14532d; }
+    .map [data-kind='boss'] { --stone: #8b3fe0; --mark: #ffffff; }
+    .map [data-kind='books'] { --stone: #b9e6fb; --mark: #0b4a68; }
+    .map [data-kind='cards'] { --stone: #e2d6ff; --mark: #4c2a9c; }
+    .map li a { display: flex; align-items: center; gap: 0.75rem; height: 100%; min-height: 3.25rem; padding: 0.5rem 0.75rem; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border), 0 4px 0 var(--border); font-weight: 700; line-height: 1.3; }
+    .map li a:hover { background: var(--surface); }
+    .map .face { display: grid; place-items: center; flex: none; width: 2.125rem; height: 2.125rem; border-radius: 10px; background: var(--stone); color: var(--mark); }
     .map .gem { display: none; }
-    .map a.done { --stone: #2f6bff; --side: #1a47b0; --mark: #ffffff; }
+    .map a.done .face { --stone: #2f6bff; --mark: #ffffff; }
     .map a.done svg { display: none; }
     .map a.done .gem { display: block; }
-    .map a.next .face { outline: 3px solid #ff9f1c; outline-offset: 3px; }
-    .start { width: 100%; margin-top: 0.75rem; min-height: 3.25rem; padding-block: 0.5rem; font-size: var(--text-lg); white-space: normal !important; text-align: center; }
 
-    .switch { display: flex; gap: 0.25rem; width: fit-content; margin: 0.75rem auto 0; }
-    .switch button { min-height: 2.75rem; padding-inline: 0.75rem; border-radius: 8px; color: var(--muted); font-size: var(--text-sm); font-weight: 700; }
-    .switch [aria-pressed='true'] { color: var(--text); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+    /* The first thing below the title: how do you want to learn this? */
+    .switch { display: flex; gap: 0.75rem; margin-top: 1.25rem; }
+    .switch .game-key { flex: 0 1 auto; min-height: 3.25rem; padding-inline: 1.5rem; }
+    .switch [aria-pressed='false'] { --key: var(--quiet); --key-text: var(--on-quiet); }
+    @media (width < 40rem) { .switch .game-key { flex: 1 1 auto; padding-inline: 0.75rem; } }
 
     .top { position: sticky; top: var(--header); z-index: 5; display: flex; align-items: center; gap: 0.5rem; margin-inline: -1rem; padding: 0.25rem 0.5rem; background: var(--bg); }
     .meter { height: 10px; margin-top: 2px; overflow: hidden; border-radius: 99px; background: var(--border); }
@@ -273,11 +269,12 @@ const icons = { mission: Flag, lesson: BookOpen, build: Hammer, bugs: Bug, pract
   html[data-quest='play'] .reading-progress { display: none !important; }
   html[data-quest='play'] .quest [data-code]:has(+ [data-wait]) { border-radius: 0.5rem; }
   html:not([data-quest='play']) .quest .world-frame { display: none; }
+  /* A wide page has this list at its side. */
+  @media (width >= 80rem) { html:not([data-quest='play']) .quest .map { display: none; } }
   html[data-quest='page'] .quest .levels { margin-top: 2rem; }
 
   @media (prefers-reduced-motion: no-preference) {
     .quest .meter span { transition: width 0.4s cubic-bezier(.3, 1.4, .5, 1); }
-    .quest .map .face { transition: transform 0.12s, box-shadow 0.12s; }
     html[data-quest='play'] .quest .beat[data-fresh] { animation: beat-in 0.35s cubic-bezier(.3, 1.3, .5, 1); }
     html[data-quest='play'] .quest [data-fresh][data-code] pre { animation: print-out 0.6s steps(8); }
     .quest .wobble { animation: wobble 0.3s; }
@@ -593,21 +590,16 @@ const icons = { mission: Flag, lesson: BookOpen, build: Hammer, bugs: Bug, pract
 
   function paintMap() {
     const stones = [...quest.querySelectorAll<HTMLAnchorElement>('[data-stone]')];
-    const upcoming = levels.findIndex(({ slug }) => !cleared.has(slug));
     stones.forEach((stone, index) => {
       const done = cleared.has(levels[index]!.slug);
       stone.classList.toggle('done', done);
-      stone.classList.toggle('next', index === upcoming);
       stone.querySelector('[data-stone-state]')!.textContent = done ? ', cleared' : '';
     });
     document.querySelectorAll<HTMLAnchorElement>('[data-toc] a').forEach((link) =>
       link.toggleAttribute('data-done', cleared.has(decodeURIComponent(link.hash.slice(1)))),
     );
     const total = levels.filter(({ slug }) => cleared.has(slug)).length;
-    find('[data-gems]').textContent = total ? `${total} of ${levels.length} gems` : `${levels.length} levels`;
-    const target = levels[upcoming] ?? levels[0]!;
-    find<HTMLAnchorElement>('[data-start]').href = `#${target.slug}`;
-    find('[data-start-label]').textContent = `${upcoming < 0 ? 'Play again' : total ? 'Next' : 'Start'}: ${target.title}`;
+    find('[data-gems]').textContent = total ? `${total} of ${levels.length} gems` : '';
   }
 
   next.addEventListener('click', () => {
@@ -664,7 +656,7 @@ const icons = { mission: Flag, lesson: BookOpen, build: Hammer, bugs: Bug, pract
     button.addEventListener('click', () => {
       root.dataset.quest = button.dataset.mode;
       try {
-        localStorage.setItem('tesoro-reading', button.dataset.mode!);
+        localStorage.setItem('tesoro-mode', button.dataset.mode!);
       } catch {
         // The choice still holds for this page.
       }

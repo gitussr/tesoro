@@ -5,10 +5,10 @@ import Buddy from '@/components/quest/Buddy.astro';
 import { site } from '@/config/site';
 import Logo from './Logo.astro';
 
-const links = [...site.navigation, site.guide, { label: 'Read offline', href: '/offline' }, { label: 'GitHub', href: site.repository }];
+const links = [...site.navigation, ...site.library, site.guide, { label: 'Read offline', href: '/offline' }, { label: 'GitHub', href: site.repository }];
 ---
 
-<footer>
+<footer class="wide">
   <div class="sweeper" aria-hidden="true"><Buddy tasks={['sweep', 'inspect']} mood="happy" class="w-full" /></div>
 
   <div class="ground">
@@ -40,10 +40,8 @@ const links = [...site.navigation, site.guide, { label: 'Read offline', href: '/
 <style>
   footer {
     --deep: #173fae;
-    width: 100%;
-    max-width: 80rem;
-    margin: clamp(24px, 5vw, 56px) auto 0;
-    padding: 0 clamp(8px, 1.6vw, 20px) max(18px, env(safe-area-inset-bottom));
+    margin-top: clamp(24px, 5vw, 56px);
+    padding-bottom: max(18px, env(safe-area-inset-bottom));
     color: #fff;
   }
 

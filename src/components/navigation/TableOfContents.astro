@@ -1,56 +1,61 @@
 ---
-/** Lists every section. Subsections appear only while their section is being read. */
+/** The sections of a chapter in two groups. The group you are reading is open, so the list stays short. */
 import type { MarkdownHeading } from 'astro';
+import { ChevronDown } from '@lucide/astro';
+import { levelKind, levelTitle } from '@/lib/quest';
 
 interface Props {
+  /** Only the h2 headings. */
   headings: MarkdownHeading[];
 }
 
-interface Section extends MarkdownHeading {
-  children: MarkdownHeading[];
-}
-
-const sections: Section[] = [];
-for (const heading of Astro.props.headings) {
-  if (heading.depth === 2) sections.push({ ...heading, children: [] });
-  else sections.at(-1)?.children.push(heading);
-}
-
-const linkClass =
-  '-ml-px block border-l border-transparent py-1 leading-snug text-muted hover:text-text ' +
-  'aria-[current=location]:border-accent aria-[current=location]:font-semibold aria-[current=location]:text-text';
+const sections = Astro.props.headings.map(({ slug, text }) => ({
+  slug,
+  title: levelTitle(text),
+  number: text.match(/^\d+\.\d+/)?.[0],
+  lesson: ['mission', 'lesson'].includes(levelKind(text)),
+}));
+const groups = [
+  { name: 'Lessons', items: sections.filter(({ lesson }) => lesson) },
+  { name: 'Practice', items: sections.filter(({ lesson }) => !lesson) },
+].filter(({ items }) => items.length > 0);
 ---
 
-<ul class="border-l border-border text-sm" data-toc>
+<div data-toc class="toc">
   {
-    sections.map(({ slug, text, children }) => (
-      <li>
-        <a href={`#${slug}`} class:list={[linkClass, 'pl-3']}>
-          {text}
-        </a>
-        {children.length > 0 && (
-          <ul class="subsections">
-            {children.map((child) => (
-              <li>
-                <a href={`#${child.slug}`} class:list={[linkClass, 'pl-6']}>
-                  {child.text}
-                </a>
-              </li>
-            ))}
-          </ul>
-        )}
-      </li>
+    groups.map(({ name, items }, index) => (
+      <details name="sections" open={index === 0} class="group">
+        <summary>
+          <span class="flex-1">{name}</span>
+          <ChevronDown size={16} stroke-width={2.5} class="flex-none group-open:rotate-180" aria-hidden="true" />
+        </summary>
+        <ul>
+          {items.map(({ slug, title, number }) => (
+            <li>
+              <a href={`#${slug}`}>
+                {number && <span class="number">{number}</span>}
+                <span class="min-w-0">{title}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </details>
     ))
   }
-</ul>
+</div>
 
 <style>
-  [data-done]::after {
-    content: ' ✓' / ' cleared';
-    color: var(--green-ink);
-    font-weight: 800;
-  }
-  li:not(:has([aria-current])) > .subsections {
-    display: none;
-  }
+  .toc { font-size: 0.875rem; line-height: 1.3; }
+  summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 10px; border-radius: 12px; font-size: 0.9375rem; font-weight: 750; }
+  summary:hover { background: var(--surface); }
+  summary :global(svg) { color: var(--muted); }
+  ul { display: grid; gap: 2px; padding-bottom: 8px; }
+  a { display: flex; gap: 8px; padding: 6px 10px; border-radius: 10px; color: var(--text); font-weight: 500; }
+  a:hover { background: var(--surface); }
+  .number { flex: none; width: 2.25rem; color: var(--muted); font-size: 0.75rem; font-weight: 700; line-height: 1.5; font-variant-numeric: tabular-nums; }
+  /* Quieter than the chapter in the other list, which is the one blue block. */
+  a[aria-current] { background: var(--tint); color: var(--ink); font-weight: 750; }
+  a[aria-current] .number { color: inherit; }
+  a[data-done]::after { content: '✓' / 'cleared'; margin-left: auto; color: var(--green-ink); font-weight: 800; }
+  :is(summary, a):focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 </style>

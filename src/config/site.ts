@@ -9,6 +9,9 @@ export const site = {
   navigation: [
     { label: 'Roadmap', href: '/roadmap' },
     { label: 'Projects', href: '/projects' },
+  ],
+  /** To look things up. Linked from the footer and found by the search, not in the menus. */
+  library: [
     { label: 'Glossary', href: '/glossary' },
     { label: 'Resources', href: '/resources' },
   ],

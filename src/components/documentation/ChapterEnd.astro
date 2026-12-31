@@ -1,5 +1,7 @@
 ---
+/** The end of a chapter: SORO drives in, proud of the reader, and points to the next chapter. */
 import { ArrowRight, Check } from '@lucide/astro';
+import Buddy from '@/components/quest/Buddy.astro';
 import type { Chapter } from '@/lib/docs';
 
 interface Props {
@@ -9,41 +11,50 @@ interface Props {
 }
 
 const { chapter, previous, next } = Astro.props;
+const { chapter: number } = chapter.entry.data;
+const cheers = ['You did it!', 'What a finish!', 'Brilliant work!', 'I am so proud of you!'];
+const cheer = cheers[number % cheers.length];
 ---
 
 <section
   data-pagefind-ignore
   aria-labelledby="chapter-end"
-  class="mt-6 rounded-2xl p-6 sm:p-8"
-  style="background: var(--tint); color: var(--ink)"
+  class="end"
+  data-chapter-end
+  data-cheer={`${cheer} You reached the end of Chapter ${number}.`}
+  data-invite={next ? `This way! Chapter ${next.entry.data.chapter} is waiting for you.` : 'This way! See what is coming next.'}
 >
-  <h2 id="chapter-end" class="text-2xl font-extrabold">
-    {next ? 'Ready for the next one?' : 'You have reached the end of this chapter'}
-  </h2>
-  <p class="mt-2">
-    {
-      next
-        ? `Next is Chapter ${next.entry.data.chapter}: ${next.entry.data.title}.`
-        : 'The next chapter is not published yet. The roadmap shows what is coming.'
-    }
-  </p>
-  <div class="mt-5 flex flex-wrap gap-3">
-    <button
-      type="button"
-      hidden
-      aria-pressed="false"
-      class="group button button-primary"
-      data-complete={chapter.entry.id}
-    >
-      <Check size={16} class="hidden group-aria-pressed:block" aria-hidden="true" />
+  <span class="beam" aria-hidden="true" data-beam></span>
+  <div class="soro">
+    <span class="dust" aria-hidden="true" data-dust><i></i><i></i><i></i><i></i></span>
+    <div data-actor><div data-bend><Buddy tasks={['cheer']} mood="proud" class="w-full" /></div></div>
+  </div>
+
+  {/* What SORO says changes all the time, so a screen reader gets one calm sentence instead. */}
+  <p class="says" aria-hidden="true" data-speech><span data-line>{cheer} You reached the end of Chapter {number}.</span></p>
+  <div class="words">
+    <p class="sr-only">Well done. You reached the end of Chapter {number}.</p>
+    <h2 id="chapter-end">{next ? 'Ready for the next one?' : 'You are up to date!'}</h2>
+    {next ? (
+      <p class="next"><strong>Chapter {next.entry.data.chapter}: {next.entry.data.title}</strong><br />{next.entry.data.description}</p>
+    ) : (
+      <p class="next">The next chapter is not published yet. The roadmap shows what is coming.</p>
+    )}
+  </div>
+  <div class="keys">
+    <div class="go">
+      <a href={next?.href ?? '/roadmap'} rel={next && 'next'} class="game-key" data-go>
+        {next ? 'Next chapter' : 'See the roadmap'}
+        <ArrowRight size={18} stroke-width={2.6} aria-hidden="true" />
+      </a>
+      <svg class="hit" viewBox="0 0 30 50" aria-hidden="true" data-hit><path d="M17 14 8 3M12 25H1M17 36 8 47" fill="none" stroke="#ffb020" stroke-width="5" stroke-linecap="round"></path></svg>
+    </div>
+    <button type="button" hidden aria-pressed="false" class="group game-key quiet done" data-complete={chapter.entry.id}>
+      <Check size={18} stroke-width={3} class="hidden group-aria-pressed:block" aria-hidden="true" />
       <span data-complete-label>Mark as complete</span>
     </button>
-    <a href={next?.href ?? '/roadmap'} rel={next && 'next'} class="button border-current">
-      {next ? 'Next chapter' : 'See the roadmap'}
-      <ArrowRight size={16} aria-hidden="true" />
-    </a>
+    <p role="status" class="status empty:hidden" data-complete-status></p>
   </div>
-  <p role="status" class="mt-3 text-sm empty:hidden" data-complete-status></p>
 </section>
 
 {
@@ -56,12 +67,83 @@ const { chapter, previous, next } = Astro.props;
   )
 }
 
-<script>
-  import { getCompleted, setCompleted } from '@/lib/progress';
+<style>
+  .end {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-template: 'soro speech' auto 'soro words' auto 'soro keys' auto / 150px minmax(0, 1fr);
+    column-gap: 36px;
+    margin-top: 2.5rem;
+    padding: 28px 28px 34px 32px;
+    overflow: clip;
+    border-radius: 24px;
+    background: var(--tint);
+    box-shadow: 0 6px 0 color-mix(in srgb, var(--ink) 30%, var(--tint));
+    color: var(--ink);
+  }
 
-  const button = document.querySelector<HTMLButtonElement>('[data-complete]')!;
-  const label = button.querySelector('[data-complete-label]')!;
-  const status = document.querySelector('[data-complete-status]')!;
+  /* A flat stage light. It finds SORO first, and the button after that. */
+  .beam { position: absolute; z-index: -1; inset: 0 auto 0 0; width: 300px; background: rgb(255 255 255 / 0.5); clip-path: polygon(40% 0, 60% 0, 100% 100%, 0 100%); transform: translateX(-43px); transform-origin: 50% 0; }
+  :global([data-theme='dark']) .beam { background: rgb(255 255 255 / 0.06); }
+
+  .soro { position: relative; z-index: 1; grid-area: soro; align-self: start; margin-top: 34px; pointer-events: none; }
+  [data-actor] { position: relative; }
+  [data-bend] { transform-origin: 50% 96%; }
+  .dust { position: absolute; bottom: 0; left: 50%; }
+  .dust i { position: absolute; width: 14px; height: 14px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 25%, var(--tint)); opacity: 0; }
+
+  .says { position: relative; grid-area: speech; display: flex; align-items: center; width: fit-content; min-height: calc(2lh + 16px); margin-bottom: 16px; padding: 8px 16px; border-radius: 16px; background: var(--card); color: var(--text); font-size: 1.0625rem; font-weight: 700; line-height: 1.35; transform-origin: 0 50%; }
+  .says::before { content: ''; position: absolute; top: calc(50% - 8px); right: 100%; border: 8px solid transparent; border-right: 12px solid var(--card); border-left: 0; }
+  .words { grid-area: words; }
+  h2 { font-size: clamp(1.375rem, 3vw, 1.75rem); font-weight: 800; line-height: 1.2; letter-spacing: -0.03em; }
+  .next { margin-top: 6px; color: var(--text); font-size: 1rem; line-height: 1.5; }
+
+  .keys { grid-area: keys; display: flex; flex-wrap: wrap; gap: 12px 18px; margin-top: 22px; }
+  .keys [hidden] { display: none; }
+  .go { position: relative; }
+  .hit { position: absolute; top: 0; right: calc(100% - 8px); width: 30px; height: 48px; opacity: 0; pointer-events: none; }
+  .status { flex-basis: 100%; font-size: 0.875rem; }
+
+  /* On a phone SORO works in the row of the button, with his words above him. */
+  @media (width < 40rem) {
+    .end { grid-template: 'words words' auto 'speech speech' auto 'soro go' auto 'done done' auto 'status status' auto / 92px minmax(0, 1fr); column-gap: 14px; padding: 24px 18px 26px; }
+    .soro { align-self: end; margin-top: 0; }
+    .says { width: 100%; min-height: calc(2lh + 16px); margin: 18px 0 38px; font-size: 1rem; }
+    .says::before { inset: 100% auto auto 38px; border-width: 10px 8px 0; border-color: var(--card) transparent transparent; }
+    .keys { display: contents; }
+    .go { grid-area: go; align-self: end; margin-bottom: 6px; }
+    .go .game-key { width: 100%; padding-inline: 0.75rem; }
+    .done { grid-area: done; margin-top: 20px; }
+    .status { grid-area: status; margin-top: 12px; }
+  }
+
+  /* SORO waits outside until the reader arrives. The script sets this only where motion is welcome. */
+  .end[data-away] [data-actor] { visibility: hidden; }
+  .end[data-away] .says { opacity: 0; transform: scale(0.5); }
+  .end[data-away] .beam { opacity: 0; }
+  @media (prefers-reduced-motion: no-preference) {
+    .beam { transition: transform 0.7s cubic-bezier(.5, 0, .2, 1), opacity 0.25s; }
+    .says { transition: transform 0.35s cubic-bezier(.3, 1.6, .5, 1) 0.7s, opacity 0.2s 0.7s; }
+    .dust.puff i { animation: puff 0.55s ease-out; }
+    .dust i:nth-child(1) { --to: -74px; }
+    .dust i:nth-child(2) { --to: -46px; }
+    .dust i:nth-child(3) { --to: 34px; }
+    .dust i:nth-child(4) { --to: 60px; }
+  }
+  @keyframes puff { from { opacity: 0.9; transform: translateX(-7px) scale(0.6); } to { opacity: 0; transform: translate(var(--to), -16px) scale(1.5); } }
+  @media print { .beam, .soro, .says, .keys { display: none; } }
+</style>
+
+<script>
+  import { playFinale, type Finale } from '@/lib/finale';
+  import { getCompleted, setCompleted } from '@/lib/progress';
+  import { chime, isSoundOn, unlock } from '@/lib/robot-sound';
+
+  const box = document.querySelector<HTMLElement>('[data-chapter-end]')!;
+  const button = box.querySelector<HTMLButtonElement>('[data-complete]')!;
+  const label = box.querySelector('[data-complete-label]')!;
+  const status = box.querySelector('[data-complete-status]')!;
   const id = button.dataset.complete!;
 
   function sync() {
@@ -70,12 +152,45 @@ const { chapter, previous, next } = Astro.props;
     label.textContent = done ? 'Completed' : 'Mark as complete';
   }
 
+  function praise() {
+    const gems = getCompleted().size;
+    return `Chapter complete! You have ${gems} ${gems === 1 ? 'gem' : 'gems'} now.`;
+  }
+
   sync();
   button.hidden = false;
+
+  // The 3D SORO is fetched while the reader is still some way above the box. Without WebGL, or when the
+  // reader saves data, the drawn SORO plays the same scene.
+  let finale: Finale | undefined;
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    box.dataset.away = '';
+    new IntersectionObserver(async ([entry], observer) => {
+      if (!entry!.isIntersecting) return;
+      observer.disconnect();
+      const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
+      if (!connection?.saveData) {
+        const loading = import('@/lib/soro3d')
+          .then(({ bringToLife }) => bringToLife(box.querySelector<SVGElement>('[data-buddy]')!))
+          .catch(() => {});
+        await loading;
+      }
+      finale = playFinale(box, praise);
+    }, { rootMargin: '1500px' }).observe(box);
+  }
+
   document.addEventListener('tesoro:progress', sync);
   button.addEventListener('click', () => {
-    const saved = setCompleted(id, !getCompleted().has(id));
+    const done = !getCompleted().has(id);
+    const saved = setCompleted(id, done);
     status.textContent = saved ? '' : 'Your browser blocked saving, so progress was not recorded.';
     sync();
+    if (!saved || !done) return;
+    if (finale) finale.celebrate();
+    else box.querySelector('[data-line]')!.textContent = praise();
+    if (isSoundOn()) {
+      unlock();
+      chime();
+    }
   });
 </script>

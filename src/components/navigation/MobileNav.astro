@@ -6,7 +6,6 @@ import {
   ChevronRight,
   FolderCode,
   Gamepad2,
-  LibraryBig,
   Menu,
   Route,
   X,
@@ -27,8 +26,6 @@ const id = curriculum ? 'curriculum-menu' : 'site-menu';
 const destinations = {
   '/roadmap': { icon: Route, tone: 'blue' },
   '/projects': { icon: FolderCode, tone: 'orange' },
-  '/glossary': { icon: BookOpen, tone: 'purple' },
-  '/resources': { icon: LibraryBig, tone: 'cyan' },
 } as const;
 ---
 
@@ -362,8 +359,6 @@ const destinations = {
   [data-tone='green'] { --wash: var(--green-tint); --tone: var(--green-ink); }
   [data-tone='blue'] { --wash: var(--blue-tint); --tone: var(--blue-ink); }
   [data-tone='orange'] { --wash: var(--orange-tint); --tone: var(--orange-ink); }
-  [data-tone='purple'] { --wash: var(--purple-tint); --tone: var(--purple-ink); }
-  [data-tone='cyan'] { --wash: var(--cyan-tint); --tone: var(--cyan-ink); }
 
   .route {
     --rim: color-mix(in srgb, var(--tone) 22%, var(--wash));
@@ -424,15 +419,6 @@ const destinations = {
     font-size: 1.0625rem;
     font-weight: 800;
     letter-spacing: -0.025em;
-  }
-
-  .drawer-scroll :global(nav[aria-label='Curriculum']) {
-    overflow-wrap: anywhere;
-  }
-
-  .drawer-scroll :global(nav[aria-label='Curriculum'] :is(a, summary)) {
-    min-height: 44px;
-    align-content: center;
   }
 
   @media (width < 22rem) {

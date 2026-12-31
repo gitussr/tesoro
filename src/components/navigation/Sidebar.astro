@@ -1,66 +1,83 @@
 ---
-import { ChevronRight } from '@lucide/astro';
-import { pad, phases } from '@/config/curriculum';
+/** The chapters of the world you are in. Only the module you are reading is open, so the list stays short. */
+import { ArrowRight, ChevronDown } from '@lucide/astro';
 import DoneMark from '@/components/common/DoneMark.astro';
+import PhaseBot from '@/components/quest/PhaseBot.astro';
 import { getChapters, type Chapter } from '@/lib/docs';
 
 interface Props {
   current: Chapter;
+  /** The list is on the page twice, beside the text and in the phone menu. Each opens its own modules. */
+  place: 'side' | 'menu';
 }
 
-const { current } = Astro.props;
-const chapters = await getChapters();
+const { current, place } = Astro.props;
+const { phase } = current;
+const chapters = (await getChapters()).filter((chapter) => chapter.phase === phase);
+const modules = phase.modules
+  .map((module) => ({ module, items: chapters.filter((chapter) => chapter.module === module) }))
+  .filter(({ items }) => items.length > 0);
 ---
 
-<nav aria-label="Curriculum">
-  <ul class="space-y-1">
-    {
-      phases.map((phase) => (
-        <li>
-          <details open={phase === current.phase} class="group">
-            <summary class="flex items-start gap-2 rounded-md px-2 py-1.5 text-sm font-semibold hover:bg-surface">
-              <span class="phase-badge" data-phase={phase.number}>
-                {pad(phase.number)}
-              </span>
-              <span class="flex-1 leading-snug">{phase.title}</span>
-              <ChevronRight
-                size={14}
-                class="mt-1 flex-none text-muted group-open:rotate-90"
-                aria-hidden="true"
-              />
-            </summary>
-            <ul class="mb-3 ml-5 mt-1 border-l border-border pl-4 text-sm">
-              {phase.modules.map((module) => {
-                const items = chapters.filter((chapter) => chapter.module === module);
-                return (
-                  <li class="py-1 leading-snug">
-                    <span class:list={[items.length ? 'font-semibold' : 'text-muted']}>
-                      {module.title}
-                    </span>
-                    {items.length === 0 && <span class="planned ml-1">Planned</span>}
-                    {items.length > 0 && (
-                      <ul class="mt-1">
-                        {items.map(({ entry, href }) => (
-                          <li>
-                            <a
-                              href={href}
-                              data-chapter-id={entry.id}
-                              aria-current={entry.id === current.entry.id ? 'page' : undefined}
-                              class="-ml-2 block rounded-md px-2 py-1 text-muted hover:text-text aria-[current=page]:bg-surface aria-[current=page]:font-semibold aria-[current=page]:text-accent"
-                            >
-                              <span data-word>Chapter </span><span data-number>{entry.data.chapter}</span><span data-word>: </span><span>{entry.data.title} <DoneMark /></span>
-                            </a>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </details>
-        </li>
-      ))
-    }
-  </ul>
+<nav aria-label="Curriculum" class="chapters" data-phase={phase.number}>
+  <div class="world">
+    <PhaseBot phase={phase.number} class="w-12 flex-none" />
+    <div class="min-w-0 flex-1">
+      <p class="title">{phase.title}</p>
+      <p class="count" data-progress-for={chapters.map(({ entry }) => entry.id).join(' ')}>{chapters.length} chapters</p>
+      <span class="track" aria-hidden="true"><span data-progress-fill></span></span>
+    </div>
+  </div>
+
+  {
+    modules.map(({ module, items }) => (
+      <details name={`modules-${place}`} open={module === current.module} class="group">
+        <summary>
+          <span class="min-w-0 flex-1">{module.title}</span>
+          <ChevronDown size={16} stroke-width={2.5} class="flex-none group-open:rotate-180" aria-hidden="true" />
+        </summary>
+        <ul>
+          {items.map(({ entry, href }) => (
+            <li>
+              <a href={href} data-chapter-id={entry.id} aria-current={entry.id === current.entry.id ? 'page' : undefined}>
+                <span class="number"><span class="sr-only">Chapter </span>{entry.data.chapter}</span>
+                <span class="min-w-0 flex-1">{entry.data.title}</span>
+                <DoneMark />
+              </a>
+            </li>
+          ))}
+        </ul>
+      </details>
+    ))
+  }
+
+  <a href="/roadmap" class="all">All worlds<ArrowRight size={16} stroke-width={2.5} aria-hidden="true" /></a>
 </nav>
+
+<style>
+  .chapters { font-size: 0.9375rem; line-height: 1.35; }
+
+  .world { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 10px 12px; border-radius: 14px; background: var(--tint); color: var(--ink); }
+  .title { font-weight: 800; line-height: 1.2; }
+  .count { margin-top: 3px; font-size: 0.75rem; font-weight: 700; }
+  .track { display: block; height: 6px; margin-top: 6px; overflow: hidden; border-radius: 6px; background: var(--card); }
+  .track span { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--ink); }
+
+  summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 10px; border-radius: 12px; font-weight: 750; }
+  summary:hover { background: var(--surface); }
+  summary :global(svg) { color: var(--muted); }
+
+  ul { display: grid; gap: 4px; padding: 2px 0 12px; }
+  li a { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px 6px 6px; border-radius: 12px; font-weight: 600; }
+  li a:hover { background: var(--surface); }
+  .number { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--tint); color: var(--ink); font-size: 0.8125rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+  /* The chapter you are reading is the one raised block. */
+  li a[aria-current] { margin-bottom: 4px; background: var(--cta); box-shadow: 0 4px 0 color-mix(in srgb, var(--cta) 68%, #0b1f63); color: #ffffff; }
+  li a[aria-current] .number { background: rgb(255 255 255 / 0.2); color: #ffffff; }
+  li a[aria-current] :global([data-done-mark]) { color: #ffffff !important; }
+
+  .all { display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin-top: 6px; padding: 6px 10px; border-top: 1px solid var(--border); color: var(--accent); font-weight: 750; }
+  .all:hover { text-decoration: underline; text-underline-offset: 3px; }
+  :is(summary, a):focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+</style>

@@ -1,10 +1,10 @@
 ---
 /** SORO, the mascot of Tesoro: the robot from the home page, drawn flat so that chapters stay light.
  * `data-mood` changes its face. It always has a job: `tasks` lists what it does here, in turns. */
-type Task = 'type' | 'note' | 'sweep' | 'fix' | 'inspect' | 'carry';
+type Task = 'type' | 'note' | 'sweep' | 'fix' | 'inspect' | 'carry' | 'cheer' | 'push' | 'point' | 'down';
 interface Props {
   tasks?: Task[];
-  mood?: 'ready' | 'thinking' | 'happy' | 'oops';
+  mood?: 'ready' | 'thinking' | 'happy' | 'oops' | 'proud' | 'effort';
   class?: string;
 }
 const { tasks = ['type', 'fix', 'note'], mood = 'ready', class: className } = Astro.props;
@@ -16,25 +16,31 @@ const eyes = '<ellipse cx="45" cy="37" rx="7.500" ry="9" fill="#7fe9fb" stroke="
   <ellipse cx="60" cy="119" rx="34" ry="4" fill="#000" opacity=".12"></ellipse>
   <g class="idle"><g class="body">
     <g class="arm left"><g class="sway"><path d="M31 76 20 91" stroke="#2f6bff" stroke-width="9" stroke-linecap="round"></path><circle cx="18" cy="94" r="6.500" fill="#1b2130"></circle></g></g>
-    <g class="arm right"><g class="sway"><path d="m89 76 11 15" stroke="#1f55d8" stroke-width="9" stroke-linecap="round"></path><circle cx="102" cy="94" r="6.500" fill="#1b2130"></circle><g class="tool fix"><path d="m102 94 17-13" stroke="#b9834c" stroke-width="5" stroke-linecap="round"></path><path d="m113 72 12 17" stroke="#8592a6" stroke-width="9"></path></g></g></g>
+    <g class="arm right"><g class="sway"><path d="m89 76 11 15" stroke="#1f55d8" stroke-width="9" stroke-linecap="round"></path><circle cx="102" cy="94" r="6.500" fill="#1b2130"></circle><path class="tool point" d="m102 94 9 12.500" stroke="#1b2130" stroke-width="6" stroke-linecap="round"></path><g class="tool fix"><path d="m102 94 17-13" stroke="#b9834c" stroke-width="5" stroke-linecap="round"></path><path d="m113 72 12 17" stroke="#8592a6" stroke-width="9"></path></g></g></g>
     <rect x="33" y="64" width="54" height="45" rx="20" fill="#c9d7f2"></rect>
     <rect x="33" y="64" width="54" height="41" rx="19" fill="#fff"></rect>
-    <g transform="translate(15 21.500) scale(.75)"><path fill="#2f6bff" d="M50 73h20l6 8-16 18-16-18z"></path><path fill="#153a9e" d="m76 81-16 18V93l10-12z"></path>
-    <path fill="#fff" d="M53 77h14v3.500h-5V88l-2 2.500L58 88v-7.500h-5z"></path></g>
+    <path class="side" fill="#d3dff7" d="M52 64a19 19 0 0 0-19 19v3a19 19 0 0 0 19 19q-9-20 0-41z"></path>
+    <g class="chest"><g transform="translate(15 21.500) scale(.75)"><path fill="#2f6bff" d="M50 73h20l6 8-16 18-16-18z"></path><path fill="#153a9e" d="m76 81-16 18V93l10-12z"></path>
+    <path fill="#fff" d="M53 77h14v3.500h-5V88l-2 2.500L58 88v-7.500h-5z"></path></g></g>
     <circle cx="43" cy="111" r="9" fill="#1b2130"></circle><circle cx="77" cy="111" r="9" fill="#1b2130"></circle>
     <path d="M39 111h8M73 111h8" stroke="#dbe6fb" stroke-width="3"></path>
     <g class="head">
       <path d="M60 9V3" stroke="#1b2130" stroke-width="3"></path><circle class="bulb" cx="60" cy="1" r="6" fill="#f08a3c"></circle>
-      <circle cx="16" cy="38" r="9" fill="#b9cdf6"></circle><circle cx="104" cy="38" r="9" fill="#b9cdf6"></circle><path d="M12 38h.1M108 38h.1" stroke="#f08a3c" stroke-width="7" stroke-linecap="round"></path>
+      <g class="ears"><circle cx="16" cy="38" r="9" fill="#b9cdf6"></circle><circle cx="104" cy="38" r="9" fill="#b9cdf6"></circle><path d="M12 38h.1M108 38h.1" stroke="#f08a3c" stroke-width="7" stroke-linecap="round"></path></g>
       <rect x="15" y="8" width="90" height="61" rx="28" fill="#1d4fc4"></rect>
       <rect x="15" y="8" width="90" height="57" rx="27" fill="#2f6bff"></rect>
+      <g class="side"><path fill="#2358dc" d="M42 8a27 27 0 0 0-27 27v3a27 27 0 0 0 27 27q-13-28 0-57z"></path><circle cx="27" cy="38" r="9.500" fill="#b9cdf6"></circle><circle cx="27" cy="38" r="4" fill="#f08a3c"></circle></g>
+      <g class="front">
       <rect x="23" y="17" width="74" height="42" rx="19" fill="#1b2130"></rect>
       <path d="M34 50h4M82 50h4" stroke="#ff7a9c" stroke-width="6" stroke-linecap="round"></path>
       <g class="look" fill="none" stroke="#7fe9fb" stroke-width="3.500" stroke-linecap="round" stroke-linejoin="round">
         <g class="face ready"><Fragment set:html={eyes} /><path d="M56 51q4 3.500 8 0"></path></g>
         <g class="face thinking"><g transform="translate(0 -2)"><Fragment set:html={eyes} /></g><path d="M58 52h5"></path><path d="M40 22h8M73 21l7-2" stroke="#ffb84d" stroke-width="2.500"></path></g>
         <g class="face happy"><path d="M38 40q7-12 14 0M68 40q7-12 14 0" stroke-width="5"></path><path d="M54 47h12q-6 9-12 0z" fill="#7fe9fb"></path></g>
+        <g class="face proud"><path class="star" d="M45 26l3.300 7 7.700 1-5.600 5.300 1.400 7.700-6.800-3.800-6.800 3.800 1.400-7.700-5.600-5.300 7.700-1z" fill="#ffd257" stroke="none"></path><path class="star" d="M75 26l3.300 7 7.700 1-5.600 5.300 1.400 7.700-6.800-3.800-6.800 3.800 1.400-7.700-5.600-5.300 7.700-1z" fill="#ffd257" stroke="none"></path><path d="M49 48h22q-2 9.500-11 9.500t-11-9.500z" fill="#7fe9fb" stroke-width="2.500"></path></g>
+        <g class="face effort"><path d="m39 30 10 6-10 6M81 30l-10 6 10 6" stroke-width="4.500"></path><path d="M53 51h14"></path></g>
         <g class="face oops"><g transform="translate(0 2)"><Fragment set:html={eyes} /></g><path d="M56 54q4-4 8 0"></path><path d="m39 25 8-3M81 25l-8-3" stroke="#ffb84d" stroke-width="2.500"></path></g>
+      </g>
       </g>
     </g>
     <g class="tool type"><path d="M46 80v-6M60 80v-8M74 80v-5" stroke="#22a35a" stroke-width="4" stroke-linecap="round" class="bits"></path><rect x="35" y="82" width="50" height="28" rx="4" fill="#33405a"></rect><path d="m60 90 6 6-6 6-6-6z" fill="#7fe9fb"></path><path d="M30 111h60" stroke="#8592a6" stroke-width="5" stroke-linecap="round"></path></g>
@@ -42,6 +48,11 @@ const eyes = '<ellipse cx="45" cy="37" rx="7.500" ry="9" fill="#7fe9fb" stroke="
     <g class="tool sweep"><g class="broom"><path d="M103 58v46" stroke="#b9834c" stroke-width="4" stroke-linecap="round"></path><path d="M98 102h10l6 17H92z" fill="#e3b75a"></path></g><path d="M121 114h.1M127 109h.1M131 116h.1" stroke="#a8b3c6" stroke-width="4" stroke-linecap="round" class="bits"></path></g>
     <g class="tool inspect"><path d="m91 54-5-7" stroke="#b9834c" stroke-width="6" stroke-linecap="round"></path><circle cx="78" cy="36" r="12" fill="#bfeaf5" fill-opacity=".35" stroke="#8592a6" stroke-width="4"></circle></g>
     <g class="tool carry"><path d="m60 60 9 8-9 11-9-11z" fill="#7fe9fb" stroke="#2f6bff" stroke-width="2"></path><rect x="35" y="74" width="50" height="34" rx="3" fill="#c99a63"></rect><path d="M60 74v34" stroke="#e3c08a" stroke-width="8"></path></g>
+    <g class="tool push"><path d="m46 91 57 5" stroke="#1f55d8" stroke-width="10" stroke-linecap="round"></path><circle cx="109" cy="96" r="7" fill="#1b2130"></circle><path d="M9 14q-5 7 0 9 5-2 0-9M20-4q-4 5 0 7 4-2 0-7" fill="#7cc4ff" class="bits"></path></g>
+    <g class="tool cheer">
+      <g class="prize"><path fill="#9dbdff" d="M107 32h16l6 8h-28z"></path><path fill="#2f6bff" d="M101 40h28l-14 17z"></path><path fill="#1d4ed8" d="M120 40h9l-14 17z"></path><path d="M130 27v7M126.500 30.500h7" stroke="#ffd257" stroke-width="2.500" stroke-linecap="round"></path></g>
+      <g class="confetti"><path fill="#ff7a9c" d="M6 4h6v4H6z"></path><path fill="#ffb84d" d="M28-10h5v5h-5z"></path><path fill="#35b46a" d="M84-12h6v4h-6z"></path><path fill="#9a4df0" d="M100 2h5v5h-5z"></path><path fill="#25c3dc" d="M-4 26h5v5h-5z"></path></g>
+    </g>
     <g class="tool fix"><path d="M106 104h16v14h-16z" fill="#c99a63"></path><path d="M109 101h10" stroke="#8592a6" stroke-width="6" stroke-linecap="round"></path></g>
   </g></g>
 </svg>
@@ -49,20 +60,33 @@ const eyes = '<ellipse cx="45" cy="37" rx="7.500" ry="9" fill="#7fe9fb" stroke="
 <style is:global>
   .buddy .face { display: none; }
   .buddy { overflow: visible; }
-  .buddy[data-mood='ready'] .ready, .buddy[data-mood='thinking'] .thinking, .buddy[data-mood='happy'] .happy, .buddy[data-mood='oops'] .oops { display: block; }
+  .buddy[data-mood='ready'] .ready, .buddy[data-mood='thinking'] .thinking, .buddy[data-mood='happy'] .happy, .buddy[data-mood='oops'] .oops, .buddy[data-mood='proud'] .proud, .buddy[data-mood='effort'] .effort { display: block; }
   .buddy .arm { transform-box: view-box; }
   .buddy .left { transform-origin: 31px 76px; }
   .buddy .right { transform-origin: 89px 76px; }
   .buddy .head { transform-box: view-box; transform-origin: 60px 62px; }
-  .buddy .tool { display: none; }
+  .buddy :is(.tool, .side) { display: none; }
+  /* At work on something to his right he turns towards it: the side of his head and body come into view. */
+  .buddy:is([data-task='push'], [data-task='point']) .side { display: block; }
+  .buddy .front { transform-box: view-box; transform-origin: 102px 38px; }
+  .buddy .chest { transform-box: view-box; transform-origin: 84px 84px; }
+  .buddy:is([data-task='push'], [data-task='point']) .front { transform: scaleX(0.8); }
+  .buddy:is([data-task='push'], [data-task='point']) .chest { transform: scaleX(0.75); }
+  .buddy:is([data-task='push'], [data-task='point']) .ears, .buddy[data-task='push'] .left { visibility: hidden; }
   .buddy[data-task='type'] .tool.type, .buddy[data-task='note'] .tool.note, .buddy[data-task='sweep'] .tool.sweep,
-  .buddy[data-task='fix'] .tool.fix, .buddy[data-task='inspect'] .tool.inspect, .buddy[data-task='carry'] .tool.carry { display: block; }
+  .buddy[data-task='fix'] .tool.fix, .buddy[data-task='inspect'] .tool.inspect, .buddy[data-task='carry'] .tool.carry, .buddy[data-task='cheer'] .tool.cheer, .buddy[data-task='push'] .tool.push, .buddy:is([data-task='point'], [data-task='down']) .tool.point { display: block; }
   .buddy:is([data-task='type'], [data-task='carry'], [data-task='note']) .left { transform: rotate(-58deg); }
   .buddy:is([data-task='type'], [data-task='carry']) .right { transform: rotate(58deg); }
   .buddy[data-task='note'] .right { transform: rotate(80deg); }
   .buddy[data-task='sweep'] .right { transform: rotate(-22deg); }
   .buddy[data-task='inspect'] .right { transform: rotate(-138deg); }
   .buddy[data-task='fix'] .right { transform: rotate(-14deg); }
+  /* Proud: stars in the eyes, both arms up, and the gem of the reader held high. */
+  .buddy[data-task='cheer'] .left { transform: rotate(118deg); }
+  .buddy[data-task='cheer'] .right { transform: rotate(-112deg); }
+  .buddy:is([data-task='push'], [data-task='point']) .right { transform: rotate(-42deg); }
+  .buddy[data-task='point'] .left { transform: rotate(26deg); }
+  .buddy :is(.star, .prize, .confetti path) { transform-box: fill-box; transform-origin: center; }
   .buddy .broom { transform-box: view-box; transform-origin: 103px 78px; }
   .buddy .ink { stroke-dasharray: 1; }
   .buddy[data-mood='thinking'] .head { transform: rotate(6deg); }
@@ -88,8 +112,19 @@ const eyes = '<ellipse cx="45" cy="37" rx="7.500" ry="9" fill="#7fe9fb" stroke="
     .buddy[data-task='fix'] .right .sway { animation: buddy-hammer 0.62s infinite; }
     .buddy[data-task='inspect'] .head, .buddy .tool.inspect { animation: buddy-search 2.4s ease-in-out infinite alternate; }
     .buddy .tool.carry { animation: buddy-breathe 0.5s ease-in-out infinite alternate; }
+    .buddy[data-task='cheer'] .sway { animation-duration: 0.28s; }
+    .buddy[data-task='push'] .sway { animation: none; }
+    .buddy[data-task='push'] .bits { animation: buddy-rise 0.6s ease-out infinite; }
+    .buddy[data-mood='effort'] .face { animation: none; }
+    .buddy .star { animation: buddy-star 0.7s ease-in-out infinite alternate; }
+    .buddy .prize { animation: buddy-breathe 0.28s ease-in-out infinite alternate; }
+    .buddy .confetti path { animation: buddy-confetti 1.8s linear infinite; }
+    .buddy .confetti path:nth-child(2n) { animation-delay: -0.7s; }
+    .buddy .confetti path:nth-child(3n) { animation-delay: -1.2s; }
     .buddy .face { animation: buddy-blink 3.7s infinite; }
-    .buddy :is(.arm, .head) { transition: transform 0.3s cubic-bezier(.3, 1.6, .5, 1); }
+    .buddy :is(.arm, .head, .front, .chest) { transition: transform 0.3s cubic-bezier(.3, 1.6, .5, 1); }
+    .buddy[data-mood='proud'] .face { animation: none; }
+    .buddy[data-mood='proud'] .body { animation: buddy-hop 0.32s ease-out 6 alternate; }
     .buddy[data-mood='happy'] .body { animation: buddy-hop 0.4s ease-out 2 alternate; }
   }
   @keyframes buddy-breathe { to { transform: translateY(-3px); } }
@@ -103,6 +138,8 @@ const eyes = '<ellipse cx="45" cy="37" rx="7.500" ry="9" fill="#7fe9fb" stroke="
   @keyframes buddy-dust { from { opacity: 0.9; } to { transform: translate(9px, -9px); opacity: 0; } }
   @keyframes buddy-hammer { 0%, 100% { transform: rotate(22deg); } 60% { transform: rotate(-62deg); animation-timing-function: cubic-bezier(.7, 0, 1, .6); } }
   @keyframes buddy-search { from { translate: -5px 0; } to { translate: 5px 3px; } }
+  @keyframes buddy-star { from { transform: scale(0.88) rotate(-8deg); } to { transform: scale(1.12) rotate(8deg); } }
+  @keyframes buddy-confetti { from { opacity: 0; transform: translateY(-12px); } 20% { opacity: 1; } to { opacity: 0; transform: translateY(44px) rotate(260deg); } }
   @keyframes buddy-hop { to { transform: translateY(-10px); } }
 </style>
 

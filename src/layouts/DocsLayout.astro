@@ -19,22 +19,22 @@ interface Props {
 const { chapter, previous, next, headings } = Astro.props;
 const { phase, entry } = chapter;
 const { title, description, difficulty, studyTime, prerequisites, status } = entry.data;
-const toc = headings.filter(({ depth }) => depth === 2 || depth === 3);
+const toc = headings.filter(({ depth }) => depth === 2);
 ---
 
 <BaseLayout title={title} description={description} noindex={status === 'draft'}>
-  <MobileNav slot="menu" curriculum><Sidebar current={chapter} /></MobileNav>
+  <MobileNav slot="menu" curriculum><Sidebar current={chapter} place="menu" /></MobileNav>
   <div slot="progress" class="reading-progress" data-phase={phase.number} aria-hidden="true"></div>
 
-  <div data-phase={phase.number} class="mx-auto flex max-w-page px-4 sm:px-6">
+  <div data-phase={phase.number} class="mx-auto flex max-w-[82.5rem] px-4 sm:px-6 lg:px-5">
     <div
       data-side-panel
-      class="sticky top-[var(--header)] hidden h-[calc(100dvh-var(--header))] w-64 flex-none overflow-y-auto border-r border-border py-6 pr-4 lg:block"
+      class="side-card sticky hidden w-72 flex-none self-start overflow-y-auto lg:block"
     >
-      <Sidebar current={chapter} />
+      <Sidebar current={chapter} place="side" />
     </div>
 
-    <main id="main" tabindex="-1" class="min-w-0 flex-1 py-4 outline-none lg:px-10">
+    <main id="main" tabindex="-1" class="min-w-0 flex-1 py-4 outline-none lg:px-8">
       <article class="mx-auto max-w-reading" data-pagefind-body>
         <span
           hidden
@@ -60,11 +60,11 @@ const toc = headings.filter(({ depth }) => depth === 2 || depth === 3);
     </main>
 
     <div
-      class="sticky top-[var(--header)] hidden h-[calc(100dvh-var(--header))] w-56 flex-none overflow-y-auto py-8 xl:block"
+      class="side-card sticky hidden w-64 flex-none self-start overflow-y-auto xl:block"
       data-toc-panel
     >
       <nav aria-label="On this page">
-        <p class="mb-3 text-sm font-bold">On this page</p>
+        <p class="px-2.5 pb-1 pt-1.5 font-extrabold">On this page</p>
         <TableOfContents headings={toc} />
       </nav>
     </div>
@@ -72,6 +72,19 @@ const toc = headings.filter(({ depth }) => depth === 2 || depth === 3);
 </BaseLayout>
 
 <style>
+  /* Raised cards, as the header. Each is as tall as its list, and scrolls only when the window is too low for it. */
+  .side-card {
+    top: calc(var(--header) + 12px);
+    max-height: calc(100dvh - var(--header) - 32px);
+    margin-block: 16px;
+    padding: 10px;
+    border-radius: 20px;
+    background: var(--card);
+    box-shadow: inset 0 0 0 1px var(--border), 0 5px 0 color-mix(in srgb, var(--border) 82%, #153a9e);
+  }
+  /* A thin scrollbar, and only while the pointer or the keyboard is on the list. */
+  .side-card { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+  .side-card:is(:hover, :focus-within) { scrollbar-color: var(--border) transparent; }
   /* While playing, the 3D map replaces the lists on both sides. */
   @media screen {
     :global(html[data-quest='play']) :is([data-side-panel], [data-toc-panel]) { display: none; }
@@ -105,7 +118,7 @@ const toc = headings.filter(({ depth }) => depth === 2 || depth === 3);
 </style>
 
 <script>
-  const headings = [...document.querySelectorAll<HTMLElement>('.prose :is(h2, h3)[id]')];
+  const headings = [...document.querySelectorAll<HTMLElement>('.prose h2[id]')];
   const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-toc] a')];
   const panel = document.querySelector<HTMLElement>('[data-toc-panel]')!;
   let active: string | undefined;
@@ -124,6 +137,8 @@ const toc = headings.filter(({ depth }) => depth === 2 || depth === 3);
       const isCurrent = link.hash === `#${id}`;
       if (isCurrent) link.setAttribute('aria-current', 'location');
       else link.removeAttribute('aria-current');
+      // Opens the group of this section, which closes the other one.
+      if (isCurrent) link.closest('details')!.open = true;
 
       if (isCurrent && panel.contains(link)) {
         const { top, bottom } = link.getBoundingClientRect();

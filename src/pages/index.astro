@@ -36,7 +36,7 @@ const islands = phases.map((phase, index) => {
 ---
 
 <BaseLayout>
-  <main id="main" tabindex="-1" class="home mx-auto max-w-page outline-none">
+  <main id="main" tabindex="-1" class="home wide outline-none">
     <div class="hero">
       <header class="intro">
         <LivingTitle />
@@ -141,9 +141,8 @@ const islands = phases.map((phase, index) => {
 
 <style>
   .home {
-    --gutter: clamp(12px, 4vw, 24px);
     min-width: 0;
-    padding: 0 var(--gutter) 20px;
+    padding-bottom: 20px;
   }
 
   .hero {

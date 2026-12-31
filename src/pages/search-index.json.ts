@@ -17,7 +17,7 @@ export const GET: APIRoute = async () => {
     ),
     { kind: 'page', title: 'SORO’s Garage', note: '', href: '/garage' },
     { kind: 'page', title: 'Getting started', note: site.guide.label, href: site.guide.href },
-    ...site.navigation.map(({ label, href }) => ({ kind: 'page' as const, title: label, note: '', href })),
+    ...[...site.navigation, ...site.library].map(({ label, href }) => ({ kind: 'page' as const, title: label, note: '', href })),
   ];
   return new Response(JSON.stringify(entries), { headers: { 'Content-Type': 'application/json' } });
 };

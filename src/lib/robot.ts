@@ -42,9 +42,12 @@ export interface Face {
   y: number;
   /** Tilt of the head. */
   tilt: number;
+  /** 1 turns the eyes into gold stars, or squeezes them shut. */
+  star: number;
+  squeeze: number;
 }
 
-export const calmFace: Face = { left: 1, right: 1, joy: 0, brow: 0, slant: 0, smile: 0.5, open: 0, wide: 1, x: 0, y: 0, tilt: 0 };
+export const calmFace: Face = { left: 1, right: 1, joy: 0, brow: 0, slant: 0, smile: 0.5, open: 0, wide: 1, x: 0, y: 0, tilt: 0, star: 0, squeeze: 0 };
 export const faces: Record<Mood | 'eager', Face> = {
   eager: { ...calmFace, left: 1.1, right: 1.1, smile: 1, open: 0.35 },
   curious: { ...calmFace, left: 1.12, right: 1.12, brow: 0.7, smile: 0.1, open: 0.5, wide: 0.45, x: 0.5, y: 0.3, tilt: -0.2 },
@@ -86,7 +89,7 @@ export const colors = {
 };
 
 /** The Tesoro logo as a solid: the same outlines as Logo.astro, whose drawing is 32 units wide. */
-function buildLogo(width: number) {
+export function buildLogo(width: number) {
   const solid = (points: [number, number][], depth: number, bevel: number, material: MeshStandardMaterial, z: number) => {
     const shape = new Shape();
     points.forEach(([x, y], index) => (index ? shape.lineTo(x - 16, 15 - y) : shape.moveTo(x - 16, 15 - y)));
@@ -125,11 +128,28 @@ export function buildFace(cute = false) {
       const x = 128 + side * apart + face.x * 9;
       const y = eyeY + face.y * 9;
       const height = Math.max(8, eyeHeight * (side < 0 ? face.left : face.right) * blink);
-      pen.fillStyle = '#7fe9fb';
+      pen.fillStyle = face.star ? '#ffd257' : '#7fe9fb';
       pen.beginPath();
-      pen.roundRect(x - eyeWidth, y - height / 2, eyeWidth * 2, height, Math.min(eyeWidth, height / 2));
-      pen.fill();
-      if (cute && height > 26) {
+      if (face.star) {
+        for (let point = 0; point < 10; point++) {
+          const angle = (point * Math.PI) / 5 - Math.PI / 2;
+          const reach = point % 2 ? 17 : 37;
+          pen.lineTo(x + Math.cos(angle) * reach, y + 2 + Math.sin(angle) * reach);
+        }
+        pen.closePath();
+        pen.fill();
+      } else if (face.squeeze) {
+        pen.strokeStyle = '#7fe9fb';
+        pen.lineWidth = 12;
+        pen.moveTo(x + side * 20, y - 18);
+        pen.lineTo(x - side * 16, y + 3);
+        pen.lineTo(x + side * 20, y + 24);
+        pen.stroke();
+      } else {
+        pen.roundRect(x - eyeWidth, y - height / 2, eyeWidth * 2, height, Math.min(eyeWidth, height / 2));
+        pen.fill();
+      }
+      if (cute && height > 26 && !face.star && !face.squeeze) {
         // A deep pupil with two sparkles.
         pen.fillStyle = '#123a63';
         pen.beginPath();
