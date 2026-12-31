@@ -151,12 +151,14 @@ const links = [...site.navigation, ...site.library, site.guide, { label: 'Read o
   const switches = document.querySelector<HTMLElement>('[data-switches]')!;
   const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
 
-  // The players are fetched shortly before the reader gets here.
+  // The files are fetched when the reader begins to scroll, and the players get ready a few screens before the end of the page.
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !connection?.saveData) {
+    const load = () => import('@/lib/cricket3d');
+    addEventListener('scroll', () => void load().catch(() => undefined), { once: true, passive: true });
     new IntersectionObserver(async ([entry], observer) => {
       if (!entry!.isIntersecting) return;
       observer.disconnect();
-      const game = await import('@/lib/cricket3d').then(({ playCricket }) => playCricket(pitch)).catch(() => undefined);
+      const game = await load().then(({ playCricket }) => playCricket(pitch)).catch(() => undefined);
       if (!game) return;
 
       const pause = switches.querySelector<HTMLButtonElement>('[data-pause]')!;
@@ -177,6 +179,6 @@ const links = [...site.navigation, ...site.library, site.guide, { label: 'Read o
       paint();
       switches.hidden = false;
       void unlockEarly();
-    }, { rootMargin: '700px' }).observe(pitch);
+    }, { rootMargin: '5000px' }).observe(pitch);
   }
 </script>

@@ -119,8 +119,8 @@ function buildBall() {
   return ball;
 }
 
-/** Throws when the browser has no WebGL. */
-export function playCricket(pitch: HTMLElement): Cricket {
+/** Resolves when the players stand on the pitch. Rejects when the browser has no WebGL. */
+export async function playCricket(pitch: HTMLElement): Promise<Cricket> {
   const footer = pitch.parentElement!;
   const [batPlate, bowlPlate, keepPlate, dronePlate] = [...pitch.querySelectorAll<HTMLElement>('[data-plate]')] as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
 
@@ -907,9 +907,12 @@ export function playCricket(pitch: HTMLElement): Cricket {
     board.scale.setScalar(page < 640 ? 0.85 : 1);
     Object.assign(sun.shadow.camera, { left: -ground / 2 - 1, right: ground / 2 + 1, top: 13, bottom: -5, far: 40 });
     sun.shadow.camera.updateProjectionMatrix();
-    if (!frame) renderer.render(scene, camera);
+    if (canvas.isConnected && !frame) renderer.render(scene, camera);
   }
 
+  resize();
+  // The graphics card prepares every material in the background. Without this, the page would stand still for a second or more.
+  await renderer.compileAsync(scene, camera);
   pitch.append(canvas);
   pitch.dataset.solid = '';
   resize();
