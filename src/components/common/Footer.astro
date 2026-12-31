@@ -1,6 +1,6 @@
 ---
-/** The end of every page: SORO sweeps the top of a raised block that holds everything one needs next. */
-import { ArrowRight, Gamepad2 } from '@lucide/astro';
+/** The end of every page: a raised block that holds everything one needs next. Three SOROs play cricket on top of it. */
+import { ArrowRight, Gamepad2, Pause, Play, Volume2, VolumeX } from '@lucide/astro';
 import Buddy from '@/components/quest/Buddy.astro';
 import { site } from '@/config/site';
 import Logo from './Logo.astro';
@@ -9,7 +9,14 @@ const links = [...site.navigation, ...site.library, site.guide, { label: 'Read o
 ---
 
 <footer class="wide">
-  <div class="sweeper" aria-hidden="true"><Buddy tasks={['sweep', 'inspect']} mood="happy" class="w-full" /></div>
+  {/* The drawn SORO sweeps here until the 3D players arrive, and where they cannot. */}
+  <div class="pitch" aria-hidden="true" data-pitch>
+    <div class="sweeper"><Buddy tasks={['sweep', 'inspect']} mood="happy" class="w-full" /></div>
+    <p class="says plate" data-plate></p>
+    <p class="says plate" data-plate></p>
+    <p class="says plate" data-plate></p>
+    <p class="says plate" data-plate></p>
+  </div>
 
   <div class="ground">
     <div class="inner">
@@ -32,6 +39,16 @@ const links = [...site.navigation, ...site.library, site.guide, { label: 'Read o
       <p class="credit">
         <span>&copy; 2026</span>
         <span>Developed by <a href="https://chiranjitkarmakar.com">Chiranjit Karmakar</a></span>
+        <span class="switches" hidden data-switches>
+          <button type="button" class="group" aria-pressed="false" aria-label="Pause the cricket" data-pause>
+            <Pause size={19} class="group-aria-pressed:hidden" aria-hidden="true" />
+            <Play size={19} class="hidden group-aria-pressed:block" aria-hidden="true" />
+          </button>
+          <button type="button" class="group" aria-pressed="true" aria-label="Sound of the cricket" data-cricket-sound>
+            <Volume2 size={19} class="hidden group-aria-pressed:block" aria-hidden="true" />
+            <VolumeX size={19} class="group-aria-pressed:hidden" aria-hidden="true" />
+          </button>
+        </span>
       </p>
     </div>
   </div>
@@ -45,8 +62,13 @@ const links = [...site.navigation, ...site.library, site.guide, { label: 'Read o
     color: #fff;
   }
 
-  /* SORO stands on the edge of the block, as on the header. */
-  .sweeper { width: clamp(68px, 9vw, 92px); margin: 0 clamp(20px, 5vw, 56px) -2px auto; }
+  /* The players stand on the edge of the block, as SORO does on the header. Their picture is much higher than this
+     row, because the ball and the crane go up into the page. It lies over the whole page. */
+  .pitch { position: relative; z-index: 25; display: flex; align-items: end; justify-content: end; height: 162px; margin-bottom: -4px; pointer-events: none; }
+  .sweeper { width: clamp(68px, 9vw, 92px); margin: 0 clamp(20px, 5vw, 56px) 2px auto; }
+  .pitch[data-solid] .sweeper { display: none; }
+  .says { position: absolute; z-index: 1; bottom: 0; left: 0; width: max-content; white-space: nowrap; opacity: 0; }
+  .says[data-on] { opacity: 1; }
 
   /* One raised block, the same shape as the header. */
   .ground {
@@ -98,17 +120,63 @@ const links = [...site.navigation, ...site.library, site.guide, { label: 'Read o
   }
   .credit a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 800; text-decoration: underline; text-decoration-color: #ffd03d; text-decoration-thickness: 2px; text-underline-offset: 4px; }
 
+  .switches { display: flex; gap: 4px; margin-left: auto; }
+  .switches[hidden] { display: none; }
+  .switches button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; }
+  .switches button:hover { background: rgb(255 255 255 / 0.16); }
+  .switches button:focus-visible { outline: 3px solid #fff; }
+
   nav a:hover, .credit a:hover { color: #ffe07a; }
   footer a:focus-visible, .brand :global(a:focus-visible) { outline: 3px solid #fff; outline-offset: 4px; border-radius: 8px; }
   .play:focus-visible { outline-offset: 8px; border-radius: 16px; }
   .play:active { transform: translateY(4px); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4), 0 1px 0 #b57f0c; }
 
   @media (width < 40rem) {
+    .pitch { height: 112px; }
     .inner { padding-top: 26px; }
     .play { width: 100%; }
     nav { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
   }
   @media (prefers-reduced-motion: no-preference) {
+    .says { transition: opacity 0.2s; }
     .play { transition: transform 0.12s ease-out, box-shadow 0.12s ease-out; }
   }
+  @media print { .pitch, .switches { display: none; } }
 </style>
+
+<script>
+  import { isSoundOn, setSound, unlock, unlockEarly } from '@/lib/robot-sound';
+
+  const pitch = document.querySelector<HTMLElement>('[data-pitch]')!;
+  const switches = document.querySelector<HTMLElement>('[data-switches]')!;
+  const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
+
+  // The players are fetched shortly before the reader gets here.
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !connection?.saveData) {
+    new IntersectionObserver(async ([entry], observer) => {
+      if (!entry!.isIntersecting) return;
+      observer.disconnect();
+      const game = await import('@/lib/cricket3d').then(({ playCricket }) => playCricket(pitch)).catch(() => undefined);
+      if (!game) return;
+
+      const pause = switches.querySelector<HTMLButtonElement>('[data-pause]')!;
+      pause.addEventListener('click', () => {
+        const paused = pause.getAttribute('aria-pressed') !== 'true';
+        pause.setAttribute('aria-pressed', String(paused));
+        game.pause(paused);
+      });
+
+      // Browsers keep the page silent until the first click or key.
+      const sound = switches.querySelector<HTMLButtonElement>('[data-cricket-sound]')!;
+      const paint = () => sound.setAttribute('aria-pressed', String(isSoundOn()));
+      for (const type of ['click', 'keydown']) document.addEventListener(type, () => isSoundOn() && unlock(), { capture: true, once: true });
+      sound.addEventListener('click', () => {
+        setSound(!isSoundOn());
+        paint();
+      });
+      paint();
+      switches.hidden = false;
+      void unlockEarly();
+    }, { rootMargin: '700px' }).observe(pitch);
+  }
+</script>

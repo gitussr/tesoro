@@ -6,7 +6,7 @@
 import { getAudio } from './robot-sound';
 
 export type Sound =
-  | 'roll' | 'brake' | 'crouch' | 'jump' | 'land' | 'boing' | 'spin' | 'strain' | 'push' | 'ding' | 'gem' | 'pop' | 'fanfare' | 'sigh' | 'yes';
+  | 'roll' | 'brake' | 'crouch' | 'jump' | 'land' | 'boing' | 'spin' | 'strain' | 'push' | 'ding' | 'gem' | 'pop' | 'fanfare' | 'sigh' | 'yes' | 'bat' | 'drone';
 
 /** Where the sounds go: the speakers, or a recording in a test. */
 export interface Desk {
@@ -126,6 +126,13 @@ const sounds: Record<Sound, (desk: Desk, at: number) => void> = {
     [523, 659, 784].forEach((pitch, index) => slide(desk, 'triangle', [pitch, pitch], at + index * 0.1, 0.16, 0.42));
     [523, 659, 784, 1047].forEach((pitch) => slide(desk, 'triangle', [pitch, pitch], at + 0.32, 0.75, 0.24));
   },
+  // A wooden bat meets the ball.
+  bat(desk, at) {
+    slide(desk, 'sine', [950, 420], at, 0.09, 0.8);
+    air(desk, 2400, 900, at, 0.05, 0.5);
+  },
+  // Four rotors in the air.
+  drone: (desk, at) => slide(desk, 'sawtooth', [165, 225, 200], at, 1.1, 0.13, { rate: 34, depth: 16 }),
   // Steam leaves the valve.
   sigh: (desk, at) => air(desk, 2400, 600, at, 0.6, 0.6, 0.8, 0.08),
   yes(desk, at) {
