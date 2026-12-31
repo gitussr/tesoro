@@ -139,6 +139,23 @@ const effects = {
     note(desk, 'sawtooth', 320, 32, { length: 1.3, volume: 0.24 });
     hiss(desk, 'lowpass', 1600, 90, 1, { length: 1.4, volume: 0.28 });
   },
+  /** The power goes: the main switch drops, and the fans run out. */
+  outage(desk: Desk) {
+    note(desk, 'square', 130, 42, { length: 0.09, volume: 0.4, attack: 0.001 });
+    hiss(desk, 'lowpass', 2400, 300, 1, { length: 0.12, volume: 0.5, attack: 0.001 });
+    hiss(desk, 'bandpass', 1300, 90, 0.8, { at: 0.06, length: 2, volume: 0.3, attack: 0.01 });
+    note(desk, 'sawtooth', 128, 30, { at: 0.06, length: 1.7, volume: 0.14, attack: 0.01 });
+  },
+  /** Low voltage: a transformer that hums and sags. */
+  sag(desk: Desk) {
+    note(desk, 'sawtooth', 100, 82, { length: 0.8, volume: 0.13, attack: 0.05 });
+    note(desk, 'sine', 200, 160, { length: 0.8, volume: 0.2, attack: 0.05 });
+  },
+  /** A rubber stamp on paper. */
+  stamp(desk: Desk) {
+    note(desk, 'sine', 170, 58, { length: 0.13, volume: 0.7, attack: 0.002, dry: true });
+    hiss(desk, 'lowpass', 1300, 380, 0.8, { length: 0.09, volume: 0.42, attack: 0.001, dry: true });
+  },
   /** The answer flies off. */
   launch(desk: Desk) {
     hiss(desk, 'bandpass', 240, 3400, 0.9, { length: 1.7, volume: 0.6, attack: 0.5 });
@@ -203,6 +220,13 @@ export function drive(next: number): void {
 }
 
 let room: GainNode | undefined;
+let silent = false;
+let hush = () => {};
+/** Without electricity no fan turns and no water runs. */
+export function stopRoom(value: boolean): void {
+  silent = value;
+  hush();
+}
 /** Quiet water and fans behind everything, with a bubble now and then. */
 export function startRoom(): void {
   const desk = open();
@@ -222,11 +246,11 @@ export function startRoom(): void {
     source.connect(filter).connect(gain).connect(room);
     source.start();
   }
-  const hush = () => room!.gain.setTargetAtTime(document.hidden ? 0 : 0.22, desk.context.currentTime, 0.5);
+  hush = () => room!.gain.setTargetAtTime(document.hidden || silent ? 0 : 0.22, desk.context.currentTime, 0.5);
   document.addEventListener('visibilitychange', hush);
   hush();
   const gurgle = () => {
-    const current = document.hidden ? undefined : open();
+    const current = document.hidden || silent ? undefined : open();
     if (current) for (let index = 0; index < 1 + Math.random() * 3; index++) bubble(current, 260 + Math.random() * 380, index * 0.11, 0.045);
     setTimeout(gurgle, 2500 + Math.random() * 5000);
   };

@@ -4,6 +4,7 @@ import GameLayout from '@/layouts/GameLayout.astro';
 import { ArrowLeft, Calculator, Database, List, Maximize, MessageCircleQuestionMark, Power, Search, Send, ShieldCheck, Wrench, ZoomIn, ZoomOut } from '@lucide/astro';
 import Badge from '@/components/game/Badge.astro';
 import Boards from '@/components/game/Boards.astro';
+import PowerCut from '@/components/game/PowerCut.astro';
 import { jobs, stations } from '@/lib/garage-jobs';
 
 const icons = { ask: MessageCircleQuestionMark, memory: Database, search: Search, math: Calculator, tools: Wrench, check: ShieldCheck, answer: Send };
@@ -87,6 +88,8 @@ const icons = { ask: MessageCircleQuestionMark, memory: Database, search: Search
         <button type="button" class="game-key" data-enter><Power size={20} stroke-width={2.6} aria-hidden="true" />Power on</button>
         <noscript><p>This game needs JavaScript.</p></noscript>
       </div>
+
+      <PowerCut />
     </section>
 
     <dialog class="board" data-board aria-labelledby="board-title">
@@ -216,7 +219,7 @@ const icons = { ask: MessageCircleQuestionMark, memory: Database, search: Search
   .garage .title > span { margin-left: 0.25em; white-space: nowrap; }
   .garage .intro p { margin-top: 0.75rem; color: var(--soft); font-size: 1rem; font-weight: 600; }
   .garage .intro .game-key { min-height: 3.5rem; padding-inline: 2rem; font-size: 1.125rem; }
-  .garage[data-state='intro'] :is(.top, .dock:not(.intro)), .garage:not([data-state='intro']) .intro { display: none; }
+  .garage[data-state='intro'] :is(.top, .dock:not(.intro, .outage)), .garage:not([data-state='intro']) .intro { display: none; }
 
   /* A phone: the request has its own row, and the scene stays between the controls. */
   @media (width < 60rem) {
@@ -289,7 +292,8 @@ const icons = { ask: MessageCircleQuestionMark, memory: Database, search: Search
   import { jobs, stations, type Job, type StationId } from '@/lib/garage-jobs';
   import { isSoundOn, setSound, speak, unlock, voice } from '@/lib/robot-sound';
   import { repairs } from '@/lib/repairs';
-  import { drive, play, playRight, playStars, startRoom } from '@/lib/garage-sfx';
+  import { drive, play, playRight, playStars, startRoom, stopRoom } from '@/lib/garage-sfx';
+  import { watchConnection, type Net } from '@/lib/connection';
 
   const KEY = 'tesoro-garage';
   const root = document.querySelector<HTMLElement>('[data-garage]')!;
@@ -675,7 +679,102 @@ const icons = { ask: MessageCircleQuestionMark, memory: Database, search: Search
   });
 
   // Meeting SORO leads straight into the first job.
-  document.addEventListener('tesoro:arrived', () => root.dataset.state === 'intro' && find('enter').click());
+  document.addEventListener('tesoro:arrived', () => {
+    if (net === 'off') waiting = true;
+    else if (root.dataset.state === 'intro') find('enter').click();
+  });
+
+  /* ---------- Electricity: the internet connection ---------- */
+
+  let net: Net = 'on';
+  /** The visitor met SORO during a power cut: the first job starts when the power is back. */
+  let waiting = false;
+  /** The scene could not be loaded. */
+  let failed = false;
+  let focused: HTMLElement | null = null;
+  const [outage, volts, stamp, answer, news] = [find('outage'), find('volts'), find('stamp'), find('answer'), find('net-news')];
+  const meter = find('volts-open');
+  let fold = 0;
+  let closing = 0;
+
+  function openMeter(value: boolean) {
+    clearTimeout(fold);
+    meter.setAttribute('aria-expanded', String(value));
+    // Later only the meter stays, out of the way of the game.
+    if (value) fold = window.setTimeout(() => openMeter(false), 9000);
+  }
+  function hit(text: string, paid: boolean) {
+    stamp.textContent = text;
+    stamp.toggleAttribute('data-paid-now', paid);
+    stamp.classList.remove('hit');
+    void stamp.offsetWidth;
+    stamp.classList.add('hit');
+    play('stamp');
+  }
+  function goOn() {
+    root.dataset.net = net;
+    outage.hidden = true;
+    for (const part of [find('scene'), find('top')]) part.inert = false;
+    garage?.supply(net);
+    stopRoom(false);
+    play('boot');
+    if (focused?.isConnected) focused.focus({ preventScroll: true });
+    // What could not be loaded without internet can be loaded now.
+    if (failed && root.dataset.state === 'intro') return location.reload();
+    if (waiting && root.dataset.state === 'intro') find('enter').click();
+    waiting = false;
+  }
+  function plug(next: Net) {
+    const before = net;
+    net = next;
+    clearTimeout(closing);
+    volts.hidden = next !== 'slow';
+    if (next === 'slow') openMeter(true);
+    if (next === 'off') {
+      root.dataset.net = next;
+      if (outage.hidden) focused = document.activeElement as HTMLElement | null;
+      board.close();
+      stamp.textContent = 'Unpaid';
+      stamp.classList.remove('hit');
+      stamp.removeAttribute('data-paid-now');
+      answer.textContent = '';
+      outage.hidden = false;
+      for (const part of [find('scene'), find('top')]) part.inert = true;
+      garage?.supply(next);
+      drive(0);
+      stopRoom(true);
+      play('outage');
+      find('outage').querySelector('h2')!.focus({ preventScroll: true });
+      return;
+    }
+    if (before === 'off') {
+      // First the stamp, then the light.
+      hit('Paid', true);
+      answer.textContent = 'Thank you! The power is back.';
+      news.textContent = 'The internet is back. The game goes on.';
+      closing = window.setTimeout(goOn, 1100);
+      return;
+    }
+    root.dataset.net = next;
+    garage?.supply(next);
+    if (next === 'slow') play('sag');
+    news.textContent = next === 'slow' ? 'Your internet is slow. You can keep playing.' : 'The internet is fast again.';
+  }
+  meter.addEventListener('click', () => openMeter(meter.getAttribute('aria-expanded') !== 'true'));
+  const paid = find('paid');
+  paid.addEventListener('click', async () => {
+    if (paid.getAttribute('aria-disabled') === 'true' || net !== 'off') return;
+    paid.setAttribute('aria-disabled', 'true');
+    answer.textContent = 'Checking the line…';
+    // Long enough to read it.
+    await Promise.all([connection.check(), new Promise((done) => setTimeout(done, 700))]);
+    paid.removeAttribute('aria-disabled');
+    if ((net as Net) !== 'off') return;
+    hit('Unpaid', false);
+    answer.textContent = 'Still no internet. Check your Wi-Fi or mobile data.';
+  });
+  new ResizeObserver(() => root.style.setProperty('--top', `${find('top').offsetHeight}px`)).observe(find('top'));
+  const connection = watchConnection(plug);
 
   const sound = find('sound');
   sound.setAttribute('aria-pressed', String(isSoundOn()));
@@ -744,7 +843,7 @@ const icons = { ask: MessageCircleQuestionMark, memory: Database, search: Search
     find('starting').remove();
     find('scene').append(garage.canvas);
     // The scene keeps clear of the controls. On a wide screen the top ones stand beside it.
-    const panels = [find('top'), dock, repair, result, find('intro')];
+    const panels = [find('top'), dock, repair, result, find('intro'), outage];
     const fit = () => {
       const [top, ...decks] = panels.map((panel) => panel.offsetHeight);
       garage!.frame(innerWidth < 960 && top ? top + 12 : 8, Math.max(...decks) + 16);
@@ -752,10 +851,12 @@ const icons = { ask: MessageCircleQuestionMark, memory: Database, search: Search
     const watch = new ResizeObserver(fit);
     for (const panel of panels) watch.observe(panel);
     if (root.dataset.state === 'play') garage.load(jobs[number]!.ask);
+    garage.supply(net);
     showPlan(countSteps());
     showUnits();
   } catch (error) {
     console.warn('The 3D garage could not start', error);
     root.querySelector('[data-starting]')?.remove();
+    failed = true;
   }
 </script>

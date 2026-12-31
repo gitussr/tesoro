@@ -11,6 +11,7 @@ import { buildBot, type Bot } from './bots3d';
 import { giveChores, takeTurns, type Chore } from './chores';
 import type { Station, StationId } from './garage-jobs';
 import { buildDock, buildGround, buildPlace, looks, type Place } from './machine-worlds';
+import type { Net } from './connection';
 import type { Realm } from './pilot';
 import { contactShadow, realistic } from './surfaces';
 import { buildBeam } from './beam';
@@ -50,6 +51,8 @@ export interface Garage {
   repair(part?: PartId): void;
   /** The units on the edge of the board: one for each job, and it works when the job is solved. */
   power(solved: boolean[]): void;
+  /** The electricity: 'slow' is dim and turns slowly, 'off' stops the whole computer until it is back. Only SORO has its own battery. */
+  supply(net: Net): void;
   /** The finished car leaves as the answer. */
   ship(): Promise<void>;
 }
@@ -131,6 +134,16 @@ export function createGarage(stations: Station[], events: GarageEvents): Garage 
   scene.background = air;
   scene.fog = fog;
   const camera = new PerspectiveCamera(LENS, 1, 0.1, 90);
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  let supply: Net = 'on';
+  /** How much of the electricity arrives now, and the time of everything that runs on it. */
+  let volts = 1;
+  let clock = 0;
+  /** The light of the processor and of the room at full power. */
+  let coreLevel = 11;
+  let room = 1;
+  /** Switches things on again after a power cut. */
+  let unlit: (() => void)[] = [];
   const film = createFilm(renderer, scene, camera);
   // Lit like a film set: a warm lamp from the side, hardly any fill, and a strong cold light from behind.
   const sun = new DirectionalLight('#ffd2a0', 3.5);
@@ -167,6 +180,9 @@ export function createGarage(stations: Station[], events: GarageEvents): Garage 
   }
   /** Moves the garage to the world the visitor lives in. */
   function settle() {
+    // A new world starts with light, and loses it again below.
+    const dark = supply === 'off';
+    if (dark) switchOn();
     const realm = (document.documentElement.dataset.realm ?? 'iron') as Realm;
     const look = looks[realm] ?? looks.iron;
     if (scenery) {
@@ -199,6 +215,8 @@ export function createGarage(stations: Station[], events: GarageEvents): Garage 
       material.color.set(look.accent);
       material.emissive.set(look.accent);
     }
+    room = scene.environmentIntensity;
+    if (dark) switchOff();
     drawPlan();
     wake();
   }
@@ -434,6 +452,67 @@ export function createGarage(stations: Station[], events: GarageEvents): Garage 
       item.wreck?.move(item.age);
     }
   }
+  /* ---------- Electricity ---------- */
+
+  function switchOff() {
+    const things = [parts3d, ...posts.map(({ group }) => group), ...(scenery ? [scenery.place.group, scenery.loop.group, scenery.socket] : [])];
+    unlit = things.map(cutPower);
+    for (const { sign, stand } of posts) {
+      // The faces of the station robots are screens too.
+      stand.traverse((item) => {
+        if (!(item instanceof Mesh) || !(item.material instanceof MeshBasicMaterial) || !item.visible) return;
+        item.visible = false;
+        unlit.push(() => (item.visible = true));
+      });
+      const color = sign.material.color.getHex();
+      sign.material.color.set('#232c3d');
+      unlit.push(() => sign.material.color.setHex(color));
+    }
+  }
+  /** In reverse, because a thing can be inside another one. */
+  function switchOn() {
+    for (const on of unlit.reverse()) on();
+    unlit = [];
+  }
+  /** Moves every lamp towards what the supply gives. */
+  function electricity(delta: number) {
+    const sway = supply === 'slow' && !calm.matches ? Math.sin(last / 610) * 0.05 + Math.sin(last / 233) * 0.03 : 0;
+    const goal = { on: 1, slow: 0.4 + sway, off: 0 }[supply];
+    volts = calm.matches ? goal : MathUtils.damp(volts, goal, supply === 'off' ? 9 : 4, delta);
+    clock += delta * volts;
+    sun.intensity = 3.5 * volts;
+    // Without power only the cold light from behind is left, and the lamp that SORO carries.
+    edge.intensity = 2 * Math.max(volts, 0.3);
+    ambient.intensity = 0.2 * Math.max(volts, 0.35);
+    core.intensity = coreLevel * volts;
+    lamp.intensity = 95 + (1 - volts) * 60;
+    scene.environmentIntensity = room * Math.max(volts, 0.12);
+    // The big screen goes out like an old television: first a line, then nothing.
+    const tube = supply === 'off' ? 0 : 1;
+    screen.scale.y = calm.matches ? tube : MathUtils.damp(screen.scale.y, Math.max(tube, 0.012), 14, delta);
+    screen.scale.x = calm.matches ? tube : MathUtils.damp(screen.scale.x, screen.scale.y < 0.03 ? 0 : 1, 12, delta);
+    screen.visible = screen.scale.x > 0.01;
+  }
+  /** Nothing moves but SORO, who looks around with its lamp. */
+  function standStill(delta: number, time: number) {
+    const live = calm.matches ? 0 : time;
+    const look = Math.sin(live * 0.9);
+    robot.position.y = 0;
+    robot.rotation.z = 0;
+    robot.rotation.y += Math.atan2(Math.sin(-robot.rotation.y), Math.cos(-robot.rotation.y)) * Math.min(1, delta * 4);
+    body.position.y = Math.sin(live * 3.2) * 0.02;
+    body.rotation.x = MathUtils.damp(body.rotation.x, 0, 8, delta);
+    head.rotation.z = Math.sin(live * 1.6) * 0.05;
+    head.rotation.y = look * 0.7;
+    work('inspect', live, delta, calm.matches);
+    for (const key of Object.keys(expression) as (keyof Face)[]) expression[key] = MathUtils.damp(expression[key], faces.oops[key], calm.matches ? 99 : 8, delta);
+    face.draw(expression, live && live % 3.4 < 0.13 ? 0.1 : 1);
+    shade.position.set(robot.position.x, 0.06, robot.position.z);
+    scenery?.place.move(calm.matches ? 0 : clock);
+    scenery?.loop.move(calm.matches ? 0 : clock);
+    turnFans(calm.matches ? 0 : clock, (id) => broken.has(id));
+    aim(delta);
+  }
   /** Bits fly up from a place. */
   const burst = (x: number, z: number, high: number) => tween(0.75, (age) => {
     sparks.forEach((spark, index) => {
@@ -633,7 +712,6 @@ export function createGarage(stations: Station[], events: GarageEvents): Garage 
 
   /* ---------- Movement ---------- */
 
-  const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const keys = new Set<string>();
   /** With `free`, the player tapped the floor, and may change their mind. */
   let target: { x: number; z: number; left: number; free?: boolean; done(): void } | undefined;
@@ -731,7 +809,7 @@ export function createGarage(stations: Station[], events: GarageEvents): Garage 
     const quick = calm.matches ? 1 : 1 - Math.exp(-delta * 11);
     for (const key of ['near', 'x', 'z'] as const) seen[key] += (view[key] - seen[key]) * quick;
     // At a station the camera moves in, goes lower and looks from the side. The player's own zoom comes first.
-    const scenic = !calm.matches && star && view.near === 1 && !view.x && !view.z ? star : undefined;
+    const scenic = supply === 'off' ? { x: robot.position.x, z: robot.position.z, pull: 0.9 } : !calm.matches && star && view.near === 1 && !view.x && !view.z ? star : undefined;
     shot.amount += (Number(!!scenic) - shot.amount) * (calm.matches ? 1 : 1 - Math.exp(-delta * 2.2));
     if (scenic) {
       shot.x += (scenic.x - shot.x) * rate;
@@ -754,7 +832,12 @@ export function createGarage(stations: Station[], events: GarageEvents): Garage 
   }
 
   function step(delta: number, time: number) {
-    const live = calm.matches ? 0 : time;
+    electricity(delta);
+    if (supply === 'off') {
+      standStill(delta, time);
+      return volts > 0.01 || screen.visible;
+    }
+    const live = calm.matches ? 0 : clock;
     for (const item of [...tweens]) {
       item.age += delta;
       item.run(Math.min(1, item.age / item.length));
@@ -1080,6 +1163,18 @@ export function createGarage(stations: Station[], events: GarageEvents): Garage 
       showSolved();
       wake();
     },
+    supply(net) {
+      if (net === supply) return;
+      if (supply === 'off') switchOn();
+      supply = net;
+      if (net === 'off') {
+        keys.clear();
+        speed = 0;
+        frameView(1, 0, 0);
+        switchOff();
+      }
+      wake();
+    },
     enter() {
       playing = true;
       void tween(2.6, (amount) => (zoom = 1 - (1 - MathUtils.smootherstep(amount, 0, 1)) * 0.55));
@@ -1173,9 +1268,9 @@ export function createGarage(stations: Station[], events: GarageEvents): Garage 
         car.position.y = TOP + charge * 0.7 + Math.min(1, rise) ** 2.4 * 12;
         car.rotation.y = turn + charge * 0.8 + rise * 6;
         car.scale.setScalar(calm.matches || rise >= 1 ? 0.001 : 1 - rise * 0.6);
-        core.intensity = 11 + Math.sin(Math.min(1, age * 1.1) * Math.PI) * 26;
+        coreLevel = 11 + Math.sin(Math.min(1, age * 1.1) * Math.PI) * 26;
       });
-      core.intensity = 11;
+      coreLevel = 11;
       star = undefined;
     },
   };
