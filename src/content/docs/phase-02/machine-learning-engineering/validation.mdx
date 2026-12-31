@@ -1,0 +1,2092 @@
+---
+title: Validation
+description: Choose a split that asks the question your live system will face. Respect customers, time and late labels, search without fooling yourself, and audit every split.
+chapter: 32
+difficulty: intermediate
+studyTime: 6–8 hours
+prerequisites: [Chapter 31]
+tags: [validation, cross-validation, data splits, nested validation, scikit-learn]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Turn a deployment question into a split.
+- Keep customers, conversations and copies on one side of the boundary.
+- Validate forwards in time, with room for labels that arrive late.
+- Search for settings without believing the score of the winner.
+- Compare two models by customers and not by tickets.
+- Work out how many urgent cases a test needs.
+- Protect a test set, and audit any split with a program.
+
+You should know train, validation and test data from [Chapter 28](/docs/phase-02/machine-learning-fundamentals/overfitting), paired bootstrap intervals from [Chapter 29](/docs/phase-02/machine-learning-fundamentals/metrics), and complete pipelines from [Chapter 31](/docs/phase-02/machine-learning-engineering/pipelines).
+
+## 32.1 Problem first
+
+Priya's urgency model scored 0.93 recall in cross-validation. In its first month at the help desk, it scored 0.78. The team had expected it to miss seven urgent tickets in every hundred. It missed twenty-two.
+
+Rahul checked the saved pipeline. The vocabulary, scaling, feature names and decision threshold were correct. He replayed requests from the live service and got the same predictions on his laptop.
+
+Then he looked at the validation rows.
+
+One ticket was a copy of a conversation in the training set. Another came from a customer who had submitted thirty similar tickets. A ticket from March had helped train the model that predicted a ticket from February.
+
+The splitter had scattered tickets across folds. It had given the model several ways to recognise a case and even a chance to learn from the future.
+
+The score of 0.93 was a reasonable answer to a question nobody had asked.
+
+## 32.2 A split is a question
+
+Before you choose a splitter, finish this sentence.
+
+> When we put this model into service, we want to know how well it will predict ...
+
+The words that follow determine what information you must keep apart.
+
+| Deployment question | Suitable validation design |
+|---|---|
+| Another independent ticket from a known customer | Shuffled folds, with customer coverage checked |
+| A ticket from a customer you have never seen | Hold out whole customers |
+| Tickets arriving next month | Train on earlier periods and validate on later ones |
+| A new support team | Hold out whole teams |
+| A new product | Hold out whole products |
+| New customers arriving next month | Combine a time boundary with a customer boundary |
+| A new conversation with several replies | Keep each conversation together |
+
+<Diagram
+  code={`flowchart LR
+  A["Known customers, same period"] --> A1["Shuffled folds"]
+  B["New customers"] --> B1["Hold out whole customers"]
+  C["Next month"] --> C1["Train on earlier months, test on later ones"]
+  D["New customers next month"] --> D1["Both boundaries together"]`}
+  caption="The deployment question chooses the split."
+  description="Four questions and their splits. Known customers in the same period lead to shuffled folds. New customers lead to holding out whole customers. Next month leads to training on earlier months and testing on later ones. New customers next month need both boundaries together."
+/>
+
+Several questions can matter at once. Priya expects most tickets to come from existing customers, but the company has just signed several large accounts. She needs a later-month score and a separate score for new customers.
+
+A random split can be useful when rows are genuinely interchangeable. If customers recur, check that the validation customers have training history when that is part of your question. Ordinary shuffled folds do not guarantee it.
+
+<KeyIdea>First write the question. Then choose the splitter.</KeyIdea>
+
+Write down the prediction time, the population, the period, the metric and the information available at that time. For example:
+
+> At the instant a ticket arrives, estimate urgent-ticket recall next month, using only information available before arrival. Report recall separately for customers with no previous tickets.
+
+That is specific enough for another developer to challenge the split.
+
+## 32.3 What k-fold estimates
+
+### Trace the folds
+
+Suppose you have six tickets and three folds. Each ticket appears in a validation fold once.
+
+| Ticket | Urgent | Fold 1 | Fold 2 | Fold 3 |
+|---|---:|---|---|---|
+| A | 0 | Validate | Train | Train |
+| B | 1 | Validate | Train | Train |
+| C | 0 | Train | Validate | Train |
+| D | 1 | Train | Validate | Train |
+| E | 0 | Train | Train | Validate |
+| F | 1 | Train | Train | Validate |
+
+You fit three separate copies of your pipeline. Each learns its vocabulary, category frequencies and model coefficients from four tickets.
+
+Here is the same arrangement in Python.
+
+```python
+import numpy as np
+from sklearn.model_selection import StratifiedKFold
+
+tickets = np.array(list("ABCDEF"))
+y = np.array([0, 1, 0, 1, 0, 1])
+
+cv = StratifiedKFold(n_splits=3, shuffle=False)
+
+for number, (train, valid) in enumerate(cv.split(tickets, y), 1):
+    print(number, "".join(tickets[train]), "".join(tickets[valid]))
+```
+
+```text title="Output"
+1 CDEF AB
+2 ABEF CD
+3 ABCD EF
+```
+
+Stratification keeps the class proportions close across folds. It helps when urgent tickets are rare and a validation fold might otherwise contain very few positives.
+
+It cannot create more positives. It can also make folds look unusually similar by removing some of the natural variation in class proportions.
+
+### Choose the number of folds
+
+With five folds, each fit uses about 80% of the data. With ten, it uses about 90%. If performance improves sharply with more training data, five-fold validation may underestimate performance after the final fit.
+
+| Folds | Training share | Fits per setting |
+|---:|---:|---:|
+| 3 | 66.7% | 3 |
+| 5 | 80.0% | 5 |
+| 10 | 90.0% | 10 |
+| 100 | 99.0% | 100 |
+
+Five folds are often a useful starting point. Choose fewer if fits are expensive or each validation fold needs more positives. With groups, count independent groups as well as rows.
+
+What you average is the performance of a **training procedure** applied to different training samples. The final model fitted on all available development data is a different fitted object.
+
+<KeyIdea>Cross-validation scores a training procedure. The model you ship is one more fit.</KeyIdea>
+
+### Why the usual standard error fails
+
+Suppose five fold scores are 0.81, 0.85, 0.82, 0.84 and 0.83. You might calculate their sample standard deviation and divide by the square root of five.
+
+That calculation treats the scores as independent observations. In five-fold validation, two training sets share three fifths of the entire dataset. A difficult training example can affect several fitted models.
+
+The resulting standard error has no general claim to be an honest measure of uncertainty. Fold scores are still useful for spotting instability, difficult groups and broken splits.
+
+Repeated k-fold changes the random partition and repeats the exercise. It helps you see how much the answer depends on the partition. It costs more fits and gives you no new independent customers, months or tickets.
+
+## 32.4 Keep related rows together
+
+### Customers as groups
+
+Amit notices that some customers mark almost everything urgent. Others rarely do. A model can exploit this pattern even when the message contains little useful information.
+
+`GroupKFold` keeps each customer entirely within one validation fold. `StratifiedGroupKFold` also tries to preserve class proportions while respecting the groups.
+
+```python
+import numpy as np
+from sklearn.model_selection import GroupKFold, StratifiedGroupKFold
+
+customers = np.repeat(np.arange(6), 2)
+y = np.tile([0, 1], 6)
+X = np.arange(len(y)).reshape(-1, 1)
+
+for cv in (
+    GroupKFold(n_splits=3),
+    StratifiedGroupKFold(n_splits=3),
+):
+    print(type(cv).__name__)
+    for train, valid in cv.split(X, y, groups=customers):
+        shared = set(customers[train]) & set(customers[valid])
+        print(len(valid), int(y[valid].sum()), len(shared))
+```
+
+```text title="Output"
+GroupKFold
+4 2 0
+4 2 0
+4 2 0
+StratifiedGroupKFold
+4 2 0
+4 2 0
+4 2 0
+```
+
+The three numbers are validation tickets, urgent tickets and shared customers. Here every customer has one ticket of each class.
+
+Real groups are less convenient. If almost all urgent tickets belong to two customers, you cannot distribute them across five customer folds. Inspect the actual folds before fitting anything.
+
+### A model that recognises customers
+
+Give each of 200 customers a randomly assigned urgency habit. Half always send urgent tickets. Half always send routine ones. Each sends twelve tickets.
+
+The model receives only a customer identifier. There is no information that could tell it the habit of a new customer.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.model_selection import (
+    GroupKFold,
+    StratifiedKFold,
+    cross_val_score,
+)
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import OneHotEncoder
+
+rng = np.random.default_rng(32)
+habit = rng.permutation(np.repeat([0, 1], 100))
+customer = np.repeat(np.arange(200), 12)
+X = customer.reshape(-1, 1)
+y = habit[customer]
+
+model = make_pipeline(
+    OneHotEncoder(handle_unknown="ignore"),
+    KNeighborsClassifier(n_neighbors=1, algorithm="brute"),
+)
+
+random_cv = StratifiedKFold(
+    n_splits=5, shuffle=True, random_state=32
+)
+group_cv = GroupKFold(n_splits=5)
+
+random_scores = cross_val_score(
+    model, X, y, cv=random_cv, scoring="accuracy",
+    error_score="raise",
+)
+group_scores = cross_val_score(
+    model, X, y, groups=customer, cv=group_cv,
+    scoring="accuracy", error_score="raise",
+)
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+bars = ax.bar(
+    ["Shuffled tickets", "Held-out customers"],
+    [random_scores.mean(), group_scores.mean()],
+    color=["#0072B2", "#E69F00"],
+    width=0.55,
+)
+ax.bar_label(bars, fmt="%.2f", padding=18)
+ax.axhline(0.5, color="#6B7280", linestyle="--", label="Chance")
+ax.set_ylim(0, 1.25)
+ax.set_xlabel("Validation design")
+ax.set_ylabel("Accuracy (fraction of tickets)")
+ax.set_title("Customer recognition makes shuffled validation look easy")
+ax.legend(loc="lower left")
+fig.savefig("customer-folds.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="32/customer-folds" alt="Accuracy of a model that sees only the customer number. Shuffled tickets give 1.00. Held-out customers give 0.46, close to chance at 0.5." />
+
+The shuffled score is a perfect 1.00. Once customers are held out, accuracy falls to 0.46, which is chance.
+
+The shuffled result would have some value if you wanted to predict another ticket from one of these customers. Its value depends on whether their habits remain stable.
+
+<KeyIdea>A model that recognises the customer has learned nothing about the next customer.</KeyIdea>
+
+### Conversations and copies
+
+A conversation identifier is often a better group than a ticket identifier. Forwarded messages and imported support histories can also produce copies under different identifiers.
+
+Start with a simple, inspectable rule.
+
+```python
+import re
+import unicodedata
+
+import pandas as pd
+
+
+def normalise(message: str) -> str:
+    text = unicodedata.normalize("NFKC", message).casefold()
+    return " ".join(re.findall(r"\w+", text))
+
+
+tickets = pd.DataFrame({
+    "thread": ["A", "A", "B", "C", "D"],
+    "message": [
+        "Payment failed!",
+        "Any update?",
+        " PAYMENT  failed ",
+        "Reset password",
+        "Reset password.",
+    ],
+})
+
+tickets["key"] = tickets["message"].map(normalise)
+
+for key, rows in tickets.groupby("key", sort=True):
+    if len(rows) > 1:
+        print(key, ",".join(rows["thread"]))
+```
+
+```text title="Output"
+payment failed A,B
+reset password C,D
+```
+
+If you need both thread and copy isolation, join threads linked by a matching message. All rows in A and B must then travel together, including the reply.
+
+For less obvious copies, you can retrieve similar messages with character TF-IDF and cosine similarity. Inspect pairs around your proposed cut-off. A short message such as “Thanks” can accidentally connect thousands of unrelated conversations.
+
+## 32.5 Respect time
+
+### Expanding and sliding windows
+
+`TimeSeriesSplit` takes positions in their existing order. Sort the rows first. The splitter has no knowledge of your timestamp column.
+
+An expanding window keeps all previous training history. A sliding window discards older observations once the window reaches a chosen size.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.patches import Patch
+from sklearn.model_selection import TimeSeriesSplit
+
+weeks = np.arange(1, 19)
+colours = {
+    "Train": "#0072B2",
+    "Gap": "#6B7280",
+    "Validate": "#E69F00",
+}
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+labels = []
+
+for window, name in [(None, "Expanding"), (6, "Sliding")]:
+    cv = TimeSeriesSplit(
+        n_splits=3, test_size=3, gap=2, max_train_size=window
+    )
+    for number, (train, valid) in enumerate(cv.split(weeks), 1):
+        row = len(labels)
+        labels.append(f"{name} {number}")
+        gap = np.arange(train[-1] + 1, valid[0])
+        for positions, role in [
+            (train, "Train"), (gap, "Gap"), (valid, "Validate")
+        ]:
+            ax.barh(
+                row, len(positions), left=positions[0] + 0.5,
+                height=0.66, color=colours[role],
+            )
+
+ax.set_yticks(range(len(labels)), labels)
+ax.invert_yaxis()
+ax.set_xticks(weeks)
+ax.set_xlim(0.5, 18.5)
+ax.set_xlabel("Time (week number)")
+ax.set_ylabel("Validation fold")
+ax.set_title("A sliding window drops older training weeks")
+ax.legend(
+    handles=[Patch(color=c, label=k) for k, c in colours.items()],
+    ncols=3, loc="upper center", bbox_to_anchor=(0.5, -0.18),
+)
+fig.savefig("time-windows.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="32/time-windows" alt="Six validation folds as bars over 18 weeks. In three expanding folds the training part starts at week 1 and grows. In three sliding folds it keeps six weeks. A gap of two weeks comes before every validation part of three weeks." />
+
+Both designs leave two weeks between training and validation. Only the sliding design limits training to six weeks.
+
+Older history can help a model learn rare categories and seasonal patterns. It can hurt when products, customer behaviour or support policies change. Compare window lengths on earlier periods before you reserve the final month.
+
+### Labels arrive late
+
+Suppose a ticket arrives on Monday. Its final urgency label becomes available on Thursday, after the support team investigates.
+
+A model fitted on Tuesday cannot use that label. Filtering on creation time alone would admit information that did not exist at fitting time.
+
+If labels take up to seven days, a fixed gap must cover those seven days. You can also filter directly on the recorded label availability time at each cutoff.
+
+`gap=7` means seven rows. It means seven days only when every row represents one day. For irregular ticket arrivals, use timestamp comparisons.
+
+<KeyIdea>A label may enter training only if it had arrived before the fit.</KeyIdea>
+
+An embargo is an additional period you keep clear around a boundary. You might need one when two adjacent batches share information or a feature looks across a reporting window. State whether your embargo includes the label delay or is added to it.
+
+### Shuffling can hide drift
+
+Imagine that the support team changes its urgency policy. Previously, every ticket with an attachment was urgent. Under the new policy, only tickets without attachments are urgent.
+
+This deliberately sharp change makes the failure easy to see. A tree can learn both rules if it has examples from both periods.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.model_selection import StratifiedKFold, cross_val_score
+from sklearn.tree import DecisionTreeClassifier
+
+week = np.repeat(np.arange(1, 13), 40)
+attachment = np.tile([0, 1], len(week) // 2)
+new_policy = (week >= 10).astype(int)
+
+X = np.column_stack([attachment, new_policy])
+y = np.where(new_policy == 0, attachment, 1 - attachment)
+
+model = DecisionTreeClassifier(random_state=32)
+cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=32)
+
+shuffled = cross_val_score(
+    model, X, y, cv=cv, scoring="accuracy", error_score="raise"
+)
+
+before = week < 10
+model.fit(X[before], y[before])
+later = model.score(X[~before], y[~before])
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+bars = ax.bar(
+    ["Shuffled weeks", "Train before policy change"],
+    [shuffled.mean(), later],
+    color=["#0072B2", "#D55E00"],
+    width=0.55,
+)
+ax.bar_label(bars, fmt="%.2f", padding=4)
+ax.set_ylim(0, 1.12)
+ax.set_xlabel("Validation design")
+ax.set_ylabel("Accuracy (fraction of tickets)")
+ax.set_title("Shuffling hides the failure after a policy change")
+fig.savefig("policy-drift.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="32/policy-drift" alt="Accuracy before and after a policy change. Shuffled weeks give 1.00. Training only on the weeks before the change gives 0.00." />
+
+Shuffled validation gives the tree examples of the new policy during training. The earlier fit gets every later ticket wrong, even though it receives the policy indicator.
+
+<KeyIdea>A shuffled split lets the model study the future.</KeyIdea>
+
+### Groups and time together
+
+For new-customer validation in April, find each customer's first appearance in your available history. Select April tickets from customers whose first appearance is in April. Train on eligible earlier tickets.
+
+Holding out randomly chosen customers from April answers a different question. Some of those customers may have years of history that you have deliberately hidden.
+
+Also check how far back your records go. A customer who first appears in a three-month export may have been using the service for five years.
+
+## 32.6 Write your own splitter
+
+A splitter can be an iterable of pairs of integer arrays. This makes it possible to express a deployment rule directly.
+
+The following generator uses calendar months. It applies an embargo to ticket creation times and checks actual label availability separately. Timestamps in this example are in the same time zone.
+
+```python
+from collections.abc import Iterator
+
+import numpy as np
+import pandas as pd
+from numpy.typing import NDArray
+from sklearn.dummy import DummyClassifier
+from sklearn.model_selection import cross_val_score
+
+Positions = NDArray[np.intp]
+
+
+def month_splits(
+    data: pd.DataFrame,
+    months: list[str],
+    embargo_days: int,
+) -> Iterator[tuple[Positions, Positions]]:
+    if embargo_days < 0:
+        raise ValueError("Negative embargo")
+
+    created = data["created_at"]
+    available = data["label_at"]
+    customer = data["customer"]
+    first = created.groupby(customer).transform("min")
+
+    for month in months:
+        start = pd.Timestamp(month)
+        end = start + pd.offsets.MonthBegin(1)
+        cutoff = start - pd.Timedelta(days=embargo_days)
+
+        train = np.flatnonzero(
+            (created < cutoff) & (available <= start)
+        )
+        valid = np.flatnonzero(
+            (created >= start) & (created < end) & (first >= start)
+        )
+
+        if not len(train) or not len(valid):
+            raise ValueError(f"Empty split for {month}")
+
+        assert set(customer.iloc[train]).isdisjoint(customer.iloc[valid])
+        assert created.iloc[train].max() < created.iloc[valid].min()
+        assert available.iloc[train].max() <= start
+        assert data["urgent"].iloc[train].nunique() == 2
+        assert data["urgent"].iloc[valid].nunique() == 2
+
+        yield train, valid
+
+
+data = pd.DataFrame({
+    "customer": list("AABBCCDDEE"),
+    "created_at": pd.to_datetime([
+        "2026-01-02", "2026-01-03",
+        "2026-01-10", "2026-01-11",
+        "2026-02-02", "2026-02-03",
+        "2026-02-10", "2026-02-11",
+        "2026-03-02", "2026-03-03",
+    ]),
+    "urgent": [0, 1] * 5,
+})
+
+data["label_at"] = data["created_at"] + pd.Timedelta(days=3)
+splits = list(month_splits(data, ["2026-02-01", "2026-03-01"], 2))
+
+for train, valid in splits:
+    print(len(train), len(valid))
+
+scores = cross_val_score(
+    DummyClassifier(strategy="most_frequent"),
+    data[["created_at"]].astype("int64"),
+    data["urgent"],
+    cv=splits,
+    scoring="accuracy",
+    error_score="raise",
+)
+print([f"{score:.2f}" for score in scores])
+```
+
+```text title="Output"
+4 4
+8 2
+['0.50', '0.50']
+```
+
+The arrays contain positions, so use `.iloc` when inspecting them. A pandas index may contain ticket identifiers or gaps left by filtering.
+
+<Callout type="tip" title="Test the splitter like any other code">
+  A splitter with a mistake gives a wrong score without an error message. Check its promises on every fold.
+</Callout>
+
+Turn essential checks into explicit exceptions in a production system. Python can disable assertions when it runs with optimisation enabled.
+
+## 32.7 Validate the whole procedure
+
+### Inspect each fit
+
+`cross_validate` can return several metrics, training scores, fitted estimators and the positions used for each fold. Together these make a useful debugging interface.
+
+Here a simple tree learns a rule from the number of attachments. Each fold contains examples on both sides of the rule.
+
+```python
+import numpy as np
+import pandas as pd
+from sklearn.impute import SimpleImputer
+from sklearn.model_selection import StratifiedKFold, cross_validate
+from sklearn.pipeline import make_pipeline
+from sklearn.tree import DecisionTreeClassifier
+
+X = pd.DataFrame({
+    "attachments": [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1],
+})
+y = np.array([0, 1] * 6)
+
+pipeline = make_pipeline(
+    SimpleImputer(strategy="median"),
+    DecisionTreeClassifier(max_depth=1, random_state=32),
+)
+
+result = cross_validate(
+    pipeline,
+    X,
+    y,
+    cv=StratifiedKFold(n_splits=3, shuffle=False),
+    scoring=["accuracy", "recall", "precision"],
+    return_train_score=True,
+    return_estimator=True,
+    return_indices=True,
+    error_score="raise",
+)
+
+for i, estimator in enumerate(result["estimator"]):
+    valid = result["indices"]["test"][i]
+    depth = estimator.steps[-1][1].get_depth()
+    print(
+        f"fold={i + 1} n={len(valid)} depth={depth} "
+        f"train={result['train_accuracy'][i]:.2f} "
+        f"recall={result['test_recall'][i]:.2f} "
+        f"precision={result['test_precision'][i]:.2f}"
+    )
+```
+
+```text title="Output"
+fold=1 n=4 depth=1 train=1.00 recall=1.00 precision=1.00
+fold=2 n=4 depth=1 train=1.00 recall=1.00 precision=1.00
+fold=3 n=4 depth=1 train=1.00 recall=1.00 precision=1.00
+```
+
+During development, `error_score="raise"` makes a failed fit visible immediately. Returning every estimator can consume considerable memory, particularly for forests and large text vocabularies.
+
+Inspect the fitted vocabulary or imputation statistics when a fold behaves oddly. A feature that appears in only one team's tickets can explain a surprisingly large difference.
+
+### Out-of-fold predictions
+
+`cross_val_predict` returns a prediction for each row from a fit that excluded that row. You can join these predictions back to your tickets, inspect errors and calculate metrics by customer plan.
+
+The next example has unequal numbers of urgent tickets per fold. The classifier predicts urgent whenever its training majority is urgent.
+
+```python
+import numpy as np
+from sklearn.dummy import DummyClassifier
+from sklearn.metrics import recall_score
+from sklearn.model_selection import cross_val_predict
+
+X = np.arange(8).reshape(-1, 1)
+y = np.array([1, 0, 0, 0, 1, 1, 1, 0])
+
+splits = [
+    (np.arange(4, 8), np.arange(4)),
+    (np.arange(4), np.arange(4, 8)),
+]
+
+pred = cross_val_predict(
+    DummyClassifier(strategy="most_frequent"),
+    X,
+    y,
+    cv=splits,
+    method="predict",
+)
+
+fold_recall = [
+    recall_score(y[valid], pred[valid])
+    for _, valid in splits
+]
+
+print("Predictions:", pred.tolist())
+print(f"Mean fold recall: {np.mean(fold_recall):.2f}")
+print(f"Pooled recall: {recall_score(y, pred):.2f}")
+```
+
+```text title="Output"
+Predictions: [1, 1, 1, 1, 0, 0, 0, 0]
+Mean fold recall: 0.50
+Pooled recall: 0.25
+```
+
+The first fold catches its one urgent ticket. The second misses all three. The fold mean gives each fold equal weight, while pooled recall gives each urgent ticket equal weight.
+
+For accuracy, weighting each fold by its row count reproduces pooled accuracy. For recall, use the positive count. For ROC AUC, pooling introduces comparisons between scores from different fitted models, whose scales may differ.
+
+`cross_val_predict` produces predictions. You still have to decide what score those predictions should answer for.
+
+It also requires the validation sets to form a partition of the rows. Repeated folds and ordinary expanding time splits fail that requirement. Collect predictions yourself in a loop, keeping both the row position and the prediction date.
+
+<KeyIdea>Every row gets a prediction from a model that has never seen it.</KeyIdea>
+
+If you choose a threshold from out-of-fold predictions, that choice is part of training. Evaluate the chosen threshold on fresh data.
+
+## 32.8 Choose settings within a budget
+
+### Grid or random search
+
+A grid is convenient when you have a few meaningful combinations. For example, you could compare word and character features at three regularisation strengths.
+
+A random search is useful when you have several settings and a fixed budget. A log-uniform distribution gives equal probability to each multiplicative interval of the same size.
+
+For Ridge, the intervals 0.01 to 0.1 and 10 to 100 each cover one power of ten. A uniform draw between 0.01 and 100 would spend very little time in the first interval.
+
+```python
+import numpy as np
+from scipy.stats import loguniform
+from sklearn.linear_model import Ridge
+from sklearn.model_selection import KFold, RandomizedSearchCV
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+rng = np.random.default_rng(32)
+X = rng.normal(size=(80, 4))
+y = 3 * X[:, 0] - X[:, 1] + rng.normal(scale=0.3, size=80)
+
+search = RandomizedSearchCV(
+    make_pipeline(StandardScaler(), Ridge()),
+    param_distributions={"ridge__alpha": loguniform(0.01, 100)},
+    n_iter=12,
+    scoring="neg_mean_absolute_error",
+    cv=KFold(n_splits=4, shuffle=True, random_state=32),
+    random_state=32,
+    refit=True,
+    error_score="raise",
+)
+search.fit(X, y)
+
+print("Settings:", len(search.cv_results_["params"]))
+print("Fits including refit:", search.n_splits_ * search.n_iter + 1)
+```
+
+```text title="Output"
+Settings: 12
+Fits including refit: 49
+```
+
+Choose ranges that make sense for your feature scaling and loss. If the winning value lies near an edge, investigate that boundary with your development data.
+
+Successive halving starts many candidates with a small resource allowance, discards weaker candidates and increases the allowance for survivors. It saves work when early scores predict later performance. It can discard a strong candidate that needs more data, and small samples may contain too few urgent tickets or customers. Check whether the resource allocation respects your split design.
+
+### Prefer a simpler setting when scores are close
+
+The one-standard-error rule gives you a practical way to trade a little estimated performance for a simpler model.
+
+Find the best mean score. Subtract one estimated standard error of that candidate's fold scores. Among candidates above the resulting limit, choose the simplest.
+
+For a tree, simplicity might mean a smaller maximum depth. The callable passed to `refit` returns the index of the chosen candidate.
+
+```python
+from typing import Any
+
+import numpy as np
+from sklearn.model_selection import GridSearchCV, StratifiedKFold
+from sklearn.tree import DecisionTreeClassifier
+
+
+def choose_shallow(results: dict[str, Any]) -> int:
+    means = np.asarray(results["mean_test_score"])
+    best = int(np.argmax(means))
+    folds = [
+        key for key in results
+        if key.startswith("split") and key.endswith("_test_score")
+    ]
+    scores = np.array([results[key][best] for key in folds])
+    se = scores.std(ddof=1) / np.sqrt(len(scores))
+    eligible = np.flatnonzero(means >= means[best] - se)
+
+    return int(min(
+        eligible,
+        key=lambda i: results["params"][i]["max_depth"],
+    ))
+
+
+X = np.tile([0, 1], 20).reshape(-1, 1)
+y = X[:, 0].copy()
+
+search = GridSearchCV(
+    DecisionTreeClassifier(random_state=32),
+    param_grid={"max_depth": [1, 2, 4, 8]},
+    cv=StratifiedKFold(n_splits=4, shuffle=False),
+    scoring="accuracy",
+    refit=choose_shallow,
+    error_score="raise",
+)
+search.fit(X, y)
+
+print("Depth:", search.best_params_["max_depth"])
+print(f"Selected score: "
+      f"{search.cv_results_['mean_test_score'][search.best_index_]:.2f}")
+```
+
+```text title="Output"
+Depth: 1
+Selected score: 1.00
+```
+
+Here all settings tie. With a callable `refit`, read the selected score from `cv_results_` using `best_index_`. The search does not provide `best_score_` for this form of refitting.
+
+Treat the rule as a preference for simplicity. The correlation between folds still prevents a confidence-interval interpretation.
+
+Set your trial budget before searching. Include feature sets, thresholds, model families and manual attempts. Twenty grid candidates followed by thirty hand-picked alternatives amount to fifty opportunities to find a lucky score.
+
+<KeyIdea>Count every trial, also the ones you made by hand.</KeyIdea>
+
+## 32.9 Nested cross-validation
+
+### Give selection its own training data
+
+Riya wants to choose among hundreds of candidate ticket rules. She also wants a fair estimate of how well her selection procedure works.
+
+Nested validation gives each outer training set its own inner search. The search chooses a candidate using only that training set. The outer validation rows judge the choice.
+
+1. Reserve an outer validation fold.
+2. Run the entire search on the remaining rows.
+3. Fit the selected procedure on all outer training rows.
+4. Predict the outer validation rows.
+5. Repeat for every outer fold.
+
+All feature selection, threshold selection and early-stopping decisions belong inside the appropriate training boundary.
+
+### How large can the optimism be?
+
+Consider 512 candidate binary rules. Each guesses independently. The true labels are also random, so every rule has expected accuracy 0.50 on fresh data.
+
+The rules are fixed and require no fitting. This lets you calculate their inner validation scores efficiently with NumPy. Averaging their scores across equal-sized inner folds is equivalent to scoring their predictions on the combined inner validation rows.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.model_selection import KFold
+
+rng = np.random.default_rng(32)
+inner_best = []
+outer_scores = []
+
+for repeat in range(40):
+    y = rng.integers(0, 2, size=100)
+    rules = rng.integers(0, 2, size=(100, 512))
+
+    outer = KFold(n_splits=5, shuffle=True, random_state=repeat)
+
+    for train, valid in outer.split(rules):
+        inner = KFold(n_splits=4, shuffle=True, random_state=32)
+        scores = []
+
+        for _, check in inner.split(train):
+            rows = train[check]
+            scores.append(
+                (rules[rows] == y[rows, None]).mean(axis=0)
+            )
+
+        means = np.mean(scores, axis=0)
+        winner = int(np.argmax(means))
+        inner_best.append(means[winner])
+        outer_scores.append(
+            (rules[valid, winner] == y[valid]).mean()
+        )
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+bars = ax.bar(
+    ["Best inner score", "Outer score"],
+    [np.mean(inner_best), np.mean(outer_scores)],
+    color=["#E69F00", "#0072B2"],
+    width=0.55,
+)
+ax.bar_label(bars, fmt="%.3f", padding=4)
+ax.axhline(0.5, color="#6B7280", linestyle="--", label="Chance")
+ax.set_ylim(0, 0.85)
+ax.set_xlabel("Stage of validation")
+ax.set_ylabel("Mean accuracy (fraction of rows)")
+ax.set_title("Searching 512 random rules produces a convincing winner")
+ax.legend(loc="lower left")
+fig.savefig("nested-validation.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="32/nested-validation" alt="Mean accuracy with 512 random rules. The best inner score is 0.665, the outer score of the same rules is 0.498, which is chance." />
+
+Every rule is a coin toss. The best of 512 still reaches 0.665 on the inner rows. The outer result is 0.498, because the selected rule has no advantage on unseen labels.
+
+For fitted models, pass a search object such as `GridSearchCV` as the estimator to `cross_validate`. Make sure the inner splitter receives any group information it needs. With time splits, both levels must respect time.
+
+<KeyIdea>The score that chose the winner cannot also judge it.</KeyIdea>
+
+Nested validation estimates the performance of the selection procedure at the outer training size. Different outer folds may select different settings. After estimating performance, run the search again on all development data to choose your final settings.
+
+The price can be substantial. Five outer folds, four inner folds and thirty candidates require 600 inner fits and five outer refits. A final search adds another 121 fits.
+
+If deployment is next month and you have a large untouched recent month, that month may be a better final test. It directly measures the time shift you care about and is cheaper to evaluate.
+
+## 32.10 Compare two models fairly
+
+### Pair the errors
+
+Suppose Priya compares a text-only model with a model that also uses message length, attachment count and customer plan. Give both exactly the same training and validation positions.
+
+For each ticket, calculate the difference in loss. With absolute error, a positive value of `loss_A - loss_B` means B did better. For accuracy, use `correct_B - correct_A`.
+
+Pairing preserves the fact that both models faced the same difficult tickets. The next decision is what you regard as independent.
+
+### Bootstrap customers
+
+Imagine forty customers with twenty tickets each. Model B improves every prediction for twelve customers and makes every prediction worse for eight. The models agree for the remaining twenty customers.
+
+Within a customer, the differences are perfectly correlated. A row bootstrap treats those twenty copies of the same result as twenty separate pieces of evidence.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+rng = np.random.default_rng(32)
+customer_change = np.repeat([1.0, -1.0, 0.0], [12, 8, 20])
+ticket_change = np.repeat(customer_change, 20)
+
+row_draws = []
+group_draws = []
+
+for _ in range(5000):
+    row_draws.append(
+        rng.choice(ticket_change, size=800, replace=True).mean()
+    )
+    group_draws.append(
+        rng.choice(customer_change, size=40, replace=True).mean()
+    )
+
+intervals = np.array([
+    np.percentile(row_draws, [2.5, 97.5]),
+    np.percentile(group_draws, [2.5, 97.5]),
+]) * 100
+
+estimate = ticket_change.mean() * 100
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+
+for row, (bounds, colour) in enumerate(zip(
+    intervals, ["#0072B2", "#D55E00"]
+)):
+    ax.hlines(row, bounds[0], bounds[1], color=colour, linewidth=5)
+    ax.scatter(estimate, row, color=colour, s=80, zorder=3)
+
+ax.axvline(0, color="#6B7280", linestyle="--")
+ax.set_yticks([0, 1], ["Resample tickets", "Resample customers"])
+ax.set_ylim(-0.6, 1.6)
+ax.set_xlabel("Accuracy improvement (percentage points)")
+ax.set_ylabel("Bootstrap sampling unit")
+ax.set_title("Forty independent customers give a wider interval")
+fig.savefig("customer-bootstrap.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="32/customer-bootstrap" alt="Two bootstrap intervals around an improvement of 10 percentage points. Resampling tickets gives about 5 to 15. Resampling customers gives minus 10 to 30 and crosses zero." />
+
+Both intervals centre on an improvement of ten percentage points. The ticket interval runs from 5 to 15 points and looks convincing. The customer interval runs from −10 to 30 and crosses zero.
+
+All customers here have equal ticket counts. With unequal counts, resample customers and include every ticket from each selected customer, including repeated selections. Then recompute your metric.
+
+Averaging customer-level scores gives each customer equal weight. Combining their ticket counts gives more weight to busy customers. Choose the version that reflects your service.
+
+This bootstrap describes uncertainty from sampling evaluation customers, conditional on the fitted predictions. It does not include all the uncertainty from retraining and selecting models.
+
+<KeyIdea>Resample what is independent. Here that is the customer.</KeyIdea>
+
+### Decide what matters
+
+Agree on a useful improvement before comparing results. An extra 0.2 percentage points of recall may be valuable at a high-volume service. It may be too small to justify doubling latency at another.
+
+Look at the interval alongside the practical threshold and your guardrails. A statistically convincing improvement can still be too small to deploy.
+
+## 32.11 How much test data do you need?
+
+Recall depends on the number of actual positives. A test set with 10,000 tickets and forty urgent cases gives you only forty opportunities to measure urgent-ticket recall.
+
+Suppose your model catches thirty-two of them. Recall is 0.80. Under an independent binomial approximation, its standard error is the square root of `0.8 × 0.2 / 40`, about 0.063.
+
+A quick normal interval extends roughly 0.124 on either side of the estimate. For small counts or scores near zero or one, a Wilson interval behaves better.
+
+```python
+from math import ceil, sqrt
+
+z = 1.96
+caught = 32
+positives = 40
+p = caught / positives
+
+denominator = 1 + z**2 / positives
+centre = (p + z**2 / (2 * positives)) / denominator
+radius = (
+    z * sqrt(p * (1 - p) / positives + z**2 / (4 * positives**2))
+    / denominator
+)
+
+print(f"Recall: {p:.2f}")
+print(f"Wilson interval: {centre - radius:.3f} to "
+      f"{centre + radius:.3f}")
+
+for margin in [0.10, 0.05, 0.03, 0.02]:
+    needed = ceil(z**2 * p * (1 - p) / margin**2)
+    print(f"Margin {margin:.2f}: {needed} positives")
+```
+
+```text title="Output"
+Recall: 0.80
+Wilson interval: 0.652 to 0.895
+Margin 0.10: 62 positives
+Margin 0.05: 246 positives
+Margin 0.03: 683 positives
+Margin 0.02: 1537 positives
+```
+
+The planning calculation uses the normal approximation and assumes recall near 0.80. A margin of 0.05 means a total interval width of about 0.10.
+
+| Desired margin at approximately 95% confidence | Positives needed | Expected tickets at 2% urgency |
+|---:|---:|---:|
+| 10 percentage points | 62 | 3,100 |
+| 5 percentage points | 246 | 12,300 |
+| 3 percentage points | 683 | 34,150 |
+| 2 percentage points | 1,537 | 76,850 |
+
+These ticket counts are expectations. Collect extra data if you need a high probability of reaching the target positive count.
+
+<KeyIdea>For recall, count the positives and not the rows.</KeyIdea>
+
+If you have no plausible estimate of recall, use 0.50 for conservative planning. Repeated customers and correlated incidents can increase the sample size you need.
+
+When data are scarce, report the counts and interval. You can extend the collection period, label more cases or use nested validation to make better use of development data.
+
+You can also deliberately collect more positives for recall evaluation. Sample them representatively within the positive population. Metrics such as precision and calibration require special care when you change the class proportions.
+
+## 32.12 Protect the test set
+
+Treat a sealed test set as a limited resource. Someone should be responsible for deciding which evaluations are allowed and which results become visible to developers.
+
+A useful default is one final evaluation for a decision agreed in advance. You can evaluate several predeclared models together, provided you account for how you will select among them.
+
+Each time you inspect failures and change the procedure, the test set starts doing development work. Even a single aggregate score can influence your next choice.
+
+Keep a small log of test access.
+
+| Date | Purpose | Information revealed | Consequence |
+|---|---|---|---|
+| 4 April | Release decision | Recall and precision | Release declined |
+| 5 April | Investigate failure | Twenty missed tickets | Set moved to development |
+| 1 May | Replacement test | New month's aggregate metrics | Release reviewed |
+
+Refresh the test set when repeated access has influenced development, when the population changes or when the old period no longer represents deployment. Preserve the old evaluation as evidence about that earlier decision.
+
+<KeyIdea>Every look at the test set uses some of it up.</KeyIdea>
+
+### The final fit
+
+You may fit the chosen procedure on all available labelled data, including the former test rows, after completing the evaluation.
+
+Report the score obtained before those rows entered training. State the period, sample size and fitting boundary. The refitted model has no independent score on the rows it has just consumed.
+
+If a release requires an independent score for the exact fitted object, keep the test rows out of its fit or collect fresh evaluation data.
+
+## 32.13 When offline and online disagree
+
+Start by reproducing a sample of live predictions from the inputs available at their original prediction times. Then work through the differences systematically.
+
+| Check | Question to investigate |
+|---|---|
+| Split | Did validation represent the customers and dates now arriving? |
+| Leakage | Was every training feature and label available at the stated cutoff? |
+| Skew | Do live and offline transformations produce the same feature values? |
+| Drift | Have plans, products, message lengths or urgency rates changed? |
+| Label definition | Do reviewers apply the same urgency policy? |
+| Label delay | Have difficult cases had enough time to receive final labels? |
+| Feedback loops | Does model routing change which tickets get reviewed or resolved? |
+| Threshold | Is the service using the agreed decision rule? |
+| Population | Are the same teams and channels included in both reports? |
+
+A feedback loop can be especially hard to see. If the model sends predicted urgent tickets to senior staff, those tickets may be resolved faster. A later label based on resolution time now depends partly on the prediction.
+
+### Adversarial validation
+
+You can investigate a change in the input population by training a second classifier. Give training rows the label zero and live rows the label one.
+
+If the classifier separates them well on held-out rows, some input distribution has changed. Inspect the features responsible.
+
+```python
+import numpy as np
+import pandas as pd
+from sklearn.model_selection import StratifiedKFold, cross_val_predict
+from sklearn.metrics import roc_auc_score
+from sklearn.tree import DecisionTreeClassifier
+
+rng = np.random.default_rng(32)
+n = 100
+
+X = pd.DataFrame({
+    "message_length": np.concatenate([
+        rng.integers(20, 81, size=n),
+        rng.integers(150, 241, size=n),
+    ]),
+    "attachments": rng.integers(0, 4, size=2 * n),
+})
+
+source = np.repeat([0, 1], n)
+cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=32)
+
+model = DecisionTreeClassifier(max_depth=1, random_state=32)
+probability = cross_val_predict(
+    model, X, source, cv=cv, method="predict_proba"
+)[:, 1]
+
+model.fit(X, source)
+feature = X.columns[model.tree_.feature[0]]
+
+print(f"Source AUC: {roc_auc_score(source, probability):.2f}")
+print("First split:", feature)
+```
+
+```text title="Output"
+Source AUC: 1.00
+First split: message_length
+```
+
+Here the live messages are much longer. Perhaps the new interface appends the entire conversation history to each request.
+
+<Callout type="note" title="Different is not the same as worse">
+  Adversarial validation finds a change in the inputs. Only labels can show whether the model suffers from it.
+</Callout>
+
+Exclude accidental source indicators such as export filenames. Use realistic group boundaries if repeated customers could reveal the source.
+
+A high source AUC establishes that the populations are distinguishable. It does not establish that urgency prediction has become worse. A low AUC can also miss a change in the relationship between inputs and labels.
+
+## 32.14 Validation in LLM work
+
+### Prompts are settings
+
+Riya is building a router that sends simple requests to a small model and difficult ones to a large model. She wants to reduce cost while keeping the fraction of unacceptable answers below an agreed limit.
+
+Her evaluation set needs representative prompts, a quality judgement and the cost of the routing decision. For a comparison of routers, she may need outputs from both models on the same prompts.
+
+The grouping question depends on how the prompts were created.
+
+| Evaluation data | Possible group |
+|---|---|
+| Variations of a support request | Original request or template |
+| Questions generated from a manual | Source document |
+| Several turns of a chat | Conversation |
+| Rewritten prompts in several languages | Original prompt |
+| Requests from a large account | Customer |
+| Tasks produced by one generation script | Generation template |
+
+If you generate ten questions from one paragraph, ten random validation rows can contain almost the same evidence as your training rows. Hold out the paragraph or document when you want to estimate performance on new material.
+
+### Thirty prompts and fifty examples
+
+Suppose thirty prompt variants each have a true success probability of 0.70. You try them on fifty examples and keep the best.
+
+This simulation assumes independent outcomes across variants and examples. A second set of outcomes measures the selected prompt on fresh cases.
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(32)
+experiments = 5000
+variants = 30
+examples = 50
+
+development = rng.binomial(
+    examples, 0.70, size=(experiments, variants)
+)
+winner = development.argmax(axis=1)
+selected = development[np.arange(experiments), winner] / examples
+
+fresh = rng.binomial(examples, 0.70, size=experiments) / examples
+
+print(f"Mean winning score: {selected.mean():.3f}")
+print(f"Mean fresh score: {fresh.mean():.3f}")
+print(f"Mean optimism: {(selected - fresh).mean():.3f}")
+```
+
+```text title="Output"
+Mean winning score: 0.826
+Mean fresh score: 0.699
+Mean optimism: 0.128
+```
+
+All thirty prompts are equally good. Still, the winner scores about 83% on the examples that chose it, and 70% on fresh ones. The prompt writer can create this gap without finding any real improvement.
+
+<KeyIdea>The best of thirty prompts is partly the luckiest of thirty prompts.</KeyIdea>
+
+Real prompts often succeed and fail on the same examples. That changes the size of the effect. It leaves the need for independent evaluation intact.
+
+### Separate cases from repeated generations
+
+An LLM can produce different answers to the same prompt. If you care about expected quality per request, generate several answers for a sample of cases and average within each case.
+
+If your service retries a failed answer twice, evaluate the entire retry policy. Include the extra cost and latency. A best-of-three evaluation only represents deployment if your service can actually identify the best answer.
+
+Repeated generations help estimate output variability. They do not turn fifty distinct user requests into five hundred independent requests. For uncertainty across requests, resample the original requests or their groups.
+
+### Contamination and access
+
+A public benchmark may have appeared in pretraining data, demonstrations, fine-tuning examples or a retrieval index. High performance may partly reflect familiarity with its contents.
+
+Build a private evaluation set from representative, permitted material. Include recent cases where possible. Keep references and expected answers outside the retrieval collection unless retrieving them is genuinely part of the task.
+
+Give prompt writers a development set they can inspect freely. Keep a separate held-out set that they never see. The same boundary applies to anyone tuning a judge prompt, a retrieval rule or a routing threshold.
+
+## 32.15 Project: build a split auditor
+
+A splitter is easier to trust when another piece of code can check its output.
+
+Build a small command-line program called `split_auditor.py`. It has three commands.
+
+| Command | Job |
+|---|---|
+| `demo` | Create a reproducible `tickets.csv` |
+| `split` | Create a proposed `splits.json` |
+| `check` | Audit the saved proposal against the input |
+
+The input contract has six columns.
+
+| Column | Meaning |
+|---|---|
+| `ticket_id` | Unique, stable ticket identifier |
+| `customer_id` | Stable customer identifier |
+| `created_at` | Creation timestamp, interpreted in UTC |
+| `label_at` | Earliest time the final label was available |
+| `message` | Original message |
+| `urgent` | Integer zero or one |
+
+This implementation makes one holdout per invocation. The file format accepts multiple folds for auditing. Each fold records ticket identifiers, so its meaning survives changes in row order.
+
+The time designs hold out the latest fraction of creation dates, keeping equal timestamps together. `group-time` includes only customers first observed during the test period.
+
+For time designs, the effective label availability is the later of `label_at` and `created_at + delay`. The embargo separately excludes recently created training tickets. This avoids accidentally counting the same delay twice.
+
+The auditor checks normalised message overlap for every design. It reports customer overlap for every design too, but treats it as a failure only for the two designs that promise customer isolation.
+
+### The program
+
+```python title="split_auditor.py"
+import argparse
+import hashlib
+import io
+import json
+import os
+import re
+import tempfile
+import unicodedata
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+from sklearn.model_selection import GroupShuffleSplit, train_test_split
+
+COLUMNS = [
+    "ticket_id", "customer_id", "created_at",
+    "label_at", "message", "urgent",
+]
+QUESTIONS = ("random", "group", "time", "group-time")
+Document = dict[str, Any]
+
+
+def normalise(value: str) -> str:
+    text = unicodedata.normalize("NFKC", value).casefold()
+    return " ".join(re.findall(r"\w+", text))
+
+
+def load(path: Path) -> tuple[pd.DataFrame, str]:
+    raw = path.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+
+    data = pd.read_csv(
+        io.BytesIO(raw), dtype=str, keep_default_na=False
+    )
+    if set(data.columns) != set(COLUMNS) or data.empty:
+        raise ValueError("Expected six columns and at least one row")
+
+    for column in COLUMNS:
+        if data[column].str.strip().eq("").any():
+            raise ValueError(f"Empty value in {column}")
+
+    if data["ticket_id"].duplicated().any():
+        raise ValueError("Duplicate ticket_id")
+
+    if not data["urgent"].isin(["0", "1"]).all():
+        raise ValueError("Urgent must be 0 or 1")
+
+    data["urgent"] = data["urgent"].astype(int)
+
+    for column in ("created_at", "label_at"):
+        data[column] = pd.to_datetime(
+            data[column], utc=True, errors="raise", format="mixed"
+        )
+        if data[column].isna().any():
+            raise ValueError(f"Missing timestamp in {column}")
+
+    if (data["label_at"] < data["created_at"]).any():
+        raise ValueError("Label precedes creation")
+
+    data["key"] = data["message"].map(normalise)
+    if data["key"].eq("").any():
+        raise ValueError("Message has no normalised content")
+
+    data = data.sort_values("ticket_id").reset_index(drop=True)
+    return data, digest
+
+
+def demo(path: Path, seed: int) -> None:
+    rng = np.random.default_rng(seed)
+    rows = []
+
+    for customer in range(40):
+        day = pd.Timestamp("2026-01-01", tz="UTC")
+        day += pd.Timedelta(days=customer)
+
+        for offset in range(4):
+            created = day + pd.Timedelta(hours=offset)
+            delay = int(rng.integers(1, 4))
+            ticket = f"T{customer:02d}-{offset}"
+            rows.append({
+                "ticket_id": ticket,
+                "customer_id": f"C{customer:02d}",
+                "created_at": created.isoformat(),
+                "label_at": (
+                    created + pd.Timedelta(days=delay)
+                ).isoformat(),
+                "message": f"Payment enquiry reference {ticket}",
+                "urgent": offset % 2,
+            })
+
+    pd.DataFrame(rows, columns=COLUMNS).to_csv(path, index=False)
+
+
+def validate_settings(settings: Document) -> None:
+    required = {"question", "seed", "embargo", "delay", "fraction"}
+    if not isinstance(settings, dict) or set(settings) != required:
+        raise ValueError("Invalid settings")
+
+    if settings["question"] not in QUESTIONS:
+        raise ValueError("Unknown question")
+
+    for key in ("seed", "embargo", "delay"):
+        value = settings[key]
+        if type(value) is not int or value < 0:
+            raise ValueError(f"Invalid {key}")
+
+    if settings["seed"] >= 2**32:
+        raise ValueError("Seed is too large")
+
+    fraction = settings["fraction"]
+    if type(fraction) not in (int, float) or not 0 < fraction < 1:
+        raise ValueError("Invalid test fraction")
+
+
+def ready_at(data: pd.DataFrame, delay: int) -> pd.Series:
+    minimum = data["created_at"] + pd.Timedelta(days=delay)
+    return data["label_at"].where(data["label_at"] >= minimum, minimum)
+
+
+def propose(data: pd.DataFrame, digest: str, settings: Document) -> Document:
+    validate_settings(settings)
+    question = settings["question"]
+    seed = settings["seed"]
+    fraction = settings["fraction"]
+    positions = np.arange(len(data))
+    start = None
+
+    if question == "random":
+        train, test = train_test_split(
+            positions, test_size=fraction, random_state=seed,
+            stratify=data["urgent"],
+        )
+    elif question == "group":
+        cv = GroupShuffleSplit(
+            n_splits=1, test_size=fraction, random_state=seed
+        )
+        train, test = next(cv.split(
+            data, groups=data["customer_id"]
+        ))
+    else:
+        created = data["created_at"]
+        dates = created.sort_values().drop_duplicates().tolist()
+
+        if len(dates) < 2:
+            raise ValueError("Need two distinct creation timestamps")
+
+        boundary = max(1, int(len(dates) * (1 - fraction)))
+        boundary = min(boundary, len(dates) - 1)
+        start = dates[boundary]
+        cutoff = start - pd.Timedelta(days=settings["embargo"])
+
+        eligible = (
+            (created < cutoff)
+            & (ready_at(data, settings["delay"]) <= start)
+        )
+        selected = created >= start
+
+        if question == "group-time":
+            first = created.groupby(data["customer_id"]).transform("min")
+            selected &= first >= start
+
+        train = np.flatnonzero(eligible)
+        test = np.flatnonzero(selected)
+
+    fold = {
+        "train": sorted(data.iloc[train]["ticket_id"].tolist()),
+        "test": sorted(data.iloc[test]["ticket_id"].tolist()),
+        "start": None if start is None else start.isoformat(),
+    }
+
+    return {
+        "version": 1,
+        "sha256": digest,
+        "settings": settings,
+        "folds": [fold],
+    }
+
+
+def write_atomic(path: Path, document: Document) -> None:
+    content = json.dumps(
+        document, sort_keys=True, indent=2, ensure_ascii=False
+    ) + "\n"
+
+    temp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="\n",
+            dir=path.parent, delete=False,
+        ) as handle:
+            temp_path = Path(handle.name)
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+
+        os.replace(temp_path, path)
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+
+
+def read_document(path: Path) -> Document:
+    document = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(document, dict):
+        raise ValueError("Expected a JSON object")
+    return document
+
+
+def audit(
+    data: pd.DataFrame, digest: str, document: Document
+) -> tuple[bool, list[str]]:
+    if document.get("version") != 1:
+        raise ValueError("Unsupported splits version")
+
+    if document.get("sha256") != digest:
+        raise ValueError("Input SHA-256 mismatch")
+
+    settings = document.get("settings")
+    validate_settings(settings)
+
+    question = settings["question"]
+    grouped = question in ("group", "group-time")
+    timed = question in ("time", "group-time")
+    folds = document.get("folds")
+
+    if not isinstance(folds, list) or not folds:
+        raise ValueError("No folds")
+
+    by_id = data.set_index("ticket_id")
+    known = set(by_id.index)
+    seen_test: set[str] = set()
+    report = [f"Question: {question}"]
+    passed = True
+
+    for number, fold in enumerate(folds, 1):
+        if not isinstance(fold, dict):
+            raise ValueError("Invalid fold")
+
+        train = fold.get("train")
+        test = fold.get("test")
+
+        for ids in (train, test):
+            if not isinstance(ids, list) or any(
+                not isinstance(value, str) for value in ids
+            ):
+                raise ValueError("Expected lists of ticket identifiers")
+
+        if not (set(train) | set(test)) <= known:
+            raise ValueError("Unknown ticket identifier")
+
+        a = by_id.loc[train]
+        b = by_id.loc[test]
+        report.append(f"Fold {number}: train={len(a)} test={len(b)}")
+
+        def rule(name: str, count: int, applies: bool = True) -> None:
+            nonlocal passed
+            if not applies:
+                state = "N/A"
+            elif count:
+                state = "FAIL"
+                passed = False
+            else:
+                state = "PASS"
+            report.append(f"  {state} {name}: {count}")
+
+        repeated = (
+            len(train) - len(set(train))
+            + len(test) - len(set(test))
+            + len(set(train) & set(test))
+            + len(seen_test & set(test))
+        )
+        seen_test.update(test)
+
+        rule("rows used twice", repeated)
+        rule("empty partitions", int(a.empty) + int(b.empty))
+        rule(
+            "one-class partitions",
+            sum(int(x["urgent"].nunique() == 1) for x in (a, b)),
+        )
+
+        shared = set(a["customer_id"]) & set(b["customer_id"])
+        rule("shared customers", len(shared), grouped)
+        rule("shared messages", len(set(a["key"]) & set(b["key"])))
+
+        if timed:
+            raw_start = fold.get("start")
+            if not isinstance(raw_start, str):
+                raise ValueError("Missing test start")
+
+            start = pd.to_datetime(raw_start, utc=True, errors="raise")
+            if pd.isna(start):
+                raise ValueError("Invalid test start")
+
+            cutoff = start - pd.Timedelta(days=settings["embargo"])
+
+            rule(
+                "test before start",
+                int((b["created_at"] < start).sum()),
+            )
+            rule(
+                "training at or after start",
+                int((a["created_at"] >= start).sum()),
+            )
+            rule(
+                "embargo violations",
+                int((a["created_at"] >= cutoff).sum()),
+            )
+            rule(
+                "unavailable labels",
+                int((ready_at(a, settings["delay"]) > start).sum()),
+            )
+
+            if not b.empty:
+                rule(
+                    "training at or after first test row",
+                    int((a["created_at"] >= b["created_at"].min()).sum()),
+                )
+
+            historical = set(data.loc[
+                data["created_at"] < start, "customer_id"
+            ])
+            rule(
+                "previously seen test customers",
+                len(historical & set(b["customer_id"])),
+                grouped,
+            )
+        else:
+            report.append(
+                "  N/A time order, embargo, label availability, "
+                "customer arrival"
+            )
+
+    report.append("PASS" if passed else "FAIL")
+    return passed, report
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser()
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    for command in ("demo", "split", "check"):
+        sub = commands.add_parser(command)
+        sub.add_argument("--input", type=Path, default=Path("tickets.csv"))
+
+        if command in ("split", "check"):
+            sub.add_argument(
+                "--file", type=Path, default=Path("splits.json")
+            )
+        if command in ("demo", "split"):
+            sub.add_argument("--seed", type=int, default=32)
+        if command == "split":
+            sub.add_argument(
+                "--question", choices=QUESTIONS, default="group-time"
+            )
+            sub.add_argument("--embargo", type=int, default=2)
+            sub.add_argument("--delay", type=int, default=3)
+            sub.add_argument("--fraction", type=float, default=0.25)
+
+    args = parser.parse_args(argv)
+
+    try:
+        if args.command == "demo":
+            demo(args.input, args.seed)
+            print(f"Wrote {args.input}")
+            return 0
+
+        data, digest = load(args.input)
+
+        if args.command == "split":
+            settings = {
+                "question": args.question,
+                "seed": args.seed,
+                "embargo": args.embargo,
+                "delay": args.delay,
+                "fraction": args.fraction,
+            }
+            document = propose(data, digest, settings)
+            write_atomic(args.file, document)
+            print(f"Wrote {args.file}")
+        else:
+            document = read_document(args.file)
+
+        passed, report = audit(data, digest, document)
+        print("\n".join(report))
+        return 0 if passed else 1
+
+    except (ValueError, OSError, OverflowError) as error:
+        print(f"FAIL: {error}")
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+```
+
+### Run the auditor
+
+```bash
+python split_auditor.py demo
+python split_auditor.py split --question group-time --embargo 2 --delay 3
+python split_auditor.py check
+```
+
+```text title="Output"
+Wrote tickets.csv
+Wrote splits.json
+Question: group-time
+Fold 1: train=109 test=40
+  PASS rows used twice: 0
+  PASS empty partitions: 0
+  PASS one-class partitions: 0
+  PASS shared customers: 0
+  PASS shared messages: 0
+  PASS test before start: 0
+  PASS training at or after start: 0
+  PASS embargo violations: 0
+  PASS unavailable labels: 0
+  PASS training at or after first test row: 0
+  PASS previously seen test customers: 0
+PASS
+Question: group-time
+Fold 1: train=109 test=40
+  PASS rows used twice: 0
+  PASS empty partitions: 0
+  PASS one-class partitions: 0
+  PASS shared customers: 0
+  PASS shared messages: 0
+  PASS test before start: 0
+  PASS training at or after start: 0
+  PASS embargo violations: 0
+  PASS unavailable labels: 0
+  PASS training at or after first test row: 0
+  PASS previously seen test customers: 0
+PASS
+```
+
+The training set has 109 rows because the three-day delay admits the first ticket exactly three days before the boundary. The remaining tickets from that day arrive too late to qualify.
+
+The program writes even a failing proposal so you can inspect it. A failed audit returns exit status 1. Ordinary reuse of training rows across folds is allowed, while repeated test membership is a failure under this project's contract.
+
+The SHA-256 covers the exact CSV bytes. Reordering an export changes its hash and requires a fresh proposal. Sorting by stable identifiers before splitting ensures the new proposal selects the same tickets.
+
+### The tests
+
+Test the failure modes directly. A clean demo alone cannot tell you whether the auditor would catch a leak.
+
+```python title="test_split_auditor.py"
+from copy import deepcopy
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import pytest
+
+from split_auditor import (
+    audit,
+    demo,
+    load,
+    main,
+    propose,
+    write_atomic,
+)
+
+Document = dict[str, Any]
+
+
+def settings(question: str = "group-time") -> Document:
+    return {
+        "question": question,
+        "seed": 32,
+        "embargo": 2,
+        "delay": 3,
+        "fraction": 0.25,
+    }
+
+
+@pytest.fixture
+def sample(
+    tmp_path: Path,
+) -> tuple[pd.DataFrame, str, Document]:
+    path = tmp_path / "tickets.csv"
+    demo(path, 32)
+    data, digest = load(path)
+    return data, digest, propose(data, digest, settings())
+
+
+@pytest.mark.parametrize(
+    "question", ["random", "group", "time", "group-time"]
+)
+def test_clean_design(
+    sample: tuple[pd.DataFrame, str, Document],
+    question: str,
+) -> None:
+    data, digest, _ = sample
+    document = propose(data, digest, settings(question))
+    passed, report = audit(data, digest, document)
+    assert passed, report
+
+
+def test_shared_customer(
+    sample: tuple[pd.DataFrame, str, Document],
+) -> None:
+    data, digest, document = sample
+    fold = document["folds"][0]
+    first_train = fold["train"][0]
+    first_test = fold["test"][0]
+
+    changed = data.copy()
+    customer = changed.loc[
+        changed["ticket_id"] == first_train, "customer_id"
+    ].iloc[0]
+    changed.loc[
+        changed["ticket_id"] == first_test, "customer_id"
+    ] = customer
+
+    passed, report = audit(changed, digest, document)
+    assert not passed
+    assert "FAIL shared customers" in "\n".join(report)
+
+
+def test_normalised_copy(tmp_path: Path) -> None:
+    path = tmp_path / "tickets.csv"
+    demo(path, 32)
+    frame = pd.read_csv(path)
+    frame.loc[0, "message"] = "Payment FAILED!"
+    frame.loc[159, "message"] = "  payment failed "
+    frame.to_csv(path, index=False)
+
+    data, digest = load(path)
+    document = propose(data, digest, settings())
+    passed, report = audit(data, digest, document)
+    assert not passed
+    assert "FAIL shared messages" in "\n".join(report)
+
+
+@pytest.mark.parametrize(
+    ("leak", "expected"),
+    [
+        ("late_label", "unavailable labels"),
+        ("future", "training at or after first test row"),
+        ("embargo", "embargo violations"),
+        ("duplicate", "rows used twice"),
+        ("overlap", "rows used twice"),
+        ("single", "one-class partitions"),
+        ("empty", "empty partitions"),
+        ("repeat_test", "rows used twice"),
+        ("early_test", "test before start"),
+        ("prior_customer", "previously seen test customers"),
+    ],
+)
+def test_planted_leak(
+    sample: tuple[pd.DataFrame, str, Document],
+    leak: str,
+    expected: str,
+) -> None:
+    data, digest, document = sample
+    data = data.copy()
+    document = deepcopy(document)
+    fold = document["folds"][0]
+    train = fold["train"]
+    test = fold["test"]
+    start = pd.Timestamp(fold["start"])
+    first = data["ticket_id"] == train[0]
+
+    if leak == "late_label":
+        data.loc[first, "label_at"] = start + pd.Timedelta(days=1)
+    elif leak == "future":
+        train.append(test.pop())
+    elif leak == "embargo":
+        data.loc[first, "created_at"] = start - pd.Timedelta(days=1)
+    elif leak == "duplicate":
+        train.append(train[0])
+    elif leak == "overlap":
+        train.append(test[0])
+    elif leak == "single":
+        labels = data.set_index("ticket_id")["urgent"]
+        fold["test"] = [ticket for ticket in test if labels[ticket] == 1]
+    elif leak == "empty":
+        fold["train"] = []
+    elif leak == "repeat_test":
+        document["folds"].append(deepcopy(fold))
+    elif leak == "early_test":
+        test.append(train.pop())
+    elif leak == "prior_customer":
+        customer = data.loc[
+            data["ticket_id"] == test[0], "customer_id"
+        ].iloc[0]
+        earlier = train.pop()
+        data.loc[data["ticket_id"] == earlier, "customer_id"] = customer
+
+    passed, report = audit(data, digest, document)
+    assert not passed
+    assert f"FAIL {expected}" in "\n".join(report)
+
+
+def test_same_seed_same_bytes(tmp_path: Path) -> None:
+    path = tmp_path / "tickets.csv"
+    demo(path, 32)
+    data, digest = load(path)
+    first = tmp_path / "first.json"
+    second = tmp_path / "second.json"
+
+    write_atomic(first, propose(data, digest, settings("group")))
+    write_atomic(second, propose(data, digest, settings("group")))
+    assert first.read_bytes() == second.read_bytes()
+
+
+@pytest.mark.parametrize(
+    "question", ["random", "group", "time", "group-time"]
+)
+def test_order_independent_membership(
+    tmp_path: Path, question: str
+) -> None:
+    path = tmp_path / "tickets.csv"
+    demo(path, 32)
+    data, digest = load(path)
+    original = propose(data, digest, settings(question))
+
+    frame = pd.read_csv(path)
+    frame.iloc[::-1].to_csv(path, index=False)
+    reordered, new_digest = load(path)
+    updated = propose(reordered, new_digest, settings(question))
+
+    assert original["folds"] == updated["folds"]
+    assert digest != new_digest
+
+
+def test_changed_input_refused(tmp_path: Path) -> None:
+    path = tmp_path / "tickets.csv"
+    demo(path, 32)
+    data, digest = load(path)
+    document = propose(data, digest, settings())
+
+    frame = pd.read_csv(path)
+    frame.loc[0, "message"] = "A changed ticket"
+    frame.to_csv(path, index=False)
+
+    changed, new_digest = load(path)
+    with pytest.raises(ValueError, match="SHA-256"):
+        audit(changed, new_digest, document)
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("urgent", "2"),
+        ("customer_id", ""),
+        ("message", "!!!"),
+        ("created_at", "invalid"),
+        ("label_at", "2000-01-01"),
+        ("ticket_id", "T00-1"),
+    ],
+)
+def test_bad_input(
+    tmp_path: Path, column: str, value: str
+) -> None:
+    path = tmp_path / "tickets.csv"
+    demo(path, 32)
+    frame = pd.read_csv(path, dtype=str)
+    frame.loc[0, column] = value
+    frame.to_csv(path, index=False)
+
+    with pytest.raises(ValueError):
+        load(path)
+
+
+def test_unknown_ticket(
+    sample: tuple[pd.DataFrame, str, Document],
+) -> None:
+    data, digest, document = sample
+    document["folds"][0]["test"].append("UNKNOWN")
+    with pytest.raises(ValueError, match="Unknown ticket"):
+        audit(data, digest, document)
+
+
+def test_command_status(tmp_path: Path) -> None:
+    path = tmp_path / "tickets.csv"
+    output = tmp_path / "splits.json"
+    demo(path, 32)
+    args = ["--input", str(path), "--file", str(output)]
+
+    assert main(["split", *args]) == 0
+    assert main(["check", *args]) == 0
+
+    data, digest = load(path)
+    document = propose(data, digest, settings())
+    document["folds"][0]["train"] = []
+    write_atomic(output, document)
+
+    assert main(["check", *args]) == 1
+```
+
+```bash
+python -m pytest -q
+```
+
+```text title="Example output"
+..............................                                 [100%]
+30 passed in 7.78s
+```
+
+The in-memory leak tests deliberately change one part of an already loaded example. The separate file-integrity test checks the boundary where the program reads the CSV.
+
+### What the auditor cannot prove
+
+Normalisation catches differences in spacing, punctuation and case. It misses paraphrases and can flag unrelated standard replies. Review frequently repeated messages before deciding whether to exclude or group them.
+
+The auditor also trusts the recorded `label_at` values. It cannot establish when a label genuinely became available inside a different system.
+
+An input hash detects a changed file. It does not authenticate the split author or prevent someone from changing both the file and its recorded hash.
+
+Finally, a passing audit establishes the stated structural rules. You still need to justify the deployment question, the selected population and the amount of evaluation data.
+
+## 32.16 Common mistakes and debugging
+
+| Symptom | Likely mistake | First check |
+|---|---|---|
+| Excellent validation, poor first month | Shuffled future rows into training | Print minimum and maximum dates per fold |
+| New accounts perform badly | Customers cross the boundary | Intersect customer identifiers |
+| Text scores look implausibly high | Copied conversations | Compare thread IDs and normalised messages |
+| Recall changes sharply between folds | Too few positives | Count urgent tickets and urgent customers |
+| A time split still leaks | Labels arrive after creation | Compare label availability with fit time |
+| One fold fails to fit | Training partition contains one class | Inspect training class counts |
+| Different models win every run | Unstable selection or changing splits | Freeze the fold positions |
+| Pooled and mean recall disagree | Different numbers of positives | Weight fold recalls by positive count |
+| Narrow intervals on repeated tickets | Rows treated as independent | Resample customers or incidents |
+| Nested scores remain suspiciously high | Features selected before the outer split | Move selection into each outer fit |
+| Time gap seems ineffective | Gap measured in rows | Inspect actual elapsed time |
+| Test score keeps improving after edits | Test results guide development | Reserve a fresh evaluation period |
+| Router quality falls after release | Prompt templates or traffic changed | Compare source distributions and slices |
+
+## 32.17 Practical exercises
+
+### Reading the scores
+
+**Exercise 1.** A help desk has 60,000 tickets from 800 customers. Ten customers account for half the tickets. The business expects to onboard 100 new customers next quarter.
+
+Design two validation reports. Explain which customers enter each report, how you handle time and whether you weight customers equally.
+
+**Exercise 2.** Three validation folds contain 10, 20 and 70 urgent tickets. The model catches 9, 16 and 42 respectively.
+
+Calculate the mean fold recall and pooled recall. Which would you use to describe the fraction of urgent tickets caught across the three folds?
+
+<Question ask="Solution for exercise 2">
+
+The fold recalls are 0.90, 0.80 and 0.60. Their unweighted mean is approximately 0.767.
+
+The model catches 67 of 100 urgent tickets, giving pooled recall of 0.67. Use the pooled figure for the requested ticket-level fraction. The difference arises because the largest fold has the lowest recall.
+
+</Question>
+
+**Exercise 3.** You fit a model at midnight on 1 June. Tickets receive final labels exactly four days after creation. You also exclude tickets created within the final two days before fitting.
+
+Which of these tickets can enter training?
+
+| Ticket | Creation time |
+|---|---|
+| A | 27 May, 12:00 |
+| B | 28 May, 00:00 |
+| C | 28 May, 12:00 |
+| D | 30 May, 00:00 |
+
+Assume a label arriving exactly at fitting time is available.
+
+<Question ask="Solution for exercise 3">
+
+A and B qualify. Their labels arrive by midnight on 1 June and their creation times fall before the embargo boundary.
+
+C receives its label twelve hours too late. D fails both checks. The four-day delay and two-day embargo are separate conditions, so the stricter one determines the effective boundary here.
+
+</Question>
+
+### Splits and budgets
+
+**Exercise 4.** Modify the monthly splitter to train on only the previous ninety days. Keep the original customer history when deciding whether a customer is new.
+
+Construct a customer who appears in January, disappears for four months and returns in June. Write a test showing that the customer is excluded from June's new-customer evaluation.
+
+**Exercise 5.** A search compares twenty settings using five inner folds and four outer folds. Every search refits its winner. After nested validation, you repeat the five-fold search on all development data.
+
+How many model fits are required? How would the answer change if you compared forty settings?
+
+<Question ask="Solution for exercise 5">
+
+Each search with twenty settings needs `20 × 5 + 1 = 101` fits. The four outer searches and one final search require `5 × 101 = 505` fits.
+
+With forty settings, each search needs 201 fits. The total becomes 1,005. This calculation assumes each candidate fit trains one model and excludes any extra work inside the estimator.
+
+</Question>
+
+**Exercise 6.** Extend the split auditor with a `team` column and a `team-time` question. Hold out a future month from a team that never appears in training.
+
+Add tests for a shared team, an empty team holdout and a team that appears only after the test period. Decide whether customers shared across teams should be permitted.
+
+### Weights and routers
+
+**Exercise 7.** Your evaluation has 200 customers. One customer submits 1,000 tickets and every other customer submits one.
+
+Model A improves on the large customer by ten percentage points. Model B improves on each smaller customer by five percentage points. Assume these are expected improvements over a common baseline, with no changes elsewhere.
+
+Which model wins under ticket weighting and customer weighting?
+
+<Question ask="Solution for exercise 7">
+
+For ticket weighting, A contributes an expected 100 extra correct predictions. B contributes `199 × 0.05 = 9.95`. A wins across the 1,199 tickets.
+
+For customer weighting, A improves the average by `0.10 / 200 = 0.0005`. B improves it by `199 × 0.05 / 200 = 0.04975`. B wins by a wide margin across customers.
+
+A service paid per request might prefer A. A service with an equal quality commitment to every account might prefer B.
+
+</Question>
+
+**Exercise 8.** Build a private evaluation set for an LLM router using twenty source documents. Generate five questions from each document and obtain three answers per question from each model.
+
+Specify your development and test boundaries, the unit you would bootstrap, the cost metric and the quality guardrail. Explain what additional evidence you need before claiming that the router handles new documents well.
+
+## 32.18 Challenge: three scores for one help desk
+
+Three teams have built urgency classifiers for the same help desk. They report recall at their proposed deployment thresholds.
+
+| | Team A | Team B | Team C |
+|---|---|---|---|
+| Headline recall | 0.94 | 0.88 | 0.81 |
+| Validation design | Shuffled tickets | Held-out customers | Latest month |
+| Individual scores | 0.93, 0.95, 0.94, 0.96, 0.92 | 0.84, 0.90, 0.86, 0.89, 0.91 | 0.81 |
+| Urgent cases | 1,000 | 1,000 | 100 |
+| Urgent cases per fold | 200 each | 200 each | 100 |
+| Settings tried | 120 | 20 | 6 |
+| Reported precision | 0.76 | 0.79 | 0.84 |
+| Median latency | 12 ms | 18 ms | 9 ms |
+
+Team A chose its best shuffled score after trying many text features. Team B used customer folds for selection and reporting. Team C chose settings on earlier months and opened its latest-month test once.
+
+The company will deploy next month. Existing customers are expected to generate 85% of tickets. A new product will attract the remaining 15%. Its messages are longer and its urgency policy differs slightly.
+
+The service needs precision of at least 0.75 and median latency below 25 ms. The current model has recall of 0.77 on the latest month. You have its predictions for the same hundred urgent cases used by Team C.
+
+You can afford one further evaluation before release. An additional recent batch contains 300 urgent cases, including sixty from customers using the new product. Its labels have matured and none of the teams has inspected it.
+
+Make a release recommendation.
+
+- Which model would you ship, or would you retain the current model?
+- Which score would you communicate to the operations team?
+- Which extra evaluation would you run first?
+- How would you account for the different trial budgets?
+- What evidence would make you reverse your decision?
+- Would your recommendation change if new-product traffic rose to 50%?
+
+Several answers are defensible. State which risks you are accepting and which facts remain unknown.
+
+## 32.19 Further reading
+
+- [Scikit-learn's cross-validation guide](https://scikit-learn.org/stable/modules/cross_validation.html) covers splitter behaviour, grouped data and time series.
+- [Scikit-learn's parameter search guide](https://scikit-learn.org/stable/modules/grid_search.html) explains search strategies and refitting.
+- [Nested versus non-nested cross-validation](https://scikit-learn.org/stable/auto_examples/model_selection/plot_nested_cross_validation_iris.html) demonstrates selection bias with a fitted classifier.
+- [Custom refit strategies in scikit-learn](https://scikit-learn.org/stable/auto_examples/model_selection/plot_grid_search_refit_callable.html) shows how to select a model using more than its maximum score.
+- [Bengio and Grandvalet, *No Unbiased Estimator of the Variance of K-Fold Cross-Validation*](https://www.jmlr.org/papers/v5/grandvalet04a.html) examines the difficulty of estimating uncertainty from correlated folds.
+- [Cawley and Talbot, *On Over-fitting in Model Selection and Subsequent Selection Bias in Performance Evaluation*](https://www.jmlr.org/papers/v11/cawley10a.html) investigates how model selection itself can overfit.
+- [OpenAI's evaluation best practices](https://platform.openai.com/docs/guides/evaluation-best-practices) discusses evaluation design for applications with variable model outputs.
+
+## 32.20 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="What should you write before choosing a splitter?">
+  The deployment question, including the population, prediction time and available information.
+</Question>
+<Question ask="What does five-fold cross-validation estimate?">
+  The performance of a training procedure fitted on roughly four fifths of the available rows per fold.
+</Question>
+<Question ask="Why is the standard error of fold scores unreliable?">
+  The fitted models share training observations, so their scores are correlated.
+</Question>
+<Question ask="When should you group by customer?">
+  When you need to measure performance on customers absent from training.
+</Question>
+<Question ask="What does gap=10 mean in TimeSeriesSplit?">
+  Ten observations are excluded between training and validation.
+</Question>
+<Question ask="Why check label_at as well as created_at?">
+  A ticket may exist before its final label becomes available.
+</Question>
+<Question ask="When does pooled recall equal mean fold recall?">
+  Equal positive counts guarantee equality. Other combinations can also happen to give the same result.
+</Question>
+<Question ask="What belongs inside the inner search of nested validation?">
+  Every data-dependent choice involved in selecting the procedure.
+</Question>
+<Question ask="Why bootstrap customers instead of tickets?">
+  Tickets from one customer may share errors and provide less independent evidence than their count suggests.
+</Question>
+<Question ask="Does trying thirty prompts on a private evaluation set keep it independent?">
+  No. Once its results guide prompt selection, it serves as development data.
+</Question>
+
+The next chapter shows how to remember every experiment, so that you can repeat the good ones.

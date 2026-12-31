@@ -1295,6 +1295,48 @@ transformer-step:
   learn: phase-02/machine-learning-engineering/pipelines#315-your-own-steps
   related: [model-pipeline, standardisation]
 
+adversarial-validation:
+  term: Adversarial validation
+  definition: "A second classifier tries to tell training rows from live rows. If it can, the inputs have changed."
+  learn: phase-02/machine-learning-engineering/validation#adversarial-validation
+  related: [data-drift, group-split]
+
+embargo:
+  term: Embargo
+  definition: "A period before the test data that is kept out of training, so that nothing leaks across the boundary."
+  learn: phase-02/machine-learning-engineering/validation#325-respect-time
+  related: [label-delay, data-leakage]
+
+group-split:
+  term: Group split
+  definition: "A split that keeps all rows of one customer, document or conversation on the same side."
+  learn: phase-02/machine-learning-engineering/validation#324-keep-related-rows-together
+  related: [cross-validation, data-leakage]
+
+label-delay:
+  term: Label delay
+  definition: "The time between an event and the moment its correct answer is known. A model cannot learn from a label that has not arrived."
+  learn: phase-02/machine-learning-engineering/validation#labels-arrive-late
+  related: [embargo, point-in-time-join]
+
+nested-cross-validation:
+  term: Nested cross-validation
+  definition: "A search inside each training part, judged on outer rows that the search has never seen."
+  learn: phase-02/machine-learning-engineering/validation#329-nested-cross-validation
+  related: [cross-validation, one-standard-error-rule]
+
+one-standard-error-rule:
+  term: One-standard-error rule
+  definition: "Choose the simplest setting whose score is within one standard error of the best score."
+  learn: phase-02/machine-learning-engineering/validation#prefer-a-simpler-setting-when-scores-are-close
+  related: [nested-cross-validation, regularisation]
+
+out-of-fold-prediction:
+  term: Out-of-fold prediction
+  definition: "A prediction for a row from a model that was fitted without that row."
+  learn: phase-02/machine-learning-engineering/validation#out-of-fold-predictions
+  related: [cross-validation, target-encoding]
+
 # ---------- Deep learning ----------
 
 backpropagation:

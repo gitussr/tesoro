@@ -201,3 +201,9 @@ ticket-pipeline:
   summary: Train, check and publish a ticket model that refuses bad input and a changed file.
   uses: scikit-learn, joblib, pytest
   icon: Workflow
+
+split-auditor:
+  section: phase-02/machine-learning-engineering/validation#3215-project-build-a-split-auditor
+  summary: Make a train and test split for a real question, and catch every leak between the two sides.
+  uses: scikit-learn, pandas, pytest
+  icon: Split
