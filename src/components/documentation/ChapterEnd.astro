@@ -1,7 +1,7 @@
 ---
 /** The end of a chapter: SORO drives in, proud of the reader, and points to the next chapter. */
-import { ArrowRight, Check, Volume2, VolumeX } from '@lucide/astro';
-import Buddy from '@/components/quest/Buddy.astro';
+import { ArrowRight, Check } from '@lucide/astro';
+import SoroStage from '@/components/quest/SoroStage.astro';
 import type { Chapter } from '@/lib/docs';
 
 interface Props {
@@ -16,51 +16,26 @@ const cheers = ['You did it!', 'What a finish!', 'Brilliant work!', 'So proud!']
 const cheer = cheers[number % cheers.length];
 ---
 
-<section
-  data-pagefind-ignore
-  aria-labelledby="chapter-end"
-  class="end"
-  data-chapter-end
-  data-cheer={cheer}
->
-  <span class="beam" aria-hidden="true" data-beam></span>
-  <button type="button" hidden aria-pressed="true" aria-label="Sound of SORO" class="group sound" data-sound>
-    <Volume2 size={20} class="hidden group-aria-pressed:block" aria-hidden="true" />
-    <VolumeX size={20} class="group-aria-pressed:hidden" aria-hidden="true" />
-  </button>
-  <div class="soro">
-    <span class="dust" aria-hidden="true" data-dust><i></i><i></i><i></i><i></i></span>
-    <div data-actor>
-      {/* The bubble goes where he goes. It changes all the time, so a screen reader gets one calm sentence below instead. */}
-      <p class="says" aria-hidden="true" data-speech><span data-line>{cheer}</span></p>
-      <div data-bend><Buddy tasks={['cheer']} mood="proud" class="w-full" /></div>
-    </div>
-  </div>
-
-  <div class="words">
+<SoroStage aria-labelledby="chapter-end" data-chapter-end cheer={cheer!}>
+  <Fragment slot="words">
     <p class="sr-only">Well done. You reached the end of Chapter {number}.</p>
-    <h2 id="chapter-end">{next ? 'Ready for the next one?' : 'You are up to date!'}</h2>
+    <h2 id="chapter-end" tabindex="-1">{next ? 'Ready for the next one?' : 'You are up to date!'}</h2>
     {next ? (
-      <p class="next"><strong>Chapter {next.entry.data.chapter}: {next.entry.data.title}</strong><br />{next.entry.data.description}</p>
+      <p><strong>Chapter {next.entry.data.chapter}: {next.entry.data.title}</strong><br />{next.entry.data.description}</p>
     ) : (
-      <p class="next">The next chapter is not published yet. The roadmap shows what is coming.</p>
+      <p>The next chapter is not published yet. The roadmap shows what is coming.</p>
     )}
-  </div>
-  <div class="keys">
-    <div class="go">
-      <a href={next?.href ?? '/roadmap'} rel={next && 'next'} class="game-key" data-go>
-        {next ? 'Next chapter' : 'See the roadmap'}
-        <ArrowRight size={18} stroke-width={2.6} aria-hidden="true" />
-      </a>
-      <svg class="hit" viewBox="0 0 30 50" aria-hidden="true" data-hit><path d="M17 14 8 3M12 25H1M17 36 8 47" fill="none" stroke="#ffb020" stroke-width="5" stroke-linecap="round"></path></svg>
-    </div>
-    <button type="button" hidden aria-pressed="false" class="group game-key quiet done" data-complete={chapter.entry.id}>
-      <Check size={18} stroke-width={3} class="hidden group-aria-pressed:block" aria-hidden="true" />
-      <span data-complete-label>Mark as complete</span>
-    </button>
-    <p role="status" class="status empty:hidden" data-complete-status></p>
-  </div>
-</section>
+  </Fragment>
+  <a slot="go" href={next?.href ?? '/roadmap'} rel={next && 'next'} class="game-key" data-go>
+    {next ? 'Next chapter' : 'See the roadmap'}
+    <ArrowRight size={18} stroke-width={2.6} aria-hidden="true" />
+  </a>
+  <button type="button" hidden aria-pressed="false" class="group game-key quiet more" data-complete={chapter.entry.id}>
+    <Check size={18} stroke-width={3} class="hidden group-aria-pressed:block" aria-hidden="true" />
+    <span data-complete-label>Mark as complete</span>
+  </button>
+  <p role="status" class="status empty:hidden" data-complete-status></p>
+</SoroStage>
 
 {
   previous && (
@@ -72,100 +47,10 @@ const cheer = cheers[number % cheers.length];
   )
 }
 
-<style>
-  .end {
-    position: relative;
-    isolation: isolate;
-    display: grid;
-    /* The text is above, and the row below is his stage: high enough for him, his bubble and the button he jumps on. */
-    grid-template: 'words words' auto 'soro keys' 280px / 120px minmax(0, 1fr);
-    column-gap: 32px;
-    margin-top: 2.5rem;
-    padding: 28px 28px 34px 32px;
-    overflow: clip;
-    border-radius: 24px;
-    background: var(--tint);
-    box-shadow: 0 6px 0 color-mix(in srgb, var(--ink) 30%, var(--tint));
-    color: var(--ink);
-  }
-
-  /* A flat stage light. It finds SORO first, and the button after that. */
-  .beam { position: absolute; z-index: -1; inset: 0 auto 0 0; width: 300px; background: rgb(255 255 255 / 0.5); clip-path: polygon(40% 0, 60% 0, 100% 100%, 0 100%); transform: translateX(-43px); transform-origin: 50% 0; }
-  :global([data-theme='dark']) .beam { background: rgb(255 255 255 / 0.06); }
-
-  .sound { position: absolute; z-index: 2; top: 10px; right: 10px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; }
-  .sound[hidden] { display: none; }
-  .sound:hover { background: rgb(255 255 255 / 0.4); }
-  :global([data-theme='dark']) .sound:hover { background: rgb(255 255 255 / 0.1); }
-  .sound:focus-visible { outline: 3px solid var(--accent); }
-
-  .soro { position: relative; z-index: 1; grid-area: soro; align-self: end; pointer-events: none; }
-  [data-actor] { position: relative; }
-  [data-bend] { transform-origin: 50% 96%; }
-  .dust { position: absolute; bottom: 0; left: 50%; }
-  .dust i { position: absolute; width: 14px; height: 14px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 25%, var(--tint)); opacity: 0; }
-
-  /* A small plate of brushed silver above his head, with engraved letters and a rivet at each end. The script keeps
-     it inside the box, with the tail on his head. */
-  .says {
-    position: absolute; z-index: 1; bottom: 117%; left: var(--left, -14px); width: max-content; white-space: nowrap; padding: 6px 17px 7px; border-radius: 11px;
-    background:
-      radial-gradient(circle at 8px 50%, #ffffff 0 0.8px, #8e99ab 1.6px 2.4px, transparent 3px),
-      radial-gradient(circle at calc(100% - 8px) 50%, #ffffff 0 0.8px, #8e99ab 1.6px 2.4px, transparent 3px),
-      repeating-linear-gradient(90deg, rgb(255 255 255 / 0.2) 0 1px, rgb(120 134 158 / 0.07) 1px 3px),
-      linear-gradient(#ffffff, #eef1f6 38%, #d3dae5 52%, #e9edf3 78%, #f8fafc);
-    box-shadow: inset 0 1px 0 #ffffff, inset 0 0 0 1px #a9b4c5, inset 0 -2px 1px rgb(110 125 150 / 0.35), 0 2px 0 #8a96aa, 0 5px 9px -3px rgb(20 35 70 / 0.35);
-    color: #3a4457; font-size: 0.8125rem; font-weight: 800; line-height: 1.35;
-    text-shadow: 0 1px 0 #ffffff, 0 -0.8px 0.6px rgb(18 28 52 / 0.55);
-    transform-origin: var(--tail, 60px) 100%;
-  }
-  .says::before { content: ''; position: absolute; top: calc(100% - 1px); left: calc(var(--tail, 60px) - 7px); width: 14px; height: 9px; background: linear-gradient(90deg, #a9b4c5, #f4f6f9 45%, #8a96aa); clip-path: polygon(0 0, 100% 0, 50% 100%); }
-  /* The 3D SORO carries the bubble on the tip of his antenna, measured from his middle. */
-  [data-solid] .says { bottom: calc(50% + 10px); }
-  .words { grid-area: words; }
-  @media (width < 40rem) { h2 { padding-right: 34px; } }
-  h2 { font-size: clamp(1.375rem, 3vw, 1.75rem); font-weight: 800; line-height: 1.2; letter-spacing: -0.03em; }
-  .next { margin-top: 6px; color: var(--text); font-size: 1rem; line-height: 1.5; }
-
-  .keys { grid-area: keys; align-self: end; display: flex; flex-wrap: wrap; gap: 12px 18px; }
-  .keys [hidden] { display: none; }
-  .go { position: relative; }
-  .hit { position: absolute; top: 0; right: calc(100% - 8px); width: 30px; height: 48px; opacity: 0; pointer-events: none; }
-  .status { position: absolute; right: 28px; bottom: 8px; font-size: 0.875rem; }
-
-  /* On a phone SORO works in the row of the button, with his words above him. */
-  @media (width < 40rem) {
-    .end { grid-template: 'words words' auto 'soro go' 236px 'done done' auto 'status status' auto / 92px minmax(0, 1fr); column-gap: 14px; padding: 24px 18px 26px; }
-    .keys { display: contents; }
-    .go { grid-area: go; align-self: end; }
-    .go .game-key { width: 100%; padding-inline: 0.75rem; }
-    .done { grid-area: done; margin-top: 20px; }
-    .status { position: static; grid-area: status; margin-top: 12px; }
-  }
-
-  /* SORO waits outside until the reader arrives. The script sets this only where motion is welcome. */
-  .end[data-away] [data-actor] { visibility: hidden; }
-  .end[data-away] .says { opacity: 0; }
-  .end[data-away] .beam { opacity: 0; }
-  @media (prefers-reduced-motion: no-preference) {
-    .says { transition: opacity 0.2s 0.7s, left 0.4s ease-out; }
-    .says::before { transition: left 0.4s ease-out; }
-    .beam { transition: transform 0.7s cubic-bezier(.5, 0, .2, 1), opacity 0.25s; }
-    .dust.puff i { animation: puff 0.55s ease-out; }
-    .dust i:nth-child(1) { --to: -74px; }
-    .dust i:nth-child(2) { --to: -46px; }
-    .dust i:nth-child(3) { --to: 34px; }
-    .dust i:nth-child(4) { --to: 60px; }
-  }
-  @keyframes puff { from { opacity: 0.9; transform: translateX(-7px) scale(0.6); } to { opacity: 0; transform: translate(var(--to), -16px) scale(1.5); } }
-  @media print { .beam, .soro, .says, .keys { display: none; } }
-</style>
-
 <script>
-  import { playFinale, type Finale } from '@/lib/finale';
-  import { say } from '@/lib/soro-voice';
   import { getCompleted, setCompleted } from '@/lib/progress';
-  import { chime, isSoundOn, setSound, unlock, unlockEarly } from '@/lib/robot-sound';
+  import { chime, isSoundOn, unlock } from '@/lib/robot-sound';
+  import { startScene } from '@/lib/stage';
 
   const box = document.querySelector<HTMLElement>('[data-chapter-end]')!;
   const button = box.querySelector<HTMLButtonElement>('[data-complete]')!;
@@ -185,36 +70,7 @@ const cheer = cheers[number % cheers.length];
   sync();
   button.hidden = false;
 
-  // The 3D SORO is fetched while the reader is still some way above the box. Without WebGL, or when the
-  // reader saves data, the drawn SORO plays the same scene.
-  let finale: Finale | undefined;
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    box.dataset.away = '';
-    new IntersectionObserver(async ([entry], observer) => {
-      if (!entry!.isIntersecting) return;
-      observer.disconnect();
-      const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
-      if (!connection?.saveData) {
-        const loading = import('@/lib/soro3d')
-          .then(({ bringToLife }) => bringToLife(box.querySelector<SVGElement>('[data-buddy]')!))
-          .catch(() => {});
-        await loading;
-      }
-      await unlockEarly();
-      finale = playFinale(box, praise);
-    }, { rootMargin: '1500px' }).observe(box);
-  }
-
-  // Browsers keep the page silent until the first click or key.
-  for (const type of ['click', 'keydown']) document.addEventListener(type, () => isSoundOn() && unlock(), { capture: true, once: true });
-  const sound = box.querySelector<HTMLButtonElement>('[data-sound]')!;
-  sound.setAttribute('aria-pressed', String(isSoundOn()));
-  sound.hidden = false;
-  sound.addEventListener('click', () => {
-    setSound(!isSoundOn());
-    sound.setAttribute('aria-pressed', String(isSoundOn()));
-    if (isSoundOn()) say('Hello!', 'happy');
-  });
+  const scene = startScene(box, praise);
 
   document.addEventListener('tesoro:progress', sync);
   button.addEventListener('click', () => {
@@ -224,7 +80,7 @@ const cheer = cheers[number % cheers.length];
     sync();
     if (!saved || !done) return;
     if (isSoundOn()) unlock();
-    if (finale) return finale.celebrate();
+    if (scene.celebrate()) return;
     box.querySelector('[data-line]')!.textContent = praise();
     chime();
   });

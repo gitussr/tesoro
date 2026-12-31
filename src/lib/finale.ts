@@ -6,6 +6,8 @@ import { say, sfx, type Sound } from './soro-voice';
 
 export interface Finale {
   celebrate(): void;
+  /** Plays the scene again, from the moment he rolls in. */
+  restart(): void;
 }
 
 interface Spot {
@@ -22,7 +24,7 @@ interface Pose {
   easing?: string;
 }
 
-export function playFinale(box: HTMLElement, praise: () => string): Finale {
+export function playFinale(box: HTMLElement, praise = () => 'Well done!'): Finale {
   const find = (name: string) =>
     box.querySelector<HTMLElement>(`[data-${name}]`)!;
 
@@ -34,15 +36,17 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
   const line = find('line');
   const beam = find('beam');
   const go = find('go');
-  const complete = find('complete');
+  /** Only the end of a chapter has this one. */
+  const complete = box.querySelector<HTMLElement>('[data-complete]');
   const hit = find('hit');
   const dust = find('dust');
   const home = actor.parentElement!;
-  const buttons = [go, complete];
+  /** On a low stage the words are beside him, not above him. */
+  const low = 'low' in box.dataset;
+  const words = box.querySelector<HTMLElement>('.words')!;
+  const buttons = complete ? [go, complete] : [go];
   const phone = matchMedia('(max-width: 639px)');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-
-  const cheer = box.dataset.cheer || 'You did it!';
 
   let at: Spot = { x: 0, y: 0 };
   let visible = false;
@@ -58,7 +62,7 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
   let hovered: HTMLElement | null = null;
   let focused: HTMLElement | null = null;
 
-  const done = () => complete.getAttribute('aria-pressed') === 'true';
+  const done = () => !complete || complete.getAttribute('aria-pressed') === 'true';
   /** The button that the reader aims at. A chapter that is complete needs no more help there. */
   const held = () => [focused, hovered].find((button) => button && !(button === complete && done()));
   const awake = () => visible && !document.hidden && box.isConnected;
@@ -102,8 +106,9 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
   function hang(spot: Spot) {
     const middle = home.offsetWidth / 2;
     const x = home.offsetLeft + spot.x;
-    const room = box.clientWidth - 16 - speech.offsetWidth - x;
-    const left = Math.max(16 - x, Math.min(middle - speech.offsetWidth * 0.4, room));
+    const edge = low ? words.offsetLeft - 4 : box.clientWidth - 16;
+    const room = edge - speech.offsetWidth - x;
+    const left = Math.max((low ? 8 : 16) - x, Math.min(middle - speech.offsetWidth * 0.4, room));
     speech.style.setProperty('--left', `${left}px`);
     speech.style.setProperty('--tail', `${middle - left}px`);
   }
@@ -245,10 +250,10 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
     light(home);
     play('roll');
     play('brake', 0.52);
-    act('happy', 'rest', cheer);
+    act('happy', 'rest', box.dataset.cheer || 'You did it!');
 
     await move(900,
-      { x: -240, turn: -10, easing: 'cubic-bezier(.2,.7,.4,1)' },
+      { x: -Math.max(240, home.offsetLeft + home.offsetWidth * 1.5), turn: -10, easing: 'cubic-bezier(.2,.7,.4,1)' },
       { x: 13, turn: 12, offset: .62 },
       { x: -5, turn: -5, offset: .82 },
       {},
@@ -260,15 +265,15 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
     await pause(1600);
   }
 
-  async function offerGem() {
+  async function offerGem(button: HTMLElement) {
     offered = true;
-    light(complete);
+    light(button);
     act('ready', 'rest', 'Grab your gem!', 4);
 
     if (phone.matches) {
       await jump(beside(6));
     } else {
-      await jump(above(complete), complete);
+      await jump(above(button), button);
     }
 
     act('happy', 'down', undefined, 3);
@@ -309,7 +314,7 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
 
   async function approach() {
     light(go);
-    act('ready', 'rest', 'Follow me!', 4);
+    act('ready', 'rest', box.dataset.nudge || 'Follow me!', 4);
     await jump(beside(3));
     travel = false;
   }
@@ -394,14 +399,15 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
 
   async function rest() {
     play('sigh');
-    act('oops', 'rest', 'One click, please!');
+    act('oops', 'rest', 'Click, please!');
     await move(700, {}, { size: [1.05, .93], turn: -3 }, {});
     await pause(900);
     act('happy', 'rest', undefined, 3);
     await pause(1600);
   }
 
-  const acts = [point, push, jumpOnTop, rest];
+  // A low stage has words right above the button, so he stays beside it.
+  const acts = low ? [point, push, rest] : [point, push, jumpOnTop, rest];
 
   async function encourage(target: HTMLElement) {
     const safe = beside(10);
@@ -456,8 +462,8 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
             await encourage(held()!);
           } else if (!entered) {
             await enter();
-          } else if (!offered && !done()) {
-            await offerGem();
+          } else if (complete && !offered && !done()) {
+            await offerGem(complete);
           } else if (travel) {
             await approach();
           } else {
@@ -581,6 +587,13 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
   reduced.addEventListener('change', refresh);
 
   return {
+    restart() {
+      entered = offered = party = hushed = false;
+      travel = true;
+      beat = 0;
+      box.dataset.away = '';
+      interrupt();
+    },
     celebrate() {
       party = true;
       offered = true;

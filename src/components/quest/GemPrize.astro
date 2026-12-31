@@ -1,0 +1,61 @@
+---
+/** The gems of a chapter, as a game shows them: one large gem in 3D, "× 2", and sparkles. `collect` in `@/lib/gem-prize` plays it. */
+interface Props {
+  total: number;
+}
+
+const { total } = Astro.props;
+---
+
+<p class="prize" data-prize>
+  <span class="gem" aria-hidden="true" data-gem>
+    {/* Drawn first. The 3D gem takes its place when it has arrived. */}
+    <svg viewBox="0 0 32 30" data-gem-drawing><path fill="#9dbdff" d="M7 1h18l-2.5 3.5h-13z"></path><path fill="#6c9bff" d="M7 1 1 10h4.5l4-5.5z"></path><path fill="#3f78f7" d="m25 1 6 9h-4.5l-4-5.5z"></path><path fill="#c9dbff" d="M9.5 4.5h13l4 5.5h-21z"></path><path fill="#16409f" d="M1 10l15 19L5.5 10z"></path><path fill="#0f2c7c" d="M31 10 16 29l10.5-19z"></path><path fill="#2f6bff" d="M5.5 10h21L16 29z"></path><path fill="#6c9bff" d="M5.5 10H16v19z"></path></svg>
+  </span>
+  <span class="stars" aria-hidden="true" data-stars>
+    {Array.from({ length: 6 }, () => <svg viewBox="0 0 24 24"><path d="M12 0c1.2 7.6 4.4 10.8 12 12-7.6 1.2-10.8 4.4-12 12-1.2-7.6-4.4-10.8-12-12 7.6-1.2 10.8-4.4 12-12Z"></path></svg>)}
+  </span>
+  <span class="times" aria-hidden="true">×</span>
+  <b><span data-gem-count>0</span><span class="sr-only"> of {total} gems collected</span></b>
+  <span class="plus" aria-hidden="true" data-plus>+1</span>
+</p>
+
+<style>
+  .prize { position: relative; display: flex; align-items: center; width: fit-content; color: var(--ink); line-height: 1; }
+  .gem { position: relative; width: 128px; height: 122px; margin: -8px 0 -4px -10px; }
+  .gem svg { width: 74%; height: 100%; margin-inline: auto; }
+  .times { margin-left: 8px; font-size: 2rem; font-weight: 800; }
+  b { min-width: 1.2ch; margin-left: 10px; font-size: 4rem; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .plus { position: absolute; right: -44px; top: 4px; padding: 5px 11px; border-radius: 99px; background: #ffd34d; box-shadow: 0 3px 0 #c98a00; color: #4a2f00; font-size: 1.125rem; font-weight: 800; opacity: 0; }
+
+  /* Sparkles around the gem, one after the other. */
+  .stars { position: absolute; inset: 0 auto 0 -10px; width: 128px; pointer-events: none; }
+  .stars svg { position: absolute; width: var(--size); height: var(--size); margin: calc(var(--size) / -2); fill: #ffc61a; stroke: #ffffff; stroke-width: 1.5; paint-order: stroke; opacity: 0; }
+  .stars svg:nth-child(1) { --size: 26px; left: 16%; top: 14%; }
+  .stars svg:nth-child(2) { --size: 18px; left: 92%; top: 24%; fill: #ffffff; stroke: #6c9bff; }
+  .stars svg:nth-child(3) { --size: 15px; left: 4%; top: 56%; fill: #ffffff; stroke: #6c9bff; }
+  .stars svg:nth-child(4) { --size: 22px; left: 82%; top: 78%; }
+  .stars svg:nth-child(5) { --size: 14px; left: 58%; top: 0; }
+  .stars svg:nth-child(6) { --size: 17px; left: 22%; top: 90%; fill: #ffffff; stroke: #6c9bff; }
+  @media (width < 40rem) {
+    .gem, .stars { width: 98px; }
+    .gem { height: 94px; }
+    b { font-size: 3rem; }
+    .times { font-size: 1.625rem; }
+    .plus { right: -34px; font-size: 1rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { .stars svg:nth-child(-n + 2) { opacity: 1; } }
+  @media (prefers-reduced-motion: no-preference) {
+    .stars svg { animation: twinkle 2.4s ease-in-out infinite; }
+    .stars svg:nth-child(2) { animation-delay: 0.9s; }
+    .stars svg:nth-child(3) { animation-delay: 1.7s; }
+    .stars svg:nth-child(4) { animation-delay: 0.45s; }
+    .stars svg:nth-child(5) { animation-delay: 1.3s; }
+    .stars svg:nth-child(6) { animation-delay: 2.1s; }
+  }
+  @keyframes twinkle {
+    0%, 45%, 100% { opacity: 0; transform: scale(0.1) rotate(-45deg); }
+    18% { opacity: 1; transform: none; }
+    30% { opacity: 1; transform: scale(0.85) rotate(12deg); }
+  }
+</style>

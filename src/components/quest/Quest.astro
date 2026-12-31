@@ -10,6 +10,8 @@ import type { MarkdownHeading } from 'astro';
 import { BookOpen, Bug, ChevronDown, Dumbbell, Flag, Gamepad2, Gem, Hammer, Layers, Library, Map, Swords, Volume2, VolumeX } from '@lucide/astro';
 import { levelColors, levelKind, levelNames, levelTitle } from '@/lib/quest';
 import World from './World.astro';
+import GemPrize from './GemPrize.astro';
+import SoroStage from './SoroStage.astro';
 import Buddy from './Buddy.astro';
 import PhaseBot from './PhaseBot.astro';
 
@@ -111,16 +113,15 @@ const icons = { mission: Flag, lesson: BookOpen, build: Hammer, bugs: Bug, pract
 
   <div class="prose levels" data-levels><slot /></div>
 
-  <section class="win" aria-labelledby="win-title" data-pagefind-ignore>
-    <div class="sparks" aria-hidden="true">{Array.from({ length: 14 }, (_, index) => <i style={`--n: ${index}`} />)}</div>
-    <Buddy tasks={['carry']} mood="happy" class="mx-auto w-32" />
-    <h2 id="win-title" tabindex="-1" class="text-3xl font-extrabold outline-none" data-win-title>Level cleared</h2>
-    <p class="text-lg font-bold" data-win-score></p>
-    <div class="flex flex-wrap justify-center gap-3">
-      <a href="#map" class="game-key" data-win-next>Next level</a>
-      <a href="#map" class="game-key quiet">Level map</a>
-    </div>
-  </section>
+  <SoroStage class="win" aria-labelledby="win-title" data-win data-low cheer="Nice work!" nudge="Keep going!">
+    <Fragment slot="words">
+      <h2 id="win-title" tabindex="-1" data-win-title>Level cleared</h2>
+      <p class="score empty:hidden" data-win-score></p>
+      <GemPrize total={levels.length} />
+    </Fragment>
+    <a slot="go" href="#map" class="game-key" data-go data-win-next>Next level</a>
+    <a href="#map" class="game-key quiet more">Level map</a>
+  </SoroStage>
 
   <div class="dock" data-pagefind-ignore>
     <Buddy tasks={['note', 'type', 'inspect']} class="w-14 flex-none" />
@@ -223,10 +224,21 @@ const icons = { mission: Flag, lesson: BookOpen, build: Hammer, bugs: Bug, pract
     .deck { display: grid; gap: 0.5rem; }
     .deck-tools { display: none; }
 
-    .win { position: relative; display: grid; gap: 1rem; padding: 2.5rem 1rem; border-radius: 16px; background: var(--sky); text-align: center; overflow: clip; }
-    .sparks i { --turn: calc(var(--n) * 26deg); position: absolute; left: 50%; top: 6.5rem; width: 16px; height: 14px; background: #2f6bff; clip-path: polygon(22% 0, 78% 0, 100% 38%, 50% 100%, 0 38%); opacity: 0; }
-    .sparks i:nth-child(3n) { background: #ffb84d; }
-    .sparks i:nth-child(3n + 1) { background: #9a4df0; }
+    /* The reward stands in the middle: SORO, and the way on beside him. */
+    .win.stage { grid-template: 'soro words' auto 'soro keys' auto / 120px minmax(0, 1fr); gap: 22px 26px; max-width: 45rem; margin: 0 auto; padding: 26px 26px 30px; }
+    /* He is taller than the words, so his bubble may rise above the card. Only the sides hide him when he rolls in. */
+    .win.stage { overflow: visible; overflow-x: clip; }
+    .win [data-beam] { display: none; }
+    .win .words { display: grid; gap: 12px; }
+    .win .words h2 { padding-right: 40px; }
+    .win .words .score { margin-top: -8px; font-size: 0.9375rem; }
+    .win .keys { flex-wrap: nowrap; align-items: end; }
+    .win .keys > .more { flex: none; }
+    @media (width < 40rem) {
+      .win.stage { grid-template: 'soro words' auto 'soro go' auto 'more more' auto / 88px minmax(0, 1fr); gap: 18px 16px; padding: 22px 16px 24px; }
+      .win .keys > .more { margin-top: 0; }
+      .win [data-speech] { padding-inline: 13px; font-size: 0.75rem; }
+    }
 
     .dock { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 0.75rem; margin: 1.5rem -1rem 0; padding: 0.5rem 1rem calc(0.5rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--card); }
     .say { flex: 1; min-width: 0; font-weight: 700; line-height: 1.3; }
@@ -242,9 +254,9 @@ const icons = { mission: Flag, lesson: BookOpen, build: Hammer, bugs: Bug, pract
       &:not([data-view]) .levels { visibility: hidden; height: 60vh; overflow: hidden; }
       &:not([data-view]) :is(.top, .dock, .win, .ending) { display: none; }
       &[data-view='cover'] :is(.top, .levels, .dock, .win, .ending) { display: none; }
+      &[data-view='end'] :is(.cover, .top, .levels, .dock, .win) { display: none; }
       &[data-view='level'] :is(.cover, .win, .ending) { display: none; }
-      &[data-view='win'] :is(.cover, .top, .levels, .dock) { display: none; }
-      &[data-view='win']:not([data-finished]) .ending { display: none; }
+      &[data-view='win'] :is(.cover, .top, .levels, .dock, .ending) { display: none; }
       .level:not([data-open]), .beat:not([data-open]), [data-wait] { display: none; }
       .level { min-height: calc(100dvh - 15rem); }
 
@@ -256,11 +268,11 @@ const icons = { mission: Flag, lesson: BookOpen, build: Hammer, bugs: Bug, pract
     }
   }
   [data-theme='dark'] .quest .deck details { box-shadow: 0 5px 0 #56491a, 0 10px 0 -3px var(--card), 0 14px 0 -3px var(--border) !important; }
-  /* The reward sits in the middle of the free space. */
+  /* The reward sits in the middle of the window, between the header and the bottom edge. The footer waits below. */
   @media screen {
-    html[data-quest='play']:has(.quest[data-view='win']) .page > :is(div, main) { flex: 1; }
-    html[data-quest='play']:has(.quest[data-view='win']) main { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; }
-    html[data-quest='play']:has(.quest[data-view='win']) article { width: 100%; }
+    html[data-quest='play']:has(.quest:is([data-view='win'], [data-view='end'])) .page > :is(div, main) { flex: 1 0 auto; min-height: calc(100dvh - var(--header) - 18px); }
+    html[data-quest='play']:has(.quest:is([data-view='win'], [data-view='end'])) main { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; }
+    html[data-quest='play']:has(.quest:is([data-view='win'], [data-view='end'])) article { width: 100%; }
   }
   html:not([data-quest='play']) .deck-count { display: none; }
   /* The bar above already says which level this is. */
@@ -278,23 +290,20 @@ const icons = { mission: Flag, lesson: BookOpen, build: Hammer, bugs: Bug, pract
     html[data-quest='play'] .quest .beat[data-fresh] { animation: beat-in 0.35s cubic-bezier(.3, 1.3, .5, 1); }
     html[data-quest='play'] .quest [data-fresh][data-code] pre { animation: print-out 0.6s steps(8); }
     .quest .wobble { animation: wobble 0.3s; }
-    .quest[data-view='win'] .sparks i { animation: spark 1.1s cubic-bezier(.15, .7, .4, 1) calc(var(--n) * 15ms) both; }
     .quest .deck details[data-current] { animation: deal 0.3s cubic-bezier(.3, 1.3, .5, 1); }
   }
   @keyframes beat-in { from { opacity: 0; transform: translateY(24px); } }
   @keyframes print-out { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
   @keyframes wobble { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
   @keyframes deal { from { opacity: 0; transform: translateX(40px) rotate(4deg); } }
-  @keyframes spark {
-    from { opacity: 1; transform: rotate(var(--turn)) translateY(-20px) scale(0.4); }
-    to { opacity: 0; transform: rotate(var(--turn)) translateY(-190px) scale(1.3); }
-  }
 </style>
 
 <script>
+  import { collect, prepare } from '@/lib/gem-prize';
   import { makeGuess } from '@/lib/guess';
   import { clearLevel, getCleared, levelKind, levelNames, levelTitle } from '@/lib/quest';
   import { getCompleted, setCompleted } from '@/lib/progress';
+  import { startScene } from '@/lib/stage';
   import { chime, click, isSoundOn, setSound, speak, unlock } from '@/lib/robot-sound';
 
   interface Level {
@@ -328,6 +337,10 @@ const icons = { mission: Flag, lesson: BookOpen, build: Hammer, bugs: Bug, pract
   const next = find<HTMLButtonElement>('[data-continue]');
   const buddy = quest.querySelector<SVGElement>('.dock [data-buddy]')!;
   const cleared = getCleared(id);
+  const ending = quest.querySelector<HTMLElement>('[data-chapter-end]');
+  const scene = startScene(find('[data-win]'));
+  const prize = find('[data-prize]');
+  const cheers = ['Nice work!', 'Well done!', 'Brilliant!', 'Level up!', 'Great job!'];
   const levels = build(find('[data-levels]'));
   let current = -1;
 
@@ -536,7 +549,7 @@ const icons = { mission: Flag, lesson: BookOpen, build: Hammer, bugs: Bug, pract
     else react('ready', { mission: 'Here is the plan.', lesson: '', build: 'Let us build!', bugs: 'Find the bug.', practice: 'Your turn!', boss: 'You can do this.', books: 'For curious minds.', cards: '' }[level.kind]);
   }
 
-  function view(name: 'cover' | 'level' | 'win') {
+  function view(name: 'cover' | 'level' | 'win' | 'end') {
     quest.dataset.view = name;
     // The list beside the page follows the level that is open.
     dispatchEvent(new Event('scroll'));
@@ -564,27 +577,31 @@ const icons = { mission: Flag, lesson: BookOpen, build: Hammer, bugs: Bug, pract
   }
 
   function win(level: Level) {
+    const fresh = !cleared.has(level.slug);
     clearLevel(id, level.slug);
     cleared.add(level.slug);
     const total = levels.filter(({ slug }) => cleared.has(slug)).length;
     const finished = total === levels.length;
     if (finished && quest.querySelector('[data-complete]') && !getCompleted().has(id)) setCompleted(id, true);
-    quest.toggleAttribute('data-finished', finished || current === levels.length - 1);
 
     find('[data-win-title]').textContent = finished ? 'Every gem is yours!' : `Level ${current + 1} cleared`;
-    const guesses = level.guesses ? `${level.right} of ${level.guesses} ${level.guesses === 1 ? 'guess' : 'guesses'} right. ` : '';
-    find('[data-win-score]').textContent = `${guesses}${total} of ${levels.length} gems collected.`;
-    const following = levels[current + 1] ?? levels.find(({ slug }) => !cleared.has(slug));
+    find('[data-win-score]').textContent = level.guesses ? `${level.right} of ${level.guesses} ${level.guesses === 1 ? 'guess' : 'guesses'} right.` : '';
+    // One way on at a time: the next level, or the end of the chapter after the last one.
     const link = find<HTMLAnchorElement>('[data-win-next]');
-    link.hidden = !following || finished;
-    if (following) {
-      link.href = `#${following.slug}`;
-      link.textContent = `Next: ${following.title}`;
-    }
+    const following = finished ? undefined : levels[current + 1];
+    link.href = following ? `#${following.slug}` : ending ? '#chapter-end' : '#map';
+    link.textContent = following ? `Next: ${following.title}` : ending ? 'Finish the chapter' : 'Back to the map';
+    const box = find('[data-win]');
+    box.dataset.cheer = finished ? 'You did it!' : cheers[current % cheers.length];
+    find('[data-win] [data-line]').textContent = box.dataset.cheer!;
+    scene.restart();
     paintMap();
     view('win');
-    chime();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) chime();
+    void collect(prize, total, fresh);
     scrollTo(0, 0);
+    // The last card may still be scrolling into view.
+    requestAnimationFrame(() => scrollTo(0, 0));
     find('[data-win-title]').focus({ preventScroll: true });
   }
 
@@ -605,6 +622,7 @@ const icons = { mission: Flag, lesson: BookOpen, build: Hammer, bugs: Bug, pract
   next.addEventListener('click', () => {
     const level = levels[current]!;
     const waiting = pending(level);
+    prepare(prize);
     if (waiting?.matches('.deck')) {
       waiting.dataset.done = '';
       react('ready', 'Come back any time.');
@@ -633,6 +651,10 @@ const icons = { mission: Flag, lesson: BookOpen, build: Hammer, bugs: Bug, pract
     if (index >= 0) {
       open(index, target!);
       if (!first) target!.closest<HTMLElement>('h2')?.focus({ preventScroll: true });
+    } else if (hash === 'chapter-end') {
+      view('end');
+      scrollTo(0, 0);
+      target!.focus({ preventScroll: true });
     } else if (first || !hash || hash === 'map') {
       current = -1;
       paintMap();
