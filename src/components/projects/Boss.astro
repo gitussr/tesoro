@@ -1,0 +1,75 @@
+---
+/**
+ * The boss of a chapter: a small monster robot. The number decides its colour, body, eyes, headgear and mouth, so every
+ * chapter has a different one. Inside `[data-beaten]` it is asleep.
+ */
+interface Props {
+  seed: number;
+  class?: string;
+}
+
+const { seed, class: className } = Astro.props;
+const colors = [
+  ['#8b3fe0', '#5a2399'], ['#f0529c', '#b32568'], ['#f5802f', '#b8500f'], ['#2fae62', '#1a743e'], ['#e8443f', '#a31f1f'], ['#12b5cf', '#0a7d92'], ['#6b7c93', '#435166'],
+];
+const [main, side] = colors[seed % colors.length]!;
+const body = seed % 4;
+const eyes = seed % 3;
+const gear = (seed + Math.floor(seed / 4)) % 4;
+const mouth = (seed + Math.floor(seed / 3)) % 3;
+---
+
+<svg viewBox="0 0 80 84" class:list={['boss', className]} style={`--main: ${main}; --side: ${side}; --wait: ${(seed % 7) * -0.43}s`} aria-hidden="true">
+  <ellipse cx="40" cy="80" rx="25" ry="3" opacity=".16"></ellipse>
+  <g class="bob">
+    {gear === 0 && <path class="horn" d="M20 26C9 24 8 14 10 7c4 7 9 8 16 11zM60 26c11-2 12-12 10-19-4 7-9 8-16 11z" />}
+    {gear === 1 && <><path class="wire" d="M28 22 22 9M52 22l6-13" /><circle cx="22" cy="8" r="4.5" fill="#ffc61a" /><circle cx="58" cy="8" r="4.5" fill="#ffc61a" /></>}
+    {gear === 2 && <path class="horn" d="m22 23 5-14 6 11 7-15 7 15 6-11 5 14z" />}
+    {gear === 3 && <path fill="#ffc61a" stroke="#c98a00" stroke-width="2" stroke-linejoin="round" d="m25 21-3-14 10 6 8-10 8 10 10-6-3 14z" />}
+
+    {body === 0 && <><path class="side" d="M12 44a28 27 0 0 1 56 0v32l-9-6-9 6-10-6-10 6-9-6-9 6z" /><path class="main" d="M12 41a28 26 0 0 1 56 0v29l-9-6-9 6-10-6-10 6-9-6-9 6z" /></>}
+    {body === 1 && <><path class="leg" d="M28 68v9M52 68v9" /><rect class="side" x="12" y="20" width="56" height="54" rx="15" /><rect class="main" x="12" y="17" width="56" height="52" rx="15" /></>}
+    {body === 2 && <><path class="leg" d="M30 68v9M50 68v9" /><circle class="side" cx="40" cy="47" r="28" /><circle class="main" cx="40" cy="44" r="27" /></>}
+    {body === 3 && <><path class="leg" d="M24 70v7M40 70v7M56 70v7" /><path class="side" d="M22 20h36a8 8 0 0 1 8 7l5 38a9 9 0 0 1-9 9H18a9 9 0 0 1-9-9l5-38a8 8 0 0 1 8-7z" /><path class="main" d="M22 17h36a8 8 0 0 1 8 7l5 36a9 9 0 0 1-9 10H18a9 9 0 0 1-9-10l5-36a8 8 0 0 1 8-7z" /></>}
+    <path class="shine" d="M22 32c2-6 6-9 12-10" />
+
+    <g class="awake">
+      {eyes === 0 && <><circle class="white" cx="40" cy="38" r="12" /><circle class="pupil" cx="40" cy="39" r="5.5" /><path class="lid" d="M26 27q14-4 28 0l-2 6q-12-4-24 0z" /></>}
+      {eyes === 1 && <><circle class="white" cx="29" cy="39" r="8" /><circle class="white" cx="51" cy="39" r="8" /><circle class="pupil" cx="31" cy="40" r="3.6" /><circle class="pupil" cx="49" cy="40" r="3.6" /><path class="brow" d="m20 28 15 6M60 28l-15 6" /></>}
+      {eyes === 2 && <><circle class="white" cx="25" cy="41" r="6" /><circle class="white" cx="40" cy="35" r="7.5" /><circle class="white" cx="55" cy="41" r="6" /><circle class="pupil" cx="26" cy="42" r="2.8" /><circle class="pupil" cx="40" cy="36" r="3.4" /><circle class="pupil" cx="54" cy="42" r="2.8" /></>}
+    </g>
+    <path class="asleep" d="m24 35 9 8m0-8-9 8M47 35l9 8m0-8-9 8" />
+
+    {mouth === 0 && <><path class="mouth" d="M25 54h30q-2 12-15 12T25 54z" /><path class="white" d="m29 54 4 6 4-6zM43 54l4 6 4-6z" /></>}
+    {mouth === 1 && <path class="zip" d="m25 59 5-4 5 5 5-5 5 5 5-5 5 4" />}
+    {mouth === 2 && <><rect class="mouth" x="24" y="53" width="32" height="11" rx="5.5" /><path class="tooth" d="M32 53v11M40 53v11M48 53v11M24 58.5h32" /></>}
+  </g>
+</svg>
+
+<style>
+  .main { fill: var(--main); }
+  .side { fill: var(--side); }
+  .horn { fill: #fff3d6; stroke: #d8b46a; stroke-width: 2; stroke-linejoin: round; }
+  .wire, .leg { fill: none; stroke: var(--side); stroke-width: 4; stroke-linecap: round; }
+  .leg { stroke-width: 8; }
+  .shine { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; opacity: 0.45; }
+  .white { fill: #fff; }
+  .pupil { fill: #161a2b; }
+  .lid { fill: var(--side); }
+  .brow, .zip, .asleep { fill: none; stroke: #161a2b; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+  .mouth { fill: #161a2b; }
+  .tooth { fill: none; stroke: #fff; stroke-width: 2.5; }
+  .asleep { visibility: hidden; }
+  :global([data-beaten]) .awake { visibility: hidden; }
+  :global([data-beaten]) .asleep { visibility: visible; }
+  :global([data-beaten]) .boss { rotate: -7deg; opacity: 0.75; }
+  @media (prefers-reduced-motion: no-preference) {
+    .bob { transform-origin: 40px 78px; animation: bob 1.9s ease-in-out var(--wait) infinite alternate; }
+    .pupil { animation: look 4.6s ease-in-out var(--wait) infinite; }
+    .awake { transform-origin: 40px 39px; animation: blink 4.1s var(--wait) infinite; }
+    :global([data-beaten]) .bob { animation-duration: 4s; }
+  }
+  @keyframes bob { from { transform: scale(1.03, 0.96); } to { transform: translateY(-3px) scale(0.98, 1.03); } }
+  @keyframes look { 0%, 40%, 100% { transform: none; } 50%, 65% { transform: translateX(-2.5px); } 75%, 90% { transform: translateX(2.5px); } }
+  @keyframes blink { 0%, 94%, 100% { transform: none; } 97% { transform: scaleY(0.1); } }
+</style>

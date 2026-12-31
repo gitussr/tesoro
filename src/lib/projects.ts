@@ -3,12 +3,13 @@ import { getChapters, type Chapter } from '@/lib/docs';
 
 export interface Section {
   title: string;
+  slug: string;
   href: string;
 }
 
 export interface ChapterProjects {
   chapter: Chapter;
-  projects: (Section & { summary: string; uses: string })[];
+  projects: (Section & { summary: string; uses: string; icon: string })[];
   challenges: Section[];
 }
 
@@ -41,7 +42,8 @@ export async function getProjects(): Promise<ChapterProjects[]> {
         const section = `${chapter.entry.id}#${slug}`;
         const match = entries.find(({ data }) => data.section === section);
         if (!match) throw new Error(`"${section}" is missing from src/content/projects/projects.yaml.`);
-        return { title, href, summary: match.data.summary, uses: match.data.uses };
+        const { summary, uses, icon } = match.data;
+        return { title, slug, href, summary, uses, icon };
       });
       return { chapter, projects, challenges: find('Challenge') };
     }),

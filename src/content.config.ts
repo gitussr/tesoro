@@ -42,6 +42,7 @@ const projects = defineCollection({
     section: z.string(),
     summary: z.string().max(140),
     uses: z.string().max(60),
+    icon: z.string(),
   }),
 });
 

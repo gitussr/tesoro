@@ -5,6 +5,7 @@
 #              The title comes from the heading, for example "7.12 Project: a student manager".
 #   summary:   What the learner builds, in one sentence.
 #   uses:      Two or three topics.
+#   icon:      Its picture, one of the names in src/components/projects/AppIcon.astro.
 #
 # A challenge ("7.15 Challenge: ...") needs no entry. The page finds it in the chapter.
 # The build fails if a section does not exist, or if a chapter has a project that is not listed here.
@@ -13,148 +14,178 @@ student-result-checker:
   section: phase-01/introduction-to-programming/conditions-and-loops#320-project-student-result-checker
   summary: Ask for the marks in three subjects, then print the total, the average, the grade and whether the student passed.
   uses: Input, conditions
+  icon: ClipboardCheck
 
 number-analysis:
   section: phase-01/introduction-to-programming/conditions-and-loops#321-project-number-analysis
   summary: Go through the numbers from 1 to 20 once and collect four results on the way.
   uses: Loops, running totals
+  icon: Hash
 
 student-records:
   section: phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#423-project-student-records
   summary: Keep a list of students, add one, search by name and work out the average mark.
   uses: Lists, dictionaries
+  icon: GraduationCap
 
 contact-book:
   section: phase-01/introduction-to-programming/lists-tuples-sets-and-dictionaries#424-project-contact-book
   summary: Store names and phone numbers behind a menu that repeats until the user leaves.
   uses: Dictionaries, menus
+  icon: BookUser
 
 calculator:
   section: phase-01/introduction-to-programming/functions#517-project-calculator
   summary: Add, subtract, multiply and divide, with a clear message for a division by zero.
   uses: Functions, dictionaries
+  icon: Calculator
 
 grade-calculator:
   section: phase-01/introduction-to-programming/functions#518-project-grade-calculator
   summary: Rebuild the result checker from Chapter 3 so that each function does one job.
   uses: Functions, return values
+  icon: Award
 
 student-manager-package:
   section: phase-01/intermediate-python/modules-and-packages#618-project-student-manager-package
   summary: Split a student manager into a package, so that only one file talks to the user.
   uses: Modules, packages
+  icon: Package
 
 student-manager-files:
   section: phase-01/intermediate-python/files-and-persistence#712-project-a-student-manager-that-remembers
   summary: Save the students to a file, so that they are still there the next time you start the program.
   uses: Files, JSON
+  icon: Save
 
 marks-report:
   section: phase-01/intermediate-python/errors-and-exceptions#815-project-a-marks-report
   summary: Read a file of marks and report the average, or tell the teacher exactly which mark is wrong.
   uses: Exceptions, checking input
+  icon: FileWarning
 
 student-manager-classes:
   section: phase-01/intermediate-python/classes-and-objects#914-project-a-student-manager-with-classes
   summary: Rebuild the student manager with classes, so that a deleted ID is never given to someone else.
   uses: Classes, objects
+  icon: Shapes
 
 typed-results-report:
   section: phase-01/advanced-python/type-hints#1013-project-a-report-of-student-results
   summary: Print a pass or fail line for each student, and let a type checker find the mark that the program forgets.
   uses: Type hints, type checkers
+  icon: BadgeCheck
 
 large-results-file:
   section: phase-01/advanced-python/iterators-and-generators#1114-project-a-report-on-a-large-file-of-results
   summary: Read results one line at a time, skip the damaged records and tell the reader where they are.
   uses: Generators, JSON Lines
+  icon: Files
 
 student-results-tools:
   section: phase-01/advanced-python/decorators#1215-project-tools-for-student-results
   summary: Give two tools the same logging and retries without repeating the code in each of them.
   uses: Decorators, logging
+  icon: Wrench
 
 student-feedback:
   section: phase-01/advanced-python/async-code#1315-project-feedback-for-each-student
   summary: Ask a simulated model service for several comments at once, with a time limit and a second attempt.
   uses: Async code, timeouts
+  icon: MessagesSquare
 
 file-or-pipe-report:
   section: phase-01/developer-tools/the-terminal#1414-project-a-report-from-a-file-or-a-pipe
   summary: Write one command that reads marks from a file or straight from another program.
   uses: argparse, pipes
+  icon: SquareTerminal
 
 did-rahul-improve:
   section: phase-01/developer-tools/git#1515-project-did-rahul-improve
   summary: Add two features on separate branches, settle a conflict, undo a mistake and check a fresh copy.
   uses: Branches, merging, undoing
+  icon: GitMerge
 
 results-you-can-trust:
   section: phase-01/developer-tools/testing-with-pytest#1614-project-results-you-can-trust
   summary: Build a module for grades and reports, with tests on both sides of every boundary.
   uses: pytest, fixtures
+  icon: FlaskConical
 
 prompt-shelf:
   section: phase-01/developer-tools/packaging-a-python-project#1715-project-a-shelf-of-prompts
   summary: Keep prompts for a language model in text files, then package the tool so that any program can use it.
   uses: Packaging, a command of your own
+  icon: LibraryBig
 
 help-desk-search:
   section: phase-02/mathematics-for-ai/vectors#1812-project-semantic-search-for-the-help-desk
   summary: Find the saved answer closest in meaning to a new question, and say so when none is close enough.
   uses: Vectors, cosine similarity
+  icon: Search
 
 batch-search:
   section: phase-02/mathematics-for-ai/matrices#1913-project-batch-search-for-the-help-desk
   summary: Score a whole batch of questions with one matrix product, and prove that it gives the same answers as the loop.
   uses: Matrices, top-k search
+  icon: Grid3x3
 
 ticket-model:
   section: phase-02/mathematics-for-ai/derivatives-and-gradients#2013-project-fit-the-ticket-model
   summary: Train a two-parameter model with gradient descent, and check it against numerical gradients and an exact formula.
   uses: Gradients, gradient descent
+  icon: Mountain
 
 next-word-sampler:
   section: phase-02/mathematics-for-ai/probability#2113-project-build-a-next-word-sampler
   summary: Build a tiny language model from word counts, generate text with a temperature, and score sentences.
   uses: Conditional probability, softmax, sampling
+  icon: Dices
 
 vector-index:
   section: phase-02/data-science-with-python/numpy#2215-project-a-vector-search-index
   summary: Build a search index in NumPy that ranks saved vectors, handles ties, and is tested against plain Python.
   uses: NumPy, cosine similarity, pytest
+  icon: Radar
 
 ticket-report:
   section: phase-02/data-science-with-python/pandas#2315-project-a-monthly-ticket-report
   summary: Turn two CSV files into a monthly report by team, with checked inputs and proof that the join kept the total.
   uses: pandas, groupby, merge, pytest
+  icon: Table2
 
 ticket-cleaner:
   section: phase-02/data-science-with-python/cleaning-data#2414-project-clean-a-ticket-export
   summary: Clean a messy ticket export, set bad rows aside with a reason, and prove that every row is accounted for.
   uses: pandas, validation, pytest
+  icon: Brush
 
 chart-report:
   section: phase-02/data-science-with-python/visualization#2514-project-a-ticket-report
   summary: Write a report that draws its own four charts, describes them in words, and is tested without looking at pixels.
   uses: Matplotlib, pandas, pytest
+  icon: ChartColumn
 
 time-predictor:
   section: phase-02/machine-learning-fundamentals/regression#2616-project-a-resolution-time-predictor
   summary: Predict how long a ticket will take, beat a simple guess, and give a range that is checked on later tickets.
   uses: scikit-learn, pandas, pytest
+  icon: Timer
 
 ticket-classifier:
   section: phase-02/machine-learning-fundamentals/classification#2715-project-an-urgent-ticket-classifier
   summary: Mark new tickets as urgent or routine, weigh the cost of each mistake, and ask a person when unsure.
   uses: scikit-learn, pandas, pytest
+  icon: Siren
 
 overfitting-detective:
   section: phase-02/machine-learning-fundamentals/overfitting#2815-project-an-overfitting-detective
   summary: Compare models of rising complexity, name each one underfit, reasonable or overfit, and pick the simplest good one.
   uses: scikit-learn, pandas, pytest
+  icon: ScanSearch
 
 metric-report-card:
   section: phase-02/machine-learning-fundamentals/metrics#2915-project-a-metric-report-card
   summary: Compare two models on the same tickets, put an interval around the difference, and print ship, keep or not enough evidence.
   uses: scikit-learn, pandas, pytest
+  icon: Scale

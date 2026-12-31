@@ -1,0 +1,44 @@
+---
+/** A project as an app: a raised, coloured tile with its picture. The name comes from `icon` in projects.yaml. */
+import {
+  Award, BadgeCheck, BookUser, Brush, Calculator, ChartColumn, ClipboardCheck, Dices,
+  FileWarning, Files, FlaskConical, GitMerge, GraduationCap, Grid3x3, Hash, History, LibraryBig,
+  MessagesSquare, Mountain, Package, Radar, Save, Scale, ScanSearch, Search,
+  Shapes, Siren, SquareTerminal, Table2, Timer, Wrench,
+} from '@lucide/astro';
+
+interface Props {
+  name: string;
+  /** Any number. It chooses the colour. */
+  hue: number;
+  class?: string;
+}
+
+const icons: Record<string, typeof Award> = {
+  Award, BadgeCheck, BookUser, Brush, Calculator, ChartColumn, ClipboardCheck, Dices,
+  FileWarning, Files, FlaskConical, GitMerge, GraduationCap, Grid3x3, Hash, History, LibraryBig,
+  MessagesSquare, Mountain, Package, Radar, Save, Scale, ScanSearch, Search,
+  Shapes, Siren, SquareTerminal, Table2, Timer, Wrench,
+};
+/** The face and the edge of the tile. White passes on every face. */
+const colors = [
+  ['#2f6bff', '#1a47b0'], ['#d9611a', '#94390a'], ['#1f8f4e', '#12592f'], ['#d93682', '#94205a'], ['#8b3fe0', '#5a2399'], ['#0a87a0', '#065a6c'], ['#d63c37', '#8f1f1f'],
+];
+
+const { name, hue, class: className } = Astro.props;
+const Icon = icons[name];
+if (!Icon) throw new Error(`"${name}" in projects.yaml is not an icon of AppIcon.astro.`);
+const [face, edge] = colors[hue % colors.length]!;
+---
+
+<span class:list={['app', className]} style={`--face: ${face}; --edge: ${edge}`} aria-hidden="true"><Icon size={30} stroke-width={2.3} /></span>
+
+<style>
+  .app {
+    display: grid; flex: none; place-items: center; width: 60px; height: 58px; border-radius: 17px;
+    background: linear-gradient(155deg, color-mix(in srgb, var(--face) 78%, white), var(--face) 58%);
+    box-shadow: inset 0 2px 1px rgb(255 255 255 / 0.45), inset 0 -2px 2px rgb(0 0 0 / 0.12), 0 5px 0 var(--edge);
+    color: #fff;
+  }
+  .app :global(svg) { filter: drop-shadow(0 2px 0 rgb(0 0 0 / 0.22)); }
+</style>

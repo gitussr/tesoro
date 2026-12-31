@@ -1,6 +1,8 @@
 ---
-import { Hammer, Lock, Swords } from '@lucide/astro';
-import DoneMark from '@/components/common/DoneMark.astro';
+/** The workshop: every guided build is an app on a shelf, and every challenge is a boss that guards its chapter. */
+import { ArrowRight, Hammer, Lock, Swords } from '@lucide/astro';
+import AppIcon from '@/components/projects/AppIcon.astro';
+import Boss from '@/components/projects/Boss.astro';
 import { pad, phases } from '@/config/curriculum';
 import PhaseBot from '@/components/quest/PhaseBot.astro';
 import Buddy from '@/components/quest/Buddy.astro';
@@ -8,58 +10,75 @@ import BaseLayout from '@/layouts/BaseLayout.astro';
 import { getProjects } from '@/lib/projects';
 
 const groups = await getProjects();
-const total = groups.reduce((sum, { projects }) => sum + projects.length, 0);
-const challenges = groups.reduce((sum, { challenges }) => sum + challenges.length, 0);
+const builds = groups.flatMap(({ projects }) => projects);
+const bosses = groups.flatMap(({ challenges }) => challenges);
 const ready = phases.filter((phase) => groups.some(({ chapter }) => chapter.phase === phase));
 ---
 
 <BaseLayout
   title="Projects"
-  description={`${total} guided projects and ${challenges} challenges from the published chapters, and the nine larger projects that end each phase.`}
+  description={`${builds.length} guided projects and ${bosses.length} challenges from the published chapters, and the nine larger projects that end each phase.`}
 >
   <main data-pagefind-body id="main" tabindex="-1" class="wide pb-12 outline-none">
-    <header class="mt-4 flex items-center gap-4 rounded-2xl bg-[var(--sky)] p-4">
-      <Buddy tasks={['fix', 'type', 'carry']} mood="happy" class="w-20 flex-none" />
-      <div>
+    <header class="hero">
+      <Buddy tasks={['fix', 'type', 'carry']} mood="happy" class="soro" />
+      <div class="min-w-0">
         <h1 class="text-3xl font-extrabold">Projects</h1>
-        <p class="mt-1 text-lg font-semibold">
-          {total} guided builds, and {challenges} boss challenges you solve alone.
-        </p>
+        <p class="mt-1 text-lg font-semibold">Build an app. Then beat the boss.</p>
+        <ul class="score" data-pagefind-ignore>
+          <li><Hammer size={18} aria-hidden="true" /><span><b data-built>0</b>/{builds.length} built</span></li>
+          <li><Swords size={18} aria-hidden="true" /><span><b data-won>0</b>/{bosses.length} bosses beaten</span></li>
+        </ul>
+        <a href={builds[0]!.href} class="game-key next" data-next data-pagefind-ignore>
+          <span><span data-next-label>Start with</span>: <span data-next-title>{builds[0]!.title}</span></span><ArrowRight size={18} stroke-width={2.6} aria-hidden="true" />
+        </a>
       </div>
+      <div class="gang" aria-hidden="true">{[3, 16, 12, 11].map((seed) => <Boss seed={seed} />)}</div>
     </header>
 
     {
       ready.map((phase) => (
-        <section aria-labelledby={`${phase.slug}-projects`} data-phase={phase.number} class="mt-8">
-          <h2 id={`${phase.slug}-projects`} class="flex items-center gap-3 text-2xl font-extrabold">
-            <span class="phase-badge" aria-hidden="true">{pad(phase.number)}</span>
-            <span><span class="sr-only">Phase {pad(phase.number)}: </span>{phase.title}</span>
-          </h2>
+        <section aria-labelledby={`${phase.slug}-projects`} data-phase={phase.number} class="world">
+          <header>
+            <PhaseBot phase={phase.number} class="w-16 flex-none" />
+            <div>
+              <p class="font-bold">World {phase.number}</p>
+              <h2 id={`${phase.slug}-projects`} class="text-2xl font-extrabold">{phase.title}</h2>
+            </div>
+          </header>
 
           {phase.modules.map((module) => {
             const items = groups.filter(({ chapter }) => chapter.module === module);
             return items.length > 0 && (
               <>
-                <h3 class="mt-6 text-lg font-bold">{module.title}</h3>
-                <ul class="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {items.map(({ chapter, projects, challenges }) => (
-                    <>
-                      {projects.map(({ title, href, summary, uses }) => (
-                        <li class="quest-card" data-chapter-id={chapter.entry.id}>
-                          <p class="tag"><Hammer size={16} aria-hidden="true" />Build, Chapter {chapter.entry.data.chapter} <DoneMark /></p>
-                          <h4 class="text-lg font-extrabold"><a href={href}>{title}</a></h4>
-                          <p>{summary}</p>
-                          <p class="mt-auto pt-1 text-sm font-bold">{uses}</p>
-                        </li>
-                      ))}
-                      {challenges.map(({ title, href }) => (
-                        <li class="quest-card boss" data-chapter-id={chapter.entry.id}>
-                          <p class="tag"><Swords size={16} aria-hidden="true" />Boss, Chapter {chapter.entry.data.chapter} <DoneMark /></p>
-                          <h4 class="text-lg font-extrabold"><a href={href}>{title}</a></h4>
-                        </li>
-                      ))}
-                    </>
-                  ))}
+                <h3>{module.title}</h3>
+                <ul class="shelf" style={`--columns: ${Math.max(3, Math.min(4, items.length))}`}>
+                  {items.map(({ chapter, projects, challenges }) => {
+                    const { chapter: number } = chapter.entry.data;
+                    return (
+                      <li class="card" data-quest={chapter.entry.id}>
+                        <p class="chapter">Chapter {number}</p>
+                        {projects.map((project, index) => (
+                          <article class="build" data-level={project.slug} data-title={project.title}>
+                            <AppIcon name={project.icon} hue={number * 3 + index * 2} class="tile" />
+                            <h4><a href={project.href}><span class="sr-only">Build: </span>{project.title}</a></h4>
+                            <p>{project.summary}</p>
+                            <span class="stamp" data-pagefind-ignore>Built</span>
+                          </article>
+                        ))}
+                        {challenges.map(({ title, slug, href }) => (
+                          <article class="arena" data-level={slug} data-boss>
+                            <Boss seed={number} class="monster" />
+                            <div>
+                              <p class="kind">Boss</p>
+                              <h4><a href={href}>{title}</a></h4>
+                            </div>
+                            <span class="stamp" data-pagefind-ignore>Beaten</span>
+                          </article>
+                        ))}
+                      </li>
+                    );
+                  })}
                 </ul>
               </>
             );
@@ -69,14 +88,16 @@ const ready = phases.filter((phase) => groups.some(({ chapter }) => chapter.phas
     }
 
     <section aria-labelledby="phase-projects" class="mt-10">
-      <h2 id="phase-projects" class="text-2xl font-extrabold">Still locked: one big build per phase</h2>
+      <h2 id="phase-projects" class="text-2xl font-extrabold">Still locked: one big build per world</h2>
       <ol class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {
           phases.map((phase) => (
-            <li data-phase={phase.number} class="quest-card locked">
-              <PhaseBot phase={phase.number} class="w-20 self-center" />
-              <p class="tag"><Lock size={16} aria-hidden="true" />Phase {pad(phase.number)}, planned</p>
-              <h3 class="font-extrabold"><a href={`/roadmap#${phase.slug}`}>{phase.project}</a></h3>
+            <li data-phase={phase.number} class="locked">
+              <PhaseBot phase={phase.number} class="w-16 flex-none" />
+              <div>
+                <p class="kind"><Lock size={14} aria-hidden="true" />World {pad(phase.number)}, planned</p>
+                <h3><a href={`/roadmap#${phase.slug}`}>{phase.project}</a></h3>
+              </div>
             </li>
           ))
         }
@@ -86,15 +107,92 @@ const ready = phases.filter((phase) => groups.some(({ chapter }) => chapter.phas
 </BaseLayout>
 
 <style>
-  .quest-card { --face: #ffe3a6; --side: #dba23c; --on: #4d3200; position: relative; display: flex; flex-direction: column; gap: 0.375rem; padding: 1rem; border-radius: 14px; background: var(--face); box-shadow: 0 5px 0 var(--side); color: var(--on); }
-  .boss { --face: #7a30cc; --side: #4f1b8c; --on: #ffffff; }
-  .locked { --face: var(--tint); --side: color-mix(in srgb, var(--ink) 30%, var(--tint)); --on: var(--ink); }
-  .tag { display: flex; align-items: center; gap: 0.375rem; font-size: var(--text-sm); font-weight: 700; }
-  /* The whole card is the link. */
-  a::after { content: ''; position: absolute; inset: 0; border-radius: 14px; }
-  .quest-card:hover { transform: translateY(-3px); box-shadow: 0 8px 0 var(--side); }
-  .quest-card:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--side); }
-  .quest-card:has(:focus-visible) { outline: 3px solid var(--accent); outline-offset: 3px; }
-  .quest-card :global([data-done-mark]) { color: inherit; }
-  @media (prefers-reduced-motion: no-preference) { .quest-card { transition: transform 0.12s, box-shadow 0.12s; } }
+  .hero { position: relative; display: flex; align-items: center; gap: 1.5rem; margin-top: 1rem; padding: 1.25rem 1.5rem 1.5rem; overflow: clip; border-radius: 24px; background: var(--sky); box-shadow: 0 6px 0 color-mix(in srgb, #0e6580 24%, var(--sky)); }
+  .hero :global(.soro) { flex: none; width: 8.5rem; }
+  .score { display: flex; flex-wrap: wrap; gap: 0.625rem; margin-block: 0.875rem 1.125rem; }
+  .score li { display: flex; align-items: center; gap: 0.5rem; min-height: 38px; padding-inline: 0.875rem; border-radius: 12px; background: var(--card); box-shadow: 0 3px 0 color-mix(in srgb, #0e6580 24%, var(--sky)); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .score b { font-size: 1.125rem; font-weight: 800; }
+  .next { max-width: 100%; }
+  .gang { display: flex; align-self: flex-end; gap: 0.25rem; margin-left: auto; }
+  .gang :global(svg) { width: 5.25rem; }
+  .gang :global(svg:nth-child(even)) { width: 6.5rem; align-self: flex-end; }
+
+  .world { margin-top: 1.75rem; padding: 1.25rem 1.25rem 1.625rem; border-radius: 24px; background: var(--tint); box-shadow: 0 6px 0 color-mix(in srgb, var(--ink) 30%, var(--tint)); }
+  .world > header { display: flex; align-items: center; gap: 0.875rem; color: var(--ink); }
+  .world h3 { margin-top: 1.25rem; font-size: 1.0625rem; font-weight: 800; }
+  .shelf { display: grid; gap: 1.125rem 1rem; margin-top: 0.75rem; }
+  @media (width >= 40rem) { .shelf { grid-template-columns: 1fr 1fr; } }
+  @media (width >= 64rem) { .shelf { grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); } }
+
+  /* One chapter: its apps above, and the boss at the door below. */
+  .card { display: flex; flex-direction: column; border-radius: 20px; background: var(--card); box-shadow: 0 5px 0 color-mix(in srgb, var(--ink) 34%, var(--tint)); }
+  .chapter { padding: 0.875rem 1rem 0; color: var(--muted); font-size: var(--text-sm); font-weight: 700; }
+  .build { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.75rem 0.875rem; margin: 0.375rem; padding: 0.5rem 0.625rem 0.75rem; border-radius: 16px; }
+  h4 { font-size: 1.0625rem; font-weight: 800; line-height: 1.25; }
+  .build p { grid-column: 1 / -1; color: var(--muted); line-height: 1.5; }
+  .build:hover { background: var(--surface); }
+  .arena { position: relative; display: flex; align-items: center; gap: 0.75rem; min-height: 5.25rem; margin-top: auto; padding: 0.625rem 0.875rem 0.5rem 0.75rem; border-radius: 0 0 20px 20px; background: color-mix(in srgb, var(--ink) 11%, var(--card)); }
+  .arena:hover { background: color-mix(in srgb, var(--ink) 19%, var(--card)); }
+  .arena h4 { font-size: 0.9375rem; }
+  /* The boss looks over the wall. */
+  .arena :global(.monster) { flex: none; width: 4.5rem; margin-top: -1.125rem; }
+  .kind { display: flex; align-items: center; gap: 0.375rem; color: var(--ink); font-size: var(--text-sm); font-weight: 800; }
+
+  .stamp { display: none; position: absolute; top: -0.5rem; right: 0.625rem; padding: 0.125rem 0.625rem; border-radius: 99px; background: var(--green-tint); color: var(--green-ink); font-size: var(--text-xs); font-weight: 800; }
+  .arena .stamp { top: 0.375rem; }
+  [data-beaten] > .stamp { display: block; }
+
+  .locked { position: relative; display: flex; align-items: center; gap: 0.875rem; padding: 0.875rem 1rem; border-radius: 18px; background: var(--tint); box-shadow: 0 5px 0 color-mix(in srgb, var(--ink) 30%, var(--tint)); color: var(--ink); }
+  .locked h3 { font-weight: 800; line-height: 1.35; }
+
+  /* A whole field is the link. */
+  :is(.build, .arena, .locked) a::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+  :is(.build, .arena, .locked):has(:focus-visible) { outline: 3px solid var(--accent); outline-offset: -3px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .build :global(.tile), .arena :global(.monster) { transition: transform 0.2s cubic-bezier(.3, 1.6, .5, 1); }
+    .build:hover :global(.tile) { transform: translateY(-3px) rotate(-6deg) scale(1.06); }
+    .arena:hover :global(.monster) { transform: translateY(-7px) scale(1.08); }
+  }
+  @media (width < 40rem) {
+    .hero { align-items: flex-start; gap: 0.875rem; padding: 1rem 1rem 1.25rem; }
+    .hero :global(.soro) { width: 5rem; }
+    .score li { padding-inline: 0.625rem; }
+    .world { padding: 1rem 0.75rem 1.25rem; }
+  }
+  @media (width < 64rem) { .gang { display: none; } }
 </style>
+
+<script>
+  import { getCompleted } from '@/lib/progress';
+  import { getCleared } from '@/lib/quest';
+
+  const find = (name: string) => document.querySelector<HTMLElement>(`[data-${name}]`)!;
+
+  /** A build or a boss is done when its level is cleared in the game, or when its whole chapter is complete. */
+  function paint() {
+    const completed = getCompleted();
+    for (const card of document.querySelectorAll<HTMLElement>('[data-quest]')) {
+      const id = card.dataset.quest!;
+      const cleared = getCleared(id);
+      for (const level of card.querySelectorAll<HTMLElement>('[data-level]')) level.toggleAttribute('data-beaten', completed.has(id) || cleared.has(level.dataset.level!));
+    }
+
+    const builds = [...document.querySelectorAll<HTMLElement>('.build')];
+    const built = builds.filter((build) => 'beaten' in build.dataset).length;
+    find('built').textContent = String(built);
+    find('won').textContent = String(document.querySelectorAll('[data-boss][data-beaten]').length);
+
+    // The one thing to do next: the first app that is not built yet, or else the first boss.
+    const next = builds.find((build) => !('beaten' in build.dataset)) ?? document.querySelector<HTMLElement>('[data-boss]:not([data-beaten])');
+    const link = find('next') as HTMLAnchorElement;
+    link.hidden = !next;
+    if (!next) return;
+    const target = next.querySelector('a')!;
+    link.href = target.href;
+    find('next-label').textContent = 'boss' in next.dataset ? 'Beat the boss' : built ? 'Build next' : 'Start with';
+    find('next-title').textContent = next.dataset.title ?? target.textContent!;
+  }
+
+  paint();
+  document.addEventListener('tesoro:progress', paint);
+</script>
