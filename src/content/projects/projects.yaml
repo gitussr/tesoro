@@ -98,3 +98,8 @@ prompt-shelf:
   section: phase-01/developer-tools/packaging-a-python-project#1715-project-a-shelf-of-prompts
   summary: Keep prompts for a language model in text files, then package the tool so that any program can use it.
   uses: Packaging, a command of your own
+
+help-desk-search:
+  section: phase-02/mathematics-for-ai/vectors#1812-project-semantic-search-for-the-help-desk
+  summary: Find the saved answer closest in meaning to a new question, and say so when none is close enough.
+  uses: Vectors, cosine similarity

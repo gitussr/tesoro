@@ -1,0 +1,1495 @@
+---
+title: Vectors
+description: How a list of numbers can stand for a ticket or a sentence, how to measure whether two of them are alike, and how to build a small search by meaning.
+chapter: 18
+difficulty: intermediate
+studyTime: 5–7 hours
+prerequisites: [Chapter 17]
+tags: [vectors, dot-product, cosine-similarity, embeddings, semantic-search]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Read common vector notation and turn it into Python.
+- Add, subtract, scale and average vectors, and say what each result means.
+- Calculate lengths, distances, dot products and cosine similarities.
+- Choose a measure for a search and explain what it ignores.
+- Explain how embeddings make search by meaning possible.
+- Estimate the memory and work that a vector search needs.
+- Build and test a small semantic search that can say "no good match".
+
+You should be able to write functions with [type hints](/docs/phase-01/advanced-python/type-hints) and run tests with [pytest](/docs/phase-01/developer-tools/testing-with-pytest). You need no mathematics beyond school arithmetic and square roots.
+
+## 18.1 A help desk with six saved questions
+
+Priya runs a help desk. Her team has written answers to six common questions.
+
+| ID | Saved question |
+|---|---|
+| Q1 | How do I recover a lost password? |
+| Q2 | Can I sign in on my phone? |
+| Q3 | How do I close my account? |
+| Q4 | Where can I download an invoice? |
+| Q5 | How do I request a refund? |
+| Q6 | How do I change my password? |
+
+Rahul sends a new question: "I forgot my password and cannot sign in."
+
+Priya wants a program to find the most useful saved answer. A reasonable first attempt is to count shared words.
+
+```python
+questions = {
+    "Q1": "How do I recover a lost password?",
+    "Q2": "Can I sign in on my phone?",
+    "Q3": "How do I close my account?",
+    "Q4": "Where can I download an invoice?",
+    "Q5": "How do I request a refund?",
+    "Q6": "How do I change my password?",
+}
+
+query = "I forgot my password and cannot sign in."
+
+def words(text: str) -> set[str]:
+    return set(text.lower().strip("?.").split())
+
+scores = {
+    key: len(words(query) & words(question))
+    for key, question in questions.items()
+}
+
+print(scores)
+print(max(scores, key=scores.get))
+```
+
+```text title="Output"
+{'Q1': 2, 'Q2': 4, 'Q3': 2, 'Q4': 1, 'Q5': 1, 'Q6': 3}
+Q2
+```
+
+The program picks the question about signing in on a phone. Rahul needs help recovering his password. Q1 is a better answer. Yet Q2 shares four words with his question, and Q1 shares only two.
+
+You could remove common words such as *I* and *my*. You could also maintain a dictionary that connects *forgot* with *lost*. Both ideas help. Maintaining those rules becomes difficult as the help desk grows.
+
+What if you could give each question a list of numbers that represents its meaning? You could then compare those lists and retrieve the closest matches.
+
+A list of numbers used in this way is a **vector**. Search over documents, the retrieval step that feeds a language model and the inside of the model itself all work with them.
+
+The chapter uses only the standard library. NumPy, which does the same calculations much faster, comes in the next module. When you have written them yourself once, you will know what it is doing for you.
+
+## 18.2 A vector is an ordered list of numbers
+
+Amit works on the help desk. On Monday, he handles three kinds of tickets.
+
+| Ticket type | Count |
+|---|---:|
+| Password | 3 |
+| Billing | 4 |
+| Account closure | 2 |
+
+You can represent his work with one list.
+
+```python
+amit = [3, 4, 2]
+
+print(amit)
+print(len(amit))
+```
+
+```text title="Output"
+[3, 4, 2]
+3
+```
+
+A **vector** is an ordered list of numbers. Each number is a **component** or **coordinate**. The number of components is the vector's **dimension**. Amit's vector has three dimensions. A vector with 768 numbers has 768 dimensions.
+
+A Python list is one way to store a vector. A tuple works too, and it cannot be changed by accident. Most examples here use tuples.
+
+### Order matters
+
+Suppose Riya handles four password tickets, three billing tickets and two account closures. Her vector is `[4, 3, 2]`. Amit and Riya handled the same total number of tickets. Their vectors are different because the positions carry information.
+
+You need a shared rule for what each position means.
+
+```python
+fields = ("password", "billing", "closure")
+amit = (3, 4, 2)
+
+for field, count in zip(fields, amit, strict=True):
+    print(field, count)
+```
+
+```text title="Output"
+password 3
+billing 4
+closure 2
+```
+
+The same rule applies to units. If one vector records waiting time in minutes and another records it in seconds, convert them to a common unit before comparing them. For every operation in this chapter, two vectors must have the same number of components. That alone is not enough.
+
+<KeyIdea>You can compare two vectors only if each position means the same thing in both.</KeyIdea>
+
+### A point and an arrow
+
+Consider the two-dimensional vector `[3, 2]`. You can picture it as a point on a graph. Start at the origin `(0, 0)`. Move three units right and two units up.
+
+```text
+y
+3 |
+2 |           ● (3, 2)
+1 |
+0 +---+---+---+--- x
+  0   1   2   3
+```
+
+You can also picture it as an arrow from `(0, 0)` to `(3, 2)`. The point describes a position. The arrow describes a movement with a length and a direction. You can move the arrow so that it starts somewhere else. It still describes the same movement.
+
+Both views will be useful. Distance is easy to picture with points. Addition and direction are easy to picture with arrows. You cannot draw 768 independent axes on a page. The calculations still work.
+
+## 18.3 Reading vector notation
+
+Papers and documentation about models are full of vector notation. Most of it describes loops that you can already write. Start with four symbols.
+
+| Notation | Read it as | Python equivalent |
+|---|---|---|
+| `v` | The whole vector | `v` |
+| `v_i` | Component number `i` | `v[i - 1]` |
+| `R^n` | The space of vectors with `n` real components | A sequence of `n` real numbers |
+| `Σ` | Add the following terms | A loop with `total += ...` |
+
+### The vector v
+
+A book might write `v = (2, 5, 8)`. You can visit its components with a loop.
+
+```python
+v = (2, 5, 8)
+
+for value in v:
+    print(value)
+```
+
+```text title="Output"
+2
+5
+8
+```
+
+### A component v_i
+
+Mathematics commonly counts components from 1. Python counts indexes from 0. For `v = (2, 5, 8)`, the first component `v_1` is `2`. In Python, that is `v[0]`.
+
+```python
+v = (2, 5, 8)
+
+for i in range(1, len(v) + 1):
+    print(f"v_{i} = {v[i - 1]}")
+```
+
+```text title="Output"
+v_1 = 2
+v_2 = 5
+v_3 = 8
+```
+
+Inside ordinary Python code, prefer zero-based indexes or loop directly over the values.
+
+### The space R^n
+
+The symbol `R` here stands for the real numbers. You will also see it written as `ℝ`. `R^2` contains all pairs of real numbers. `R^3` contains all triples. The letter `n` lets you describe any number of dimensions.
+
+If someone writes `v ∈ R^3`, read it as "v belongs to the space of three-dimensional real vectors." Here is a simple check for a collection of numeric vectors.
+
+```python
+vectors = [(2, 3, 4), (1, 0, -2), (5, 6)]
+n = 3
+
+for v in vectors:
+    print(v, len(v) == n)
+```
+
+```text title="Output"
+(2, 3, 4) True
+(1, 0, -2) True
+(5, 6) False
+```
+
+This checks only the dimension. Python floats also have limited precision, unlike the real numbers in mathematics. Section 18.13 shows where that matters.
+
+### The summation sign Σ
+
+The capital Greek letter sigma means to add a sequence of terms. Read `Σ from i = 1 to n of v_i` as "add every component of v, starting at 1 and ending at n."
+
+```python
+v = (2, 5, 8)
+total = 0
+
+for value in v:
+    total += value
+
+print(total)
+print(sum(v))
+```
+
+```text title="Output"
+15
+15
+```
+
+The expression after the summation sign tells you what to add. For example, `Σ from i = 1 to n of v_i²` asks you to square each component before adding.
+
+```python
+v = (2, 5, 8)
+total = 0
+
+for value in v:
+    total += value ** 2
+
+print(total)
+```
+
+```text title="Output"
+93
+```
+
+That is `4 + 25 + 64`.
+
+## 18.4 Adding, subtracting and scaling vectors
+
+Vector arithmetic works one coordinate at a time.
+
+### Addition
+
+Amit's ticket counts for Monday and Tuesday are `(3, 4, 2)` and `(2, 1, 3)`. Add corresponding components to get the totals.
+
+```python
+monday = (3, 4, 2)
+tuesday = (2, 1, 3)
+
+total = tuple(
+    a + b for a, b in zip(monday, tuesday, strict=True)
+)
+
+print(total)
+```
+
+```text title="Output"
+(5, 5, 5)
+```
+
+With arrows, addition means following one movement with another. Be careful with Python's `+` operator. Adding two lists or two tuples joins them.
+
+```python
+print([3, 4] + [1, 2])
+```
+
+```text title="Output"
+[3, 4, 1, 2]
+```
+
+### Subtraction
+
+Suppose a point starts at `a = (2, 1)` and ends at `b = (5, 5)`. The difference `b - a` tells you how to get from `a` to `b`.
+
+```python
+a = (2, 1)
+b = (5, 5)
+
+movement = tuple(
+    end - start for start, end in zip(a, b, strict=True)
+)
+
+print(movement)
+```
+
+```text title="Output"
+(3, 4)
+```
+
+Move three units right and four units up. The order matters. `a - b` gives `(-3, -4)`, the movement back.
+
+### Scaling
+
+A single number used to multiply a vector is called a **scalar**. Multiplying a vector by a scalar means multiplying every component by that number.
+
+```python
+v = (3, 4)
+
+for factor in (2, 0.5, -1, 0):
+    print(tuple(factor * x for x in v))
+```
+
+```text title="Output"
+(6, 8)
+(1.5, 2.0)
+(-3, -4)
+(0, 0)
+```
+
+A positive factor changes the length while keeping the direction. A negative factor also reverses the direction. Multiplying by zero gives the zero vector.
+
+### Averaging vectors
+
+Amit records his ticket counts for three days. You want a vector that represents his average day. Add the vectors and divide each component by the number of days. The resulting point is called the **centroid**.
+
+```python
+days = [
+    (3, 4, 2),
+    (2, 1, 3),
+    (4, 4, 1),
+]
+
+centroid = tuple(
+    sum(column) / len(days)
+    for column in zip(*days, strict=True)
+)
+
+print(centroid)
+```
+
+```text title="Output"
+(3.0, 3.0, 2.0)
+```
+
+The expression `zip(*days)` groups the first components together, then the second components, and so on. Centroids are useful when you want one point to represent a group. For example, you might average the embeddings of several support questions to represent a topic.
+
+An average can hide important differences. A group containing two distant clusters may have a centroid far from every actual example.
+
+## 18.5 Length and distance
+
+How long is the arrow `(3, 4)`? Its horizontal movement is 3. Its vertical movement is 4. Together they form a right-angled triangle. The Pythagorean theorem gives you the length.
+
+```text
+length² = 3² + 4²
+        = 9 + 16
+        = 25
+
+length  = √25
+        = 5
+```
+
+The same calculation works in more dimensions.
+
+```text
+length(v) = √(v_1² + v_2² + ... + v_n²)
+```
+
+This length is called the **Euclidean norm**, or **L2 norm**. You may see it written as `||v||`.
+
+### Calculating length
+
+Python provides `math.hypot()` for this calculation.
+
+```python
+import math
+
+v = (3, 4)
+
+print(math.sqrt(sum(x * x for x in v)))
+print(math.hypot(*v))
+print(math.hypot(2, 3, 6))
+```
+
+```text title="Output"
+5.0
+5.0
+7.0
+```
+
+The `*` passes the components as separate arguments. Prefer `math.hypot()` in ordinary Python code. Its implementation also handles a wider range of very large and very small values safely than a direct sum of squares.
+
+### Calculating distance
+
+The Euclidean distance between two points is the length of the movement from one to the other.
+
+```text
+distance(a, b) = length(b - a)
+```
+
+Python provides `math.dist()`.
+
+```python
+import math
+
+a = (2, 1)
+b = (5, 5)
+
+print(math.dist(a, b))
+print(math.dist(b, a))
+print(math.dist(a, a))
+```
+
+```text title="Output"
+5.0
+5.0
+0.0
+```
+
+A smaller distance means the points are closer.
+
+### When one feature takes over
+
+A **feature** is a measurable property that you give to a program. Suppose Priya describes each ticket using two features.
+
+1. Waiting time in minutes.
+2. Customer rating from 1 to 5.
+
+She wants to find a ticket similar to `(30, 5)`.
+
+| Ticket | Waiting time | Rating |
+|---|---:|---:|
+| Reference | 30 | 5 |
+| A | 31 | 1 |
+| B | 40 | 5 |
+
+```python
+import math
+
+reference = (30, 5)
+a = (31, 1)
+b = (40, 5)
+
+print(round(math.dist(reference, a), 2))
+print(round(math.dist(reference, b), 2))
+```
+
+```text title="Output"
+4.12
+10.0
+```
+
+Ticket A is closer, even though its rating is four points lower. Minutes can run into the hundreds, but a rating can never differ by more than four. Recording the wait in seconds would make its influence even greater.
+
+You can **scale** the features. Suppose Priya decides that a 60-minute difference and a four-point rating difference should carry equal weight.
+
+```python
+import math
+
+def scale(ticket: tuple[int, int]) -> tuple[float, float]:
+    minutes, rating = ticket
+    return minutes / 60, rating / 4
+
+reference = scale((30, 5))
+a = scale((31, 1))
+b = scale((40, 5))
+
+print(round(math.dist(reference, a), 2))
+print(round(math.dist(reference, b), 2))
+```
+
+```text title="Output"
+1.0
+0.17
+```
+
+Now B is closer. Scaling changes what you mean by *similar*. Choose the scales using knowledge of the problem or statistics from your training data. Apply the same transformation to future inputs.
+
+## 18.6 The dot product
+
+The **dot product** takes two vectors of the same dimension and returns one number. Multiply corresponding components and add the results.
+
+```text
+a · b = a_1*b_1 + a_2*b_2 + ... + a_n*b_n
+```
+
+For `a = (2, 3)` and `b = (4, 1)`:
+
+```text
+a · b = 2*4 + 3*1
+      = 8 + 3
+      = 11
+```
+
+Python has had `math.sumprod()` for this since version 3.12.
+
+```python
+import math
+
+a = (2, 3)
+b = (4, 1)
+
+print(sum(x * y for x, y in zip(a, b, strict=True)))
+print(math.sumprod(a, b))
+```
+
+```text title="Output"
+11
+11
+```
+
+`math.sumprod()` raises `ValueError` if the inputs have different lengths.
+
+### A weighted score
+
+Priya wants to give urgent tickets a higher priority. She assigns three features to each ticket and chooses a weight for each feature.
+
+| Feature | Value | Weight | Contribution |
+|---|---:|---:|---:|
+| Hours waiting | 2 | 1 | 2 |
+| Customers affected | 3 | 2 | 6 |
+| Service unavailable | 1 | 10 | 10 |
+
+```python
+import math
+
+features = (2, 3, 1)
+weights = (1, 2, 10)
+
+print(math.sumprod(features, weights))
+```
+
+```text title="Output"
+18
+```
+
+The dot product is a weighted score. Each weight controls how much its feature contributes. Many machine learning models learn weights from examples. A basic linear model calculates a dot product and adds a constant called a *bias*.
+
+### Direction and sign
+
+A dot product also tells you something about the directions of two nonzero arrows.
+
+```python
+import math
+
+a = (1, 0)
+
+for b in ((2, 0), (0, 3), (-2, 0)):
+    print(b, math.sumprod(a, b))
+```
+
+```text title="Output"
+(2, 0) 2
+(0, 3) 0
+(-2, 0) -2
+```
+
+| Dot product | Angle between nonzero vectors |
+|---|---|
+| Positive | Less than 90 degrees |
+| Zero | Exactly 90 degrees |
+| Negative | Greater than 90 degrees |
+
+Vectors at a right angle are **perpendicular** or **orthogonal**. The zero vector has a dot product of zero with every vector. It has no direction, so there is no angle to measure.
+
+### What the size mixes together
+
+Consider two candidates pointing in exactly the same direction.
+
+```python
+import math
+
+query = (1, 0)
+
+print(math.sumprod(query, (1, 0)))
+print(math.sumprod(query, (100, 0)))
+```
+
+```text title="Output"
+1
+100
+```
+
+The second candidate receives a much larger score. A dot product combines direction and length. Sometimes length carries useful information. Sometimes it gives a long vector an advantage you do not want.
+
+## 18.7 Cosine similarity
+
+Suppose you care about the direction of two vectors, regardless of their lengths. Divide their dot product by the product of their lengths.
+
+```text
+cosine_similarity(a, b) = (a · b) / (length(a) * length(b))
+```
+
+The result is the cosine of the angle between the vectors. You can use the formula without calculating the angle itself. For `a = (3, 4)` and `b = (1, 0)`:
+
+```text
+dot product = 3*1 + 4*0 = 3
+length(a)   = 5
+length(b)   = 1
+cosine      = 3 / (5*1) = 0.6
+```
+
+```python
+import math
+
+def cosine(a: tuple[float, ...], b: tuple[float, ...]) -> float:
+    length_a = math.hypot(*a)
+    length_b = math.hypot(*b)
+
+    if length_a == 0 or length_b == 0:
+        raise ValueError("Cosine requires nonzero vectors")
+
+    return math.sumprod(a, b) / (length_a * length_b)
+
+print(cosine((3, 4), (1, 0)))
+print(cosine((3, 4), (6, 8)))
+print(cosine((1, 0), (0, 1)))
+print(cosine((1, 0), (-1, 0)))
+```
+
+```text title="Output"
+0.6
+1.0
+0.0
+-1.0
+```
+
+For nonzero real vectors, cosine similarity lies between `-1` and `1`.
+
+| Cosine | Geometric meaning |
+|---:|---|
+| 1 | Same direction |
+| 0 | Perpendicular |
+| -1 | Opposite directions |
+
+Rounding can produce a value slightly outside this range, such as `1.0000000000000002`. Keep that in mind if you pass the result to `math.acos()`, which rejects it.
+
+For text embeddings, a score near zero does not automatically mean two sentences are unrelated. That depends on the model and the data.
+
+### Unit vectors
+
+A **unit vector** has length 1. To turn a nonzero vector into a unit vector, divide each component by its length. This is called **L2 normalisation**.
+
+```python
+import math
+
+v = (3, 4)
+length = math.hypot(*v)
+unit = tuple(x / length for x in v)
+
+print(unit)
+print(math.hypot(*unit))
+```
+
+```text title="Output"
+(0.6, 0.8)
+1.0
+```
+
+Normalisation preserves direction. If both vectors have length 1, the cosine formula becomes simpler.
+
+```text
+cosine(a, b) = (a · b) / (1 * 1)
+             = a · b
+```
+
+This matters for search. Normalise every saved vector once, in advance. When a query arrives, normalise it once too. Each comparison then needs only a dot product.
+
+### The zero vector
+
+The vector `(0, 0, 0)` has length zero. You cannot divide its components by its length. Cosine similarity involving a zero vector is undefined.
+
+Decide how your program will handle this case. A search system might reject the input, use keyword search instead or ask for a more detailed question.
+
+<Callout type="warning" title="Do not return zero quietly">
+  A similarity of zero looks like an ordinary weak match. If an empty text or a failed request produced the zero vector, nobody will notice. Raise an error instead.
+</Callout>
+
+## 18.8 Dot product, cosine or Euclidean distance?
+
+The choice can change which result appears first. Consider a query and three candidates.
+
+```python
+import math
+
+query = (4, 0)
+items = {
+    "A": (8, 4),
+    "B": (1, 0),
+    "C": (4, 1),
+}
+
+for name, v in items.items():
+    dot = math.sumprod(query, v)
+    cosine = dot / (math.hypot(*query) * math.hypot(*v))
+    distance = math.dist(query, v)
+
+    print(name, dot, round(cosine, 3), round(distance, 3))
+```
+
+```text title="Output"
+A 32 0.894 5.657
+B 4 1.0 3.0
+C 16 0.97 1.0
+```
+
+| Measure | Best to worst | Reason the winner wins |
+|---|---|---|
+| Dot product | A, C, B | A has the largest component along the query direction |
+| Cosine similarity | B, C, A | B points in exactly the same direction |
+| Euclidean distance | C, B, A | C is only one unit away |
+
+For similarity scores, larger is better. For distance, smaller is better.
+
+### When all three agree
+
+For two unit vectors, you can expand the squared distance.
+
+```text
+distance(a, b)² = (a - b) · (a - b)
+                = a · a + b · b - 2 * (a · b)
+                = 1 + 1 - 2 * cosine(a, b)
+                = 2 - 2 * cosine(a, b)
+```
+
+As cosine increases, squared distance decreases. For unit vectors, ranking by highest dot product, highest cosine or lowest Euclidean distance therefore gives the same order, apart from numerical rounding.
+
+You can also skip the square root when ranking by Euclidean distance. Squaring nonnegative distances preserves their order.
+
+### Choosing a measure
+
+<KeyIdea>Use the measure that the embedding model was trained with, then check it on your own questions.</KeyIdea>
+
+The documentation of a model normally names that measure. Read what it says about preparing the text as well. Some models expect a short prefix that marks a text as a question or a document.
+
+A model trained for raw dot products may use vector length to carry information. Normalising those vectors can reduce retrieval quality. If the model already returns unit vectors, another normalisation step may be unnecessary.
+
+Evaluate the choice using actual queries and known relevant answers.
+
+## 18.9 From words to vectors
+
+You now have several ways to compare vectors. You still need a way to turn text into numbers.
+
+### Word counts
+
+Choose a vocabulary with a fixed order.
+
+```text
+(password, reset, recover, invoice)
+```
+
+Count how often each word appears in a sentence.
+
+```python
+vocabulary = ("password", "reset", "recover", "invoice")
+
+def counts(text: str) -> tuple[int, ...]:
+    words = text.lower().split()
+    return tuple(words.count(word) for word in vocabulary)
+
+print(counts("reset password"))
+print(counts("recover password"))
+print(counts("download invoice"))
+print(counts("password password reset"))
+```
+
+```text title="Output"
+(1, 1, 0, 0)
+(1, 0, 1, 0)
+(0, 0, 0, 1)
+(2, 1, 0, 0)
+```
+
+This is a simple **bag-of-words** representation. It keeps counts and discards word order. It also treats different words as separate features.
+
+```python
+import math
+
+reset = (0, 1, 0, 0)
+recover = (0, 0, 1, 0)
+
+print(math.sumprod(reset, recover))
+```
+
+```text title="Output"
+0
+```
+
+In a password question, *reset* and *recover* may describe closely related tasks. The representation gives them perpendicular vectors. A sentence containing only words outside the vocabulary produces a zero vector.
+
+Word-based search remains useful for error codes, invoice numbers, product names and exact phrases. Semantic similarity alone can miss those distinctions.
+
+### Embeddings
+
+An [embedding](/glossary#embedding) is a numerical representation produced by a model. A text embedding model maps a piece of text to a vector with a fixed dimension.
+
+During training, the model learns patterns that help it place related texts near one another according to its training objective. For a small example, imagine three coordinates representing password recovery, mobile access and billing.
+
+<Callout type="note" title="These numbers are invented">
+  The vectors below were written by hand so that you can check them. No model produced them.
+</Callout>
+
+| Text | Recovery | Mobile | Billing |
+|---|---:|---:|---:|
+| I forgot my password | 4 | 1 | 0 |
+| Recover a lost password | 5 | 0 | 0 |
+| Sign in on my phone | 1 | 5 | 0 |
+| Download an invoice | 0 | 0 | 5 |
+
+```python
+import math
+
+query = (4, 1, 0)
+questions = {
+    "Recovery": (5, 0, 0),
+    "Phone": (1, 5, 0),
+    "Invoice": (0, 0, 5),
+}
+
+for name, v in questions.items():
+    score = math.sumprod(query, v) / (
+        math.hypot(*query) * math.hypot(*v)
+    )
+    print(name, round(score, 3))
+```
+
+```text title="Output"
+Recovery 0.97
+Phone 0.428
+Invoice 0.0
+```
+
+The recovery question now wins. The useful information came from the way the vectors were assigned. The cosine calculation simply compared them.
+
+Real text embeddings may contain hundreds or thousands of components. Individual coordinates usually have no simple label such as *billing*. Meaning is distributed across many coordinates.
+
+Two embedding models can produce vectors of the same dimension while using entirely different coordinate systems. Keep track of the model and version that produced each vector.
+
+## 18.10 Many dimensions
+
+Your intuition about a sheet of paper can become unreliable in hundreds of dimensions. One surprising result concerns random directions. Choose two independent random directions in two dimensions. They might point almost anywhere relative to each other.
+
+Repeat the experiment in 1,000 dimensions. The two directions are very likely to be nearly perpendicular.
+
+### A seeded experiment
+
+Generate vectors whose components are independently chosen from `-1` and `1`. Every vector of dimension `d` then has length `√d`. The product of two such lengths is `d`, so their cosine is simply their dot product divided by `d`.
+
+Measure the **root mean square** of the cosine scores. Square each score, take the average and then take the square root. This prevents positive and negative scores from cancelling.
+
+```python
+import math
+import random
+
+rng = random.Random(42)
+trials = 1_000
+
+for d in (2, 10, 100, 1_000):
+    squared_scores = []
+
+    for _ in range(trials):
+        a = rng.choices((-1, 1), k=d)
+        b = rng.choices((-1, 1), k=d)
+        score = math.sumprod(a, b) / d
+        squared_scores.append(score * score)
+
+    observed = math.sqrt(sum(squared_scores) / trials)
+    expected = 1 / math.sqrt(d)
+
+    print(d, round(expected, 3),
+          math.isclose(observed, expected, rel_tol=0.15))
+```
+
+```text title="Output"
+2 0.707 True
+10 0.316 True
+100 0.1 True
+1000 0.032 True
+```
+
+The second column is the value that theory predicts. The third says whether the measured value was within 15% of it. Why does the typical size fall?
+
+Each component contributes either `1` or `-1` to the dot product. The contributions tend to cancel. The typical size of their sum grows roughly like `√d`, while the denominator grows like `d`. The ratio shrinks like `1 / √d`.
+
+This result describes a particular random experiment. Trained embeddings have structure. They can cluster around common directions and have very different score distributions.
+
+### Is 0.8 a good similarity score?
+
+There is no universal answer. A score of `0.8` may be unusual for one model and common for another. It can also mean different things in a collection of nearly identical support questions and a collection covering thousands of topics.
+
+<KeyIdea>A cosine score of 0.8 does not mean an 80% chance of a correct answer.</KeyIdea>
+
+To choose a threshold, collect realistic queries and label the acceptable answers. Include queries that have no useful match. Measure what happens as you raise or lower the threshold.
+
+## 18.11 The cost of vector search
+
+Suppose your collection contains `n` vectors, each with `d` components. For an exact search using unit vectors, compare the query with every saved vector. Each dot product needs `d` component multiplications and roughly `d` additions.
+
+The total scoring work grows as:
+
+```text
+n * d
+```
+
+In complexity notation, that is `O(n * d)`.
+
+### Storage
+
+A `float32` value occupies four bytes. A packed collection of float32 vectors needs approximately:
+
+```text
+bytes = n * d * 4
+```
+
+For 768-dimensional vectors:
+
+| Vectors | Components examined per search | Raw float32 storage |
+|---:|---:|---:|
+| 1,000 | 768,000 | 3.072 MB |
+| 100,000 | 76,800,000 | 307.2 MB |
+| 1,000,000 | 768,000,000 | 3.072 GB |
+
+These are decimal units. One GB is one billion bytes.
+
+```python
+n = 1_000_000
+d = 768
+
+print(n * d)
+print(n * d * 4 / 1_000_000_000)
+```
+
+```text title="Output"
+768000000
+3.072
+```
+
+This estimate excludes document text, IDs, metadata and search indexes. A Python list of Python floats usually takes substantially more memory. It contains references to objects, and those objects have their own storage costs.
+
+### Exact and approximate search
+
+An **exact search** examines every candidate. It returns the true nearest results under your chosen measure, subject to numerical precision. Start there when the collection fits comfortably in memory and search meets your latency requirements.
+
+An **approximate nearest neighbour** index organises vectors so that a search can skip many candidates. It can reduce latency at the cost of occasionally missing a true nearest neighbour.
+
+Indexes also take time to build. Some use substantial extra memory. Updates and deletions can be more complicated. The right choice depends on the number of vectors, their dimensions, query traffic, hardware and acceptable error rate.
+
+Measure latency on realistic data. Compare approximate results with an exact baseline before accepting the trade-off.
+
+## 18.12 Project: semantic search for the help desk
+
+Return to Priya's six saved questions. You will build the retrieval part of a semantic search system. The vectors will be hand-made so that you can inspect every score. The program will:
+
+1. Validate incoming vectors.
+2. Normalise saved vectors once.
+3. Normalise each query once.
+4. Calculate cosine scores using dot products.
+5. Return up to `k` results above a threshold.
+
+The project has no embedding model. You will supply a vector for each new query. A real application would obtain those vectors from an embedding model.
+
+### The data
+
+Use four teaching coordinates in this order.
+
+1. Password and access.
+2. Mobile devices.
+3. Billing.
+4. Account closure.
+
+The coordinates deliberately simplify the problem. In particular, password recovery and password changes are closely related.
+
+### The search module
+
+The `type` statement gives a type a name. You met it with [type hints](/docs/phase-01/advanced-python/type-hints).
+
+```python title="search.py"
+import heapq
+import math
+
+type Vector = tuple[float, ...]
+type Collection = dict[str, Vector]
+type Result = tuple[str, float]
+
+DIMENSION = 4
+
+QUESTIONS = {
+    "Q1": "How do I recover a lost password?",
+    "Q2": "Can I sign in on my phone?",
+    "Q3": "How do I close my account?",
+    "Q4": "Where can I download an invoice?",
+    "Q5": "How do I request a refund?",
+    "Q6": "How do I change my password?",
+}
+
+RAW_VECTORS: Collection = {
+    "Q1": (5, 0, 0, 0),
+    "Q2": (1, 5, 0, 0),
+    "Q3": (0, 0, 0, 5),
+    "Q4": (0, 0, 5, 0),
+    "Q5": (0, 0, 4, 1),
+    "Q6": (4, 2, 0, 0),
+}
+
+
+def unit(v: Vector) -> Vector:
+    if len(v) != DIMENSION:
+        raise ValueError(
+            f"Expected {DIMENSION} components, got {len(v)}"
+        )
+
+    if not all(math.isfinite(x) for x in v):
+        raise ValueError("Components must be finite")
+
+    length = math.hypot(*v)
+
+    if length == 0:
+        raise ValueError("Zero vector has no direction")
+
+    if not math.isfinite(length):
+        raise ValueError("Vector length is too large")
+
+    return tuple(x / length for x in v)
+
+
+def prepare(vectors: Collection) -> Collection:
+    return {
+        key: unit(v)
+        for key, v in vectors.items()
+    }
+
+
+def search(
+    query: Vector,
+    index: Collection,
+    *,
+    k: int = 3,
+    threshold: float = 0.8,
+) -> list[Result]:
+    if k < 1:
+        raise ValueError("k must be positive")
+
+    if not -1 <= threshold <= 1:
+        raise ValueError("Threshold must be between -1 and 1")
+
+    q = unit(query)
+
+    scores = (
+        (key, math.sumprod(q, v))
+        for key, v in index.items()
+    )
+
+    matches = (
+        result for result in scores
+        if result[1] >= threshold
+    )
+
+    return heapq.nlargest(k, matches, key=lambda item: item[1])
+
+
+INDEX = prepare(RAW_VECTORS)
+
+
+if __name__ == "__main__":
+    query = (5, 1, 0, 0)
+
+    for key, score in search(query, INDEX):
+        print(f"{score:.3f} {QUESTIONS[key]}")
+```
+
+```text title="Output"
+0.981 How do I recover a lost password?
+0.965 How do I change my password?
+```
+
+Rahul's recovery question now ranks first. The second answer is also close. A real application might show both options or ask whether Rahul still knows his current password.
+
+### Why prepare the index once?
+
+The saved questions stay the same across many searches. Their lengths and unit vectors stay the same too.
+
+<Diagram
+  code={`flowchart TD
+  A["Saved questions"] --> B["Vectors"]
+  B --> C["Unit vectors, made once"]
+  D["New question"] --> E["Unit vector"]
+  C --> F["Dot product with each"]
+  E --> F
+  F --> G{"Above the threshold?"}
+  G -->|"Yes"| H["Best k answers"]
+  G -->|"No"| I["No good match"]`}
+  caption="Saved questions are prepared once. A new question goes through the rest each time."
+  description="Saved questions become vectors and then unit vectors, once. Each new question becomes a unit vector and is compared with every saved one by dot product. Scores above the threshold give the best k answers. Otherwise there is no good match."
+/>
+
+`prepare()` calculates them when the module loads. `search()` expects an index produced by that function. This avoids calculating six saved-vector lengths for every incoming query. The saving becomes more important with a large collection.
+
+If you add a new saved question, normalise its vector before inserting it into the index.
+
+### Why use a heap?
+
+You could sort all the qualifying scores and take the first `k`. For a small collection, that is perfectly reasonable.
+
+When `k` is much smaller than the number of candidates, `heapq.nlargest()` can keep just the best results seen so far. The generator expressions also avoid building a list of every score.
+
+For `n` candidates, selecting the results takes about `O(n log k)` work and `O(k)` extra space. Calculating the scores still takes `O(n * d)` work. A heap helps with selection. It does not remove the need to examine every saved vector.
+
+### When there is no good match
+
+Suppose Riya asks about changing the language of the website. None of the saved questions covers that topic. For demonstration, give the query a vector with no strong preference among the four coordinates.
+
+```python
+from search import INDEX, search
+
+query = (1, 1, 1, 1)
+results = search(query, INDEX, threshold=0.8)
+
+if results:
+    print(results)
+else:
+    print("No good match")
+```
+
+```text title="Output"
+No good match
+```
+
+<KeyIdea>A search always has a nearest result. That does not make it a good one.</KeyIdea>
+
+The threshold lets the system decline a weak match. The value `0.8` is an example. Avoid a threshold of exactly 1, because rounding can put the score of an identical vector just below it. You will choose a threshold using labelled questions in the challenge.
+
+### Tests
+
+The search module uses only the standard library. The tests need pytest.
+
+```python title="test_search.py"
+import math
+
+import pytest
+
+from search import INDEX, prepare, search, unit
+
+
+def test_unit_length():
+    v = unit((3, 4, 0, 0))
+    assert math.hypot(*v) == pytest.approx(1.0)
+
+
+def test_recovery_ranks_first():
+    results = search((5, 1, 0, 0), INDEX)
+    assert results[0][0] == "Q1"
+
+
+def test_top_k():
+    results = search((5, 1, 0, 0), INDEX, k=1)
+    assert len(results) == 1
+
+
+def test_no_good_match():
+    assert search((1, 1, 1, 1), INDEX) == []
+
+
+def test_wrong_dimension():
+    with pytest.raises(ValueError, match="Expected 4"):
+        search((1, 2), INDEX)
+
+
+def test_zero_query():
+    with pytest.raises(ValueError, match="Zero vector"):
+        search((0, 0, 0, 0), INDEX)
+
+
+def test_invalid_saved_vector():
+    with pytest.raises(ValueError, match="Zero vector"):
+        prepare({"bad": (0, 0, 0, 0)})
+
+
+def test_nan():
+    with pytest.raises(ValueError, match="finite"):
+        unit((math.nan, 1, 0, 0))
+
+
+def test_invalid_k():
+    with pytest.raises(ValueError, match="positive"):
+        search((1, 0, 0, 0), INDEX, k=0)
+
+
+def test_positive_scaling_preserves_scores():
+    a = search((5, 1, 0, 0), INDEX)
+    b = search((10, 2, 0, 0), INDEX)
+
+    assert [key for key, _ in a] == [key for key, _ in b]
+    assert [s for _, s in a] == pytest.approx(
+        [s for _, s in b]
+    )
+```
+
+```bash
+python -m pytest -q
+```
+
+```text title="Example output"
+..........                                                     [100%]
+10 passed in 0.03s
+```
+
+These tests check the arithmetic, validation and ranking behaviour. They cannot establish whether the hand-made vectors represent real customer questions well. That requires a separate evaluation.
+
+## 18.13 Common mistakes and debugging
+
+| Mistake | What happens | How to fix it |
+|---|---|---|
+| Using ordinary `zip()` on unequal vectors | Extra components disappear silently | Use `zip(..., strict=True)` or `math.sumprod()` |
+| Mixing vectors from two embedding models | Scores look plausible but rankings become unreliable | Store the model identity and version with the index |
+| Comparing calculated floats with `==` | A tiny rounding difference fails a test | Use `math.isclose()` or `pytest.approx()` |
+| Sorting distances from largest to smallest | The most distant result appears first | Sort distances ascending and similarities descending |
+| Allowing `NaN` into a vector | Every comparison with it is false, so sorting gives a wrong order without an error | Validate components with `math.isfinite()` |
+| Normalising a zero vector | Division by zero or an undefined result | Reject it or use an explicit fallback |
+| Mixing feature units | One coordinate dominates the comparison | Convert units and apply consistent scaling |
+| Treating cosine as a probability | A score receives an unjustified interpretation | Measure performance on labelled examples |
+
+### A silent length mismatch
+
+```python
+a = (1, 2, 100)
+b = (3, 4)
+
+print(sum(x * y for x, y in zip(a, b)))
+
+try:
+    print(sum(x * y for x, y in zip(a, b, strict=True)))
+except ValueError:
+    print("Vector lengths differ")
+```
+
+```text title="Output"
+11
+Vector lengths differ
+```
+
+The first calculation returned a believable number while ignoring the final component.
+
+### Floating-point comparisons
+
+```python
+import math
+
+score = 0.1 + 0.2
+
+print(score == 0.3)
+print(math.isclose(score, 0.3))
+print(math.isclose(1e-12, 0.0, abs_tol=1e-9))
+```
+
+```text title="Output"
+False
+True
+True
+```
+
+An absolute tolerance is especially useful when the expected value is zero.
+
+### Finding bad input early
+
+```python
+import math
+
+v = (1.0, math.nan, 3.0, math.inf)
+
+for i, value in enumerate(v):
+    if not math.isfinite(value):
+        print(i, value)
+```
+
+```text title="Output"
+1 nan
+3 inf
+```
+
+When debugging a search index, inspect dimensions, finite values, lengths and model versions before adjusting the similarity threshold.
+
+## 18.14 Practical exercises
+
+### Reading and calculating
+
+**Exercise 1.** A vector `(12, 4, 8, 2)` records password, billing, delivery and closure tickets.
+
+What is its dimension? What is `v_3`? Which Python expression retrieves it?
+
+**Exercise 2.** Given `a = (1, 2)` and `b = (7, 10)`, calculate `b - a` and the Euclidean distance between the points.
+
+Check your answer with `math.dist()`.
+
+<Question ask="Solution for exercise 2">
+
+The movement is `(7 - 1, 10 - 2) = (6, 8)`. Its length is `√(36 + 64) = 10`.
+
+```python
+import math
+
+a = (1, 2)
+b = (7, 10)
+
+print(tuple(y - x for x, y in zip(a, b, strict=True)))
+print(math.dist(a, b))
+```
+
+```text title="Output"
+(6, 8)
+10.0
+```
+
+</Question>
+
+**Exercise 3.** A ticket has features `(3, 2, 1)` and weights `(2, 5, 8)`.
+
+Calculate the dot product by hand. How much would the score increase if the second feature increased by one?
+
+<Question ask="Solution for exercise 3">
+
+The dot product is `3*2 + 2*5 + 1*8 = 24`. Increasing the second feature by one adds its weight, which is 5.
+
+```python
+import math
+
+weights = (2, 5, 8)
+
+print(math.sumprod((3, 2, 1), weights))
+print(math.sumprod((3, 3, 1), weights))
+```
+
+```text title="Output"
+24
+29
+```
+
+</Question>
+
+**Exercise 4.** Normalise `(6, 8)`. Find its cosine similarity with `(1, 0)`.
+
+<Question ask="Solution for exercise 4">
+
+The length of `(6, 8)` is 10. Dividing both components by 10 gives `(0.6, 0.8)`. The other vector already has length 1, so their dot product gives the cosine.
+
+```python
+import math
+
+v = (6, 8)
+length = math.hypot(*v)
+unit = tuple(x / length for x in v)
+
+print(unit)
+print(math.sumprod(unit, (1, 0)))
+```
+
+```text title="Output"
+(0.6, 0.8)
+0.6
+```
+
+</Question>
+
+### Comparing
+
+**Exercise 5.** Write a typed function that returns the centroid of a nonempty list of vectors.
+
+Reject an empty list and vectors of unequal dimensions. Try it with `(1, 2)`, `(3, 4)` and `(5, 6)`.
+
+**Exercise 6.** Compare the query `(2, 0)` with `(1, 0)`, `(3, 1)` and `(10, 5)`.
+
+Rank the candidates using dot product, cosine similarity and Euclidean distance. Explain each winner.
+
+<Question ask="Solution for exercise 6">
+
+| Measure | Best to worst |
+| --- | --- |
+| Dot product | `(10, 5)`, `(3, 1)`, `(1, 0)` |
+| Cosine similarity | `(1, 0)`, `(3, 1)`, `(10, 5)` |
+| Euclidean distance | `(1, 0)`, `(3, 1)`, `(10, 5)` |
+
+The dot products are 20, 6 and 2, so the longest vector wins. `(1, 0)` has exactly the direction of the query, and it is also only 1 away from it. Cosine and distance agree here, but section 18.8 showed that they do not have to.
+
+</Question>
+
+### Searching
+
+**Exercise 7.** A collection contains 250,000 embeddings with 1,536 dimensions each.
+
+Calculate the raw storage in decimal GB using float32. How many component multiplications does one exact dot-product search require?
+
+**Exercise 8.** Extend the project tests to cover an empty index, a threshold outside the valid range and a value of `k` larger than the collection.
+
+Decide how equal scores should be ordered. Write a test that records your decision.
+
+## 18.15 Challenge: measure the help desk search
+
+Build a collection of labelled customer questions. Include different ways of asking for each saved answer. Start with examples like these.
+
+| Customer question | Acceptable answer |
+|---|---|
+| I cannot remember my password | Q1 |
+| Can I log in using Android? | Q2 |
+| Please remove my account permanently | Q3 |
+| I need a copy of my bill | Q4 |
+| Can I get my money back? | Q5 |
+| I know my password and want a new one | Q6 |
+| Can I change the website language? | None |
+
+Write the labels before assigning your teaching vectors. Include difficult cases where two answers seem plausible. For queries with an acceptable answer, calculate two measures.
+
+**Hit rate at 1** is the fraction of queries where an acceptable answer appears first.
+
+**Hit rate at 3** is the fraction where an acceptable answer appears anywhere in the first three results.
+
+Suppose you have 20 answerable queries. The correct answer appears first for 14 and somewhere in the first three for 18.
+
+```python
+answerable = 20
+hits_at_1 = 14
+hits_at_3 = 18
+
+print(f"Hit rate at 1: {hits_at_1 / answerable:.0%}")
+print(f"Hit rate at 3: {hits_at_3 / answerable:.0%}")
+```
+
+```text title="Output"
+Hit rate at 1: 70%
+Hit rate at 3: 90%
+```
+
+First measure ranking with `threshold=-1.0`. Then try thresholds such as `0.5`, `0.7`, `0.8`, `0.9` and `0.95`. For each threshold, record:
+
+- Hit rate at 1 and at 3, counting rejected answerable queries as misses.
+- The number of answerable queries that received no result.
+- The number of unanswerable queries that received a result.
+- The fraction of returned first answers that were correct.
+
+Choose a threshold based on the cost of a wrong answer compared with the cost of sending a question to a human. Keep some labelled questions separate until after you choose the threshold. Use those questions for your final evaluation.
+
+Hand-made vectors make this a useful exercise in evaluation code. To measure a real search system, generate the vectors with the embedding model you intend to deploy.
+
+## 18.16 Further reading
+
+- [The math module](https://docs.python.org/3.13/library/math.html) covers `hypot()`, `dist()`, `sumprod()`, `isclose()` and `isfinite()`.
+- [The heapq module](https://docs.python.org/3.13/library/heapq.html) explains heaps and selecting the largest or smallest items.
+- [3Blue1Brown's Essence of Linear Algebra](https://www.3blue1brown.com/?topic=linear-algebra) gives a visual introduction to vectors, transformations and dot products.
+- [Google's Machine Learning Crash Course on embeddings](https://developers.google.com/machine-learning/crash-course/embeddings) introduces learned numerical representations.
+- [Sentence Transformers documentation on semantic search](https://www.sbert.net/examples/sentence_transformer/applications/semantic-search/README.html) describes retrieving documents using text embeddings.
+- [Faiss documentation](https://faiss.ai/) introduces practical tools for exact and approximate vector search.
+
+## 18.17 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="What is the dimension of a vector?">
+  The number of components it contains.
+</Question>
+<Question ask="Why must two feature vectors use the same coordinate order?">
+  Each arithmetic operation pairs components by position.
+</Question>
+<Question ask="What does b - a represent?">
+  The movement needed to get from `a` to `b`.
+</Question>
+<Question ask="How do you calculate the Euclidean norm?">
+  Square the components, add them and take the square root. In Python, use `math.hypot(*v)`.
+</Question>
+<Question ask="What does a dot product return?">
+  One number obtained by adding the products of corresponding components.
+</Question>
+<Question ask="What does a zero dot product mean for two nonzero vectors?">
+  They are perpendicular.
+</Question>
+<Question ask="Why is cosine similarity undefined for the zero vector?">
+  Its length is zero, so the formula would divide by zero.
+</Question>
+<Question ask="Why can you use a dot product to calculate cosine similarity between unit vectors?">
+  Both lengths are 1, so the denominator is 1.
+</Question>
+<Question ask="What is the scoring cost of exact search over n vectors of dimension d?">
+  `O(n * d)`.
+</Question>
+<Question ask="How should you choose a similarity threshold?">
+  Evaluate different thresholds on labelled examples, including queries with no acceptable answer.
+</Question>
+
+You compared one query with six vectors, one at a time. The next chapter puts all of them into one grid, a matrix, and compares them in a single operation.

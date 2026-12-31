@@ -701,8 +701,45 @@ overfitting:
 vector:
   term: Vector
   definition: An ordered list of numbers. It can describe a point, a direction, or the features of something such as a word or an image.
-  learn: mathematics-for-ai
-  related: [matrix, embedding]
+  learn: phase-02/mathematics-for-ai/vectors#182-a-vector-is-an-ordered-list-of-numbers
+  related: [matrix, dot-product, embedding]
+
+approximate-nearest-neighbour:
+  term: Approximate nearest neighbour
+  aka: ANN
+  definition: A search that skips most of the stored vectors to answer faster. It can miss a true nearest result, so compare it with an exact search before you rely on it.
+  learn: phase-02/mathematics-for-ai/vectors#exact-and-approximate-search
+  related: [vector, vector-database, latency]
+
+centroid:
+  term: Centroid
+  definition: The average of several vectors, taken one position at a time. One point then stands for the whole group, although it may be far from every member.
+  learn: phase-02/mathematics-for-ai/vectors#averaging-vectors
+  related: [vector]
+
+cosine-similarity:
+  term: Cosine similarity
+  definition: A score from -1 to 1 for how closely two vectors point in the same direction, whatever their lengths. It is not a probability, and it is undefined for a vector of zeros.
+  learn: phase-02/mathematics-for-ai/vectors#187-cosine-similarity
+  related: [dot-product, unit-vector, embedding]
+
+dot-product:
+  term: Dot product
+  definition: Multiply two vectors position by position and add the results. The single number that you get depends on both the directions and the lengths of the vectors.
+  learn: phase-02/mathematics-for-ai/vectors#186-the-dot-product
+  related: [vector, cosine-similarity]
+
+euclidean-distance:
+  term: Euclidean distance
+  definition: The length of the straight line between two points. Square the difference in each position, add the squares and take the square root.
+  learn: phase-02/mathematics-for-ai/vectors#calculating-distance
+  related: [vector, cosine-similarity]
+
+unit-vector:
+  term: Unit vector
+  definition: A vector of length 1. Dividing a vector by its length gives one, which is called normalising. The dot product of two unit vectors is their cosine similarity.
+  learn: phase-02/mathematics-for-ai/vectors#unit-vectors
+  related: [vector, dot-product, cosine-similarity]
 
 # ---------- Deep learning ----------
 
