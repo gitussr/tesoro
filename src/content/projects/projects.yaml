@@ -143,3 +143,8 @@ time-predictor:
   section: phase-02/machine-learning-fundamentals/regression#2616-project-a-resolution-time-predictor
   summary: Predict how long a ticket will take, beat a simple guess, and give a range that is checked on later tickets.
   uses: scikit-learn, pandas, pytest
+
+ticket-classifier:
+  section: phase-02/machine-learning-fundamentals/classification#2715-project-an-urgent-ticket-classifier
+  summary: Mark new tickets as urgent or routine, weigh the cost of each mistake, and ask a person when unsure.
+  uses: scikit-learn, pandas, pytest

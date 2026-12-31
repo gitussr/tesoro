@@ -1,0 +1,1320 @@
+---
+title: Classification
+description: Predict a category instead of a number. Turn a score into a probability, choose when to raise the alarm, work with text, and test the result honestly.
+chapter: 27
+difficulty: intermediate
+studyTime: 6–8 hours
+prerequisites: [Chapter 26]
+tags: [classification, logistic regression, thresholds, text features, scikit-learn]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Tell binary, multiclass and multilabel problems apart, and set a baseline for each.
+- Turn a linear score into a probability, and explain how the weights are learned.
+- Choose a threshold from what each kind of mistake costs.
+- Use words as features, and handle words that the model has never seen.
+- Work with rare classes without fooling yourself.
+- Split the data so that the test matches real use.
+- Decide between a small trained classifier and an LLM.
+
+You should know pipelines and time-ordered splits from [Chapter 26](/docs/phase-02/machine-learning-fundamentals/regression), and cross-entropy, base rates and calibration from [Chapter 21](/docs/phase-02/mathematics-for-ai/probability).
+
+## 27.1 Which tickets need attention now?
+
+Riya runs a help desk. Every morning, hundreds of tickets arrive. Some customers need help changing a setting. Others have lost access to a service that their business depends on.
+
+Riya wants to put urgent tickets at the front of the queue. She needs a decision when each ticket arrives.
+
+| Message | Length (characters) | Attachments | Plan | Label |
+|---|---:|---:|---|---|
+| Cannot log in | 13 | 0 | Basic | Routine |
+| All payments failing | 20 | 2 | Pro | Urgent |
+| How do I change my email? | 25 | 0 | Basic | Routine |
+| Production server down | 22 | 1 | Pro | Urgent |
+
+In regression, you predict a number. In **classification**, you predict which category an observation belongs to.
+
+A possible category is a **class**. The class recorded for a particular observation is its **label**. The distinction matters because the recorded label can be wrong.
+
+There are three common forms of classification.
+
+| Form | Question | Possible answer |
+|---|---|---|
+| Binary | Is the ticket urgent? | Urgent or routine |
+| Multiclass | Which team should own it? | Billing, access or infrastructure |
+| Multilabel | Which topics does it mention? | Billing and access together |
+
+In multiclass classification, you choose exactly one class. In multilabel classification, several labels can apply at once.
+
+### Why a regression line struggles
+
+Encode routine as 0 and urgent as 1. Suppose four tickets have one, two, three and four attachments, with labels 0, 0, 1 and 1.
+
+The least-squares line is `prediction = -0.5 + 0.4 × attachments`. At zero attachments, it predicts −0.5. At five, it predicts 1.5.
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.linear_model import LinearRegression
+
+X = np.array([[1], [2], [3], [4]])
+y = np.array([0, 0, 1, 1])
+
+model = LinearRegression().fit(X, y)
+grid = np.linspace(0, 5, 101).reshape(-1, 1)
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.scatter(X[:, 0], y, color="#0072B2", s=65, label="Tickets")
+ax.plot(grid[:, 0], model.predict(grid),
+        color="#D55E00", label="Least-squares line")
+ax.axhline(0, color="#6B7280", linestyle=":")
+ax.axhline(1, color="#6B7280", linestyle=":")
+ax.set_xlabel("Attachments (count)")
+ax.set_ylabel("Predicted urgency (0 to 1)")
+ax.set_title("The regression line leaves the probability range")
+ax.legend()
+fig.savefig("linear-labels.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="27/linear-labels" alt="Four tickets labelled 0 or 1 and a straight line through them. The line is below zero at no attachments and above one at five." />
+
+The line passes below zero and above one. Neither value makes sense as a probability.
+
+You could clip the predictions to the interval from zero to one. That fixes the range, but the model still fits a straight line with squared error. Logistic regression gives you a probability model designed for binary outcomes.
+
+## 27.2 Establish a baseline
+
+Suppose 90 of the last 100 tickets were routine. A classifier that always predicts routine gets 90 answers right.
+
+**Accuracy** is the fraction of predictions that match the recorded labels.
+
+```python
+import numpy as np
+from sklearn.dummy import DummyClassifier
+
+X = np.zeros((100, 1))
+y = np.array([0] * 90 + [1] * 10)
+
+baseline = DummyClassifier(strategy="most_frequent")
+baseline.fit(X, y)
+predictions = baseline.predict(X)
+
+print(f"Accuracy: {np.mean(predictions == y):.0%}")
+print(f"Urgent tickets found: {np.sum((predictions == 1) & (y == 1)):d}")
+```
+
+```text title="Output"
+Accuracy: 90%
+Urgent tickets found: 0
+```
+
+This example describes the class distribution in one sample. When you compare models, fit the baseline on training rows and evaluate it on the same held-out rows as the other models.
+
+<KeyIdea>Accuracy can be high while the model finds nothing that matters.</KeyIdea>
+
+Riya would reject this classifier. Finding urgent tickets was the reason for building it.
+
+### Who decides what counts as urgent?
+
+Priya marks a failed payment as urgent whenever it affects several customers. Rahul marks it as urgent only when every payment fails. Both follow reasonable rules, but their labels describe different targets.
+
+Write a labelling guide before collecting thousands of examples. Include borderline cases, the information available at arrival and a procedure for resolving disagreements.
+
+<KeyIdea>A classifier learns your labels, including the mistakes in them.</KeyIdea>
+
+Some historical labels reflect staffing levels or which customer complained loudest. Others contain simple mistakes. A classifier trained on those labels can reproduce the help desk's past decisions very accurately while doing a poor job of identifying urgent incidents.
+
+## 27.3 From a score to a probability
+
+Logistic regression starts with a familiar linear score.
+
+`z = intercept + w₁x₁ + w₂x₂ + … + wₙxₙ`
+
+The score can take any real value. The sigmoid converts it into a probability.
+
+`p = 1 / (1 + exp(-z))`
+
+Here, `p` is the model's estimate of the probability that the ticket is urgent, given its features.
+
+Suppose you measure message length in hundreds of characters. Choose some weights by hand.
+
+`z = -3 + 0.5 × length + 1 × attachments`
+
+| Ticket | Characters | Attachments | Score | Probability |
+|---|---:|---:|---:|---:|
+| A | 200 | 0 | −3 + 1 + 0 = −2 | 0.119 |
+| B | 400 | 1 | −3 + 2 + 1 = 0 | 0.500 |
+| C | 600 | 2 | −3 + 3 + 2 = 2 | 0.881 |
+
+For ticket A, the calculation is `1 / (1 + exp(2))`, or approximately `1 / 8.389`. For ticket C, it is `1 / (1 + exp(-2))`.
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+scores = np.linspace(-7, 7, 301)
+probabilities = 1 / (1 + np.exp(-scores))
+examples = np.array([-2, 0, 2])
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.plot(scores, probabilities, color="#0072B2")
+ax.scatter(examples, 1 / (1 + np.exp(-examples)),
+           color="#D55E00", s=65, zorder=3)
+ax.axhline(0.5, color="#6B7280", linestyle=":")
+ax.set_xlabel("Linear score (log-odds)")
+ax.set_ylabel("Probability of urgency (0 to 1)")
+ax.set_title("A score of zero gives a probability of 0.5")
+fig.savefig("sigmoid.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="27/sigmoid" alt="An S-shaped curve from 0 to 1. A score of minus 2 gives about 0.12, a score of 0 gives 0.5 and a score of 2 gives about 0.88." />
+
+The curve changes fastest around zero. At either end, adding one to the score makes a smaller difference to the probability.
+
+### What the score means
+
+The odds of an event are `p / (1 - p)`. A probability of 0.8 gives odds of `0.8 / 0.2 = 4`, or four to one.
+
+Rearrange the sigmoid and you get the **log-odds**.
+
+`log(p / (1 - p)) = z`
+
+<KeyIdea>A linear score plus a sigmoid gives a probability.</KeyIdea>
+
+Logistic regression is linear in the log-odds. Increasing the score by one multiplies the odds by `exp(1)`, approximately 2.718.
+
+That distinction will help you interpret fitted weights.
+
+## 27.4 Learning the weights
+
+The previous weights were guesses. To learn better ones, you need a loss that tells the optimiser how far each prediction is from the observed label.
+
+Binary logistic regression uses **log loss**, the binary form of cross-entropy. It uses natural logarithms.
+
+- For an urgent ticket, the loss is `-log(p)`.
+- For a routine ticket, the loss is `-log(1 - p)`.
+
+Suppose the ticket is urgent.
+
+| Predicted urgent probability | Calculation | Loss |
+|---:|---|---:|
+| 0.99 | −log(0.99) | 0.010 |
+| 0.90 | −log(0.90) | 0.105 |
+| 0.50 | −log(0.50) | 0.693 |
+| 0.10 | −log(0.10) | 2.303 |
+| 0.01 | −log(0.01) | 4.605 |
+
+<KeyIdea>Being wrong costs more when the model was sure.</KeyIdea>
+
+A confident mistake assigns very little probability to what actually happened. As that probability approaches zero, the loss grows without limit.
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+p = np.linspace(0.01, 0.99, 300)
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.plot(p, -np.log(p), color="#0072B2", label="Actually urgent")
+ax.plot(p, -np.log1p(-p), color="#D55E00", label="Actually routine")
+ax.set_xlabel("Predicted probability of urgency (0 to 1)")
+ax.set_ylabel("Log loss (nats per ticket)")
+ax.set_title("Confident mistakes carry the largest loss")
+ax.legend()
+fig.savefig("log-loss.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="27/log-loss" alt="Two mirrored curves. The loss for an urgent ticket rises steeply as its predicted probability nears zero. The loss for a routine ticket does the same near one." />
+
+The blue curve rises sharply on the left, where an urgent ticket receives a low probability. The orange curve does the same for routine tickets on the right.
+
+### Gradient descent in NumPy
+
+Combine the two cases into one expression.
+
+`loss = -y × log(p) - (1 - y) × log(1 - p)`
+
+Differentiate the loss with respect to the score. The sigmoid and logarithm terms simplify to `p - y`.
+
+For a matrix of features `X`, the gradient of the mean loss with respect to the weights is `X.T @ (p - y) / n`. The intercept gradient is the mean of `p - y`.
+
+Try two tickets with a single feature. Their lengths have been centred and scaled to −1 and 1.
+
+```python
+import numpy as np
+
+X = np.array([[-1.0], [1.0]])
+y = np.array([0.0, 1.0])
+
+weights = np.zeros(1)
+intercept = 0.0
+learning_rate = 1.0
+
+for step in range(3):
+    scores = X @ weights + intercept
+    p = 1 / (1 + np.exp(-scores))
+    loss = np.mean(np.logaddexp(0, scores) - y * scores)
+
+    print(f"Step {step:d}: weight={weights[0]:.3f}, loss={loss:.3f}")
+
+    errors = p - y
+    weights -= learning_rate * (X.T @ errors) / len(y)
+    intercept -= learning_rate * errors.mean()
+```
+
+```text title="Output"
+Step 0: weight=0.000, loss=0.693
+Step 1: weight=0.500, loss=0.474
+Step 2: weight=0.878, loss=0.348
+```
+
+Initially, both probabilities are 0.5. The errors are 0.5 and −0.5. Multiplying each error by its feature gives −0.5 in both cases, so the first update increases the weight to 0.5.
+
+The code computes the loss directly from the scores using `np.logaddexp`. This avoids taking the logarithm of a probability that has rounded to zero.
+
+These two tickets are perfectly separable. Without regularisation, the loss keeps falling as the weight grows towards infinity. A finite training run alone does not give you a unique finite optimum here.
+
+## 27.5 Logistic regression in scikit-learn
+
+Despite its name, `LogisticRegression` is a classifier. You fit it with features and class labels.
+
+Use a pipeline to scale numeric features before fitting. A message might contain 2,000 characters and only two attachments. Their raw units differ considerably.
+
+```python
+import numpy as np
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+X = np.array([
+    [100, 0],
+    [200, 1],
+    [300, 0],
+    [500, 2],
+    [600, 1],
+    [700, 2],
+])
+y = np.array(["routine"] * 3 + ["urgent"] * 3)
+
+model = make_pipeline(
+    StandardScaler(),
+    LogisticRegression(alpha=1.0, max_iter=1000),
+)
+model.fit(X, y)
+
+new = np.array([[100, 0], [400, 1], [700, 2]])
+probabilities = model.predict_proba(new)
+urgent_column = list(model.classes_).index("urgent")
+
+print("Classes:", ", ".join(model.classes_))
+print("First prediction:", model.predict(new[:1])[0])
+print("Last prediction:", model.predict(new[-1:])[0])
+print(f"Middle P(urgent): {probabilities[1, urgent_column]:.3f}")
+print(f"First row sum: {probabilities[0].sum():.3f}")
+```
+
+```text title="Output"
+Classes: routine, urgent
+First prediction: routine
+Last prediction: urgent
+Middle P(urgent): 0.500
+First row sum: 1.000
+```
+
+`predict` returns class labels. `predict_proba` returns one row per observation and one column per class.
+
+The columns follow `classes_`. If you named the classes `"critical"` and `"ordinary"`, the critical probability would appear in the first column. Looking up the class by name prevents a quiet reversal of your decisions.
+
+### Regularisation and scaling
+
+By default, `LogisticRegression` applies L2 regularisation to the feature weights. The parameter `alpha` controls its strength, as it does for Ridge.
+
+A larger `alpha` gives stronger regularisation. A smaller `alpha` lets the model put more weight on fitting the training labels.
+
+<Callout type="note" title="You will meet C in older code">
+  Before version 1.10 this setting was called `C` and worked the other way round, with `alpha` equal to one divided by `C`. Using `C` now prints a deprecation warning.
+</Callout>
+
+Scaling matters because the penalty depends on the size of the coefficients. Expressing length in characters instead of thousands of characters changes the coefficient needed for the same effect.
+
+### Reading a coefficient
+
+Suppose the coefficient for attachments is 0.693 in a model fitted on unscaled attachment counts.
+
+Holding the other features fixed, each additional attachment multiplies the predicted odds of urgency by `exp(0.693)`, approximately two.
+
+If the original probability was 0.2, the odds were 0.25. Doubling those odds gives 0.5, which corresponds to a probability of `0.5 / 1.5 = 0.333`.
+
+With `StandardScaler`, a one-unit change means one training standard deviation. A coefficient also describes an association in the fitted model. It does not establish that adding an attachment causes an incident to become urgent.
+
+## 27.6 The decision boundary
+
+Suppose a model predicts urgent whenever its probability reaches 0.5. The sigmoid reaches 0.5 when the score reaches zero.
+
+With two features, the **decision boundary** is the line where the score is zero.
+
+`-3 + 0.5 × length + attachments = 0`
+
+Rearrange it to get `attachments = 3 - 0.5 × length`, with length measured in hundreds of characters.
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+length = np.array([100, 200, 300, 400, 200, 300, 500, 600])
+attachments = np.array([0, 1, 0, 0, 3, 2, 2, 1])
+urgent = np.array([False, False, False, False, True, True, True, True])
+
+grid = np.linspace(0, 600, 200)
+boundary = 3 - 0.5 * grid / 100
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.scatter(length[~urgent], attachments[~urgent],
+           color="#0072B2", s=65, label="Routine")
+ax.scatter(length[urgent], attachments[urgent],
+           color="#D55E00", marker="^", s=75, label="Urgent")
+ax.plot(grid, boundary, color="#009E73", label="Decision boundary")
+ax.set_xlabel("Message length (characters)")
+ax.set_ylabel("Attachments (count)")
+ax.set_yticks([0, 1, 2, 3])
+ax.set_ylim(-0.25, 3.6)
+ax.set_title("One straight line separates these eight tickets")
+ax.legend()
+fig.savefig("boundary.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="27/boundary" alt="Eight tickets by length and attachments. A falling straight line has the four urgent tickets above it and the four routine tickets below it." />
+
+Every urgent ticket lies above the line. Many different lines could separate these eight observations.
+
+A straight line struggles when both very short and very long messages tend to be urgent, while messages of ordinary length tend to be routine.
+
+You can add a feature such as `((characters - 400) / 100) ** 2`. A positive weight on this feature raises the score at both extremes.
+
+The score remains linear in its supplied features. In the original coordinates, the decision boundary can now curve.
+
+## 27.7 Choosing the threshold
+
+<KeyIdea>The model gives a probability. The costs of your mistakes decide what to do with it.</KeyIdea>
+
+A probability estimate and an operational decision are separate things. Riya can change the decision rule without fitting the classifier again.
+
+Suppose a missed urgent ticket costs £40 in delays. An unnecessary urgent review costs £10 in staff time. For simplicity, assign zero additional cost to correct decisions.
+
+If a ticket has probability `p` of being urgent, the expected costs are:
+
+- Mark urgent and pay `£10 × (1 - p)`.
+- Mark routine and pay `£40 × p`.
+
+Choose urgent when `10 × (1 - p) <= 40 × p`. Solving gives `10 <= 50 × p`, so the threshold is 0.2.
+
+In general, with these two kinds of error:
+
+`threshold = false alarm cost / (false alarm cost + missed case cost)`
+
+At a probability of 0.3, an urgent review costs £7 in expectation. Leaving the ticket in the routine queue costs £12.
+
+<Callout type="warning" title="Never choose the threshold on the test set">
+  The threshold is part of the model. Choosing it on test data makes the final score too good.
+</Callout>
+
+This calculation assumes calibrated probabilities for the population you serve, fixed error costs and enough capacity to act on the decisions. If Riya can inspect only ten tickets an hour, she also needs a queue policy.
+
+### Choose on validation data
+
+Use training data to fit the model. Use a separate validation set to compare plausible thresholds. Keep the test set untouched until you have settled on the decision rule.
+
+```python
+import numpy as np
+
+y = np.array([1, 0, 1, 0, 0, 1, 0, 0])
+p = np.array([0.90, 0.70, 0.45, 0.35, 0.25, 0.21, 0.15, 0.05])
+
+for threshold in (0.2, 0.3, 0.5, 0.8):
+    predicted = p >= threshold
+    missed = int(np.sum((y == 1) & ~predicted))
+    false_alarms = int(np.sum((y == 0) & predicted))
+    cost = 40 * missed + 10 * false_alarms
+
+    print(f"{threshold:.1f}: missed={missed:d}, "
+          f"false alarms={false_alarms:d}, cost=£{cost:d}")
+```
+
+```text title="Output"
+0.2: missed=0, false alarms=3, cost=£30
+0.3: missed=1, false alarms=2, cost=£60
+0.5: missed=2, false alarms=1, cost=£90
+0.8: missed=2, false alarms=0, cost=£80
+```
+
+At 0.2, the classifier sends six tickets for urgent review. Three really are urgent.
+
+**Precision** answers the question, “Of the tickets marked urgent, how many were urgent?” Here it is `3 / 6 = 50%`.
+
+**Recall** answers the question, “Of all the urgent tickets, how many did you find?” Here it is `3 / 3 = 100%`.
+
+Eight tickets give a fragile estimate of future cost. In a real service, collect enough validation examples to cover different workloads and check that the winning threshold is useful across them.
+
+## 27.8 More than two classes
+
+Amit wants to send each ticket to billing, access or infrastructure. Each ticket has one owning team.
+
+Multiclass logistic regression produces a score for each team. Softmax converts those scores into probabilities that sum to one.
+
+Suppose the scores are `log(6)`, `log(3)` and `log(1)`. Exponentiating gives 6, 3 and 1. Divide each by their sum.
+
+| Billing | Access | Infrastructure |
+|---:|---:|---:|
+| 0.60 | 0.30 | 0.10 |
+
+The highest probability belongs to billing. With its default solver, scikit-learn's `LogisticRegression` fits a joint multiclass model when there are three or more classes.
+
+### One against the rest
+
+Another approach trains one binary classifier per class. The billing classifier learns billing versus everything else. The access classifier learns access versus everything else.
+
+Scikit-learn provides `OneVsRestClassifier` for this approach. It is useful when the underlying estimator handles only two classes, and it also supports multilabel problems.
+
+For multilabel predictions, apply a decision rule to each label separately. A ticket can concern both access and billing, so its label probabilities need not sum to one.
+
+### When no team fits
+
+Softmax distributes all the probability among the available classes. Even a message about a job vacancy gets a winning team.
+
+You can train an explicit `"other"` class if you have representative examples. You can also **abstain**, which means declining to make an automatic decision.
+
+<KeyIdea>“I do not know” is a useful answer. Give your classifier a way to say it.</KeyIdea>
+
+For example, send the ticket to a person if the largest probability is below 0.7. The row above would go to a person. Check the rule on unfamiliar messages too, because a model can be highly confident about an input unlike anything in its training data.
+
+## 27.9 Other classifiers
+
+Logistic regression gives you a useful starting point. Other classifiers make different assumptions about which observations belong together.
+
+### Nearest neighbours
+
+A nearest-neighbours classifier finds the `k` training observations closest to a new one. With five neighbours, three urgent votes and two routine votes give an urgent prediction under uniform voting.
+
+Distance depends on feature units. An unscaled character count can dominate an attachment count. Distances also become less informative in some high-dimensional spaces.
+
+### Decision trees
+
+A decision tree asks a sequence of questions. Each answer sends the observation down a branch until it reaches a leaf.
+
+```python
+import numpy as np
+from sklearn.tree import DecisionTreeClassifier, export_text
+
+X = np.array([[0], [1], [1], [2], [3], [4]])
+y = np.array(["routine"] * 3 + ["urgent"] * 3)
+
+tree = DecisionTreeClassifier(max_depth=2, random_state=27)
+tree.fit(X, y)
+
+rules = export_text(tree, feature_names=["attachments"], decimals=1)
+print(rules.rstrip())
+```
+
+```text title="Output"
+|--- attachments <= 1.5
+|   |--- class: routine
+|--- attachments >  1.5
+|   |--- class: urgent
+```
+
+The threshold lies halfway between one and two attachments. A deeper tree can apply different rules for short messages and long messages.
+
+A tree can also build a branch around a handful of unusual tickets. Treat a confident prediction from a tiny leaf with care.
+
+### Random forests
+
+A random forest fits many trees using samples of the training rows and random subsets of features at each split. For classification, scikit-learn combines the trees' class probability estimates.
+
+This often makes predictions less sensitive to individual training rows. You pay for storing and evaluating more trees.
+
+| Classifier | When to try it | Training cost | Prediction cost | What the data needs |
+|---|---|---|---|---|
+| Logistic regression | Text or approximately linear relationships | Usually modest | Low | Numeric encoding and sensible scales |
+| Nearest neighbours | Small datasets with meaningful local similarity | Low for brute force | High for a full search | Useful distances and comparable scales |
+| Decision tree | Simple conditional rules | Moderate | Low for a shallow tree | Enough examples in each branch |
+| Random forest | Interacting features in tabular data | Higher, many trees | Higher, many paths | Enough varied rows to support the splits |
+
+These costs are relative. A sparse linear model with a million features can still predict quickly when a ticket contains only twenty known words.
+
+## 27.10 Text as features
+
+The message itself may tell you more than its length. A simple representation counts words and ignores their order. This is a **bag of words**.
+
+Take the vocabulary `["down", "payment", "server"]`.
+
+| Message | down | payment | server |
+|---|---:|---:|---:|
+| server down | 1 | 0 | 1 |
+| payment server down | 1 | 1 | 1 |
+| payment payment | 0 | 2 | 0 |
+
+The representation loses information. “Payment failed” and “failed payment” get the same counts. A phrase such as “not urgent” can also be difficult to distinguish from an urgent request using individual words alone.
+
+### TF-IDF
+
+Term frequency measures how often a term appears in a document. Inverse document frequency reduces the influence of terms that appear across many documents.
+
+With its defaults, `TfidfVectorizer` uses a smoothed inverse document frequency and normalises each non-empty row to unit length. You can include adjacent pairs of words with `ngram_range=(1, 2)`.
+
+```python
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+
+messages = [
+    "server down",
+    "payment down",
+    "server unavailable",
+    "change email",
+    "change address",
+    "update email",
+]
+labels = [1, 1, 1, 0, 0, 0]
+
+model = make_pipeline(
+    TfidfVectorizer(ngram_range=(1, 2)),
+    LogisticRegression(max_iter=1000),
+)
+model.fit(messages, labels)
+
+vectorizer = model.named_steps["tfidfvectorizer"]
+rows = vectorizer.transform(["server down", "quasar nebula"])
+
+print(f"Rows: {rows.shape[0]:d}")
+print(f"Known features in first message: {rows[0:1].nnz:d}")
+print(f"Known features in second message: {rows[1:2].nnz:d}")
+print(f"First prediction: {model.predict(['server down'])[0]:d}")
+```
+
+```text title="Output"
+Rows: 2
+Known features in first message: 3
+Known features in second message: 0
+First prediction: 1
+```
+
+The first message contains two known words and one known pair. The second contains no terms in the fitted vocabulary.
+
+<KeyIdea>A model can only use the words that it saw during training.</KeyIdea>
+
+The result is a **sparse matrix**. It stores the non-zero entries and their positions. Avoid calling `.toarray()` on a large collection of tickets, since the dense result can consume several gigabytes.
+
+Unknown words are ignored. If the entire text becomes a zero vector, a text-only logistic model falls back to its intercept.
+
+Fit the vectoriser inside the pipeline so that vocabulary and document frequencies come from the training rows. Later, you will use embeddings to represent similarity between messages that share few words.
+
+## 27.11 Imbalanced classes
+
+Suppose only one ticket in a hundred is urgent. An always-routine classifier now achieves 99% accuracy.
+
+The problem is partly statistical. Even a collection of 1,000 tickets may contain only ten examples of the incidents you most care about.
+
+### Class weights
+
+`LogisticRegression(class_weight="balanced")` gives each class a weight inversely proportional to its frequency in the training data.
+
+With 90 routine and ten urgent tickets, the routine weight is `100 / (2 × 90)`, about 0.556. The urgent weight is `100 / (2 × 10) = 5`. Each urgent example contributes nine times as much weight as each routine example.
+
+This changes the objective and can change the meaning of the fitted probabilities. In an idealised weighted population, a true probability `p` becomes:
+
+`weighted p = w₁p / (w₁p + w₀(1 - p))`
+
+With a weight ratio of nine to one, a probability of 0.1 becomes 0.5. A fitted model may differ from that calculation because of regularisation and model limitations.
+
+<KeyIdea>Class weights change what the probabilities mean.</KeyIdea>
+
+Check calibration on data with the deployment class proportions before treating weighted outputs as ordinary probabilities. Applying error costs again through a threshold can count the same preference twice.
+
+### Resampling
+
+You can repeat rare training examples or remove some common ones. Repetition adds no new evidence, while removing rows can discard useful variation.
+
+Split first. Resample only the training rows. Leave validation and test data representative of the service you expect to run.
+
+## 27.12 Honest testing for classification
+
+For independent observations drawn from a stable population, a stratified split keeps class proportions approximately the same on both sides.
+
+```python
+import numpy as np
+from sklearn.model_selection import train_test_split
+
+X = np.arange(40).reshape(-1, 1)
+y = np.array([0] * 32 + [1] * 8)
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.25, stratify=y, random_state=27
+)
+
+print(f"Training: {len(y_train):d} tickets, {y_train.sum():d} urgent")
+print(f"Test: {len(y_test):d} tickets, {y_test.sum():d} urgent")
+```
+
+```text title="Output"
+Training: 30 tickets, 6 urgent
+Test: 10 tickets, 2 urgent
+```
+
+Stratification cannot create rare examples. If you have only two urgent incidents, splitting them carefully will still leave very little evidence.
+
+### Match the split to the deployment
+
+If you train on January to March and deploy in April, reserve later tickets for evaluation. A random split may let the model recognise a service failure from messages written after the ticket it is supposed to predict.
+
+Repeated messages cause a similar problem. Fifty customers might paste the same error report with different account numbers. Exact duplicate removal will miss many of those near-duplicates.
+
+<KeyIdea>Keep related tickets on the same side of the split.</KeyIdea>
+
+Group related tickets by incident, message template or customer where appropriate. `GroupShuffleSplit` can keep whole groups together.
+
+If the product must work for new customers, keep each customer on one side of the split. If it serves returning customers, a time split may be a better match. Group splits do not guarantee balanced class counts, so inspect the result.
+
+### Read the raw input
+
+A support agent might append “escalated to incident team” after reviewing a ticket. That phrase is an excellent predictor of the historical label and unavailable when a new ticket arrives.
+
+Build features from a snapshot of the ticket at decision time. Check message edits, internal notes, team assignments and timestamps against that rule.
+
+## 27.13 Looking at the mistakes
+
+A confusion matrix counts actual and predicted classes together. Fix the order explicitly so that the meaning of each cell stays clear.
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.metrics import confusion_matrix
+
+actual = np.array([0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1])
+predicted = np.array([0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1])
+matrix = confusion_matrix(actual, predicted, labels=[0, 1])
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+colours = np.array([
+    ["#0072B2", "#E69F00"],
+    ["#D55E00", "#009E73"],
+])
+for row in range(2):
+    for col in range(2):
+        ax.add_patch(plt.Rectangle(
+            (col, row), 1, 1, facecolor=colours[row, col], alpha=0.35
+        ))
+        ax.text(col + 0.5, row + 0.5, f"{matrix[row, col]:d}",
+                ha="center", va="center", fontsize=18)
+
+ax.set_xlim(0, 2)
+ax.set_ylim(2, 0)
+ax.set_xticks([0.5, 1.5], ["Routine", "Urgent"])
+ax.set_yticks([0.5, 1.5], ["Routine", "Urgent"])
+ax.set_xlabel("Predicted class (ticket category)")
+ax.set_ylabel("Actual class (ticket category)")
+ax.set_title("Two false alarms and one missed urgent ticket")
+fig.savefig("ticket-matrix.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="27/ticket-matrix" alt="A grid of counts. Six routine tickets and three urgent tickets are right. Two routine tickets were marked urgent, and one urgent ticket was marked routine." />
+
+The diagonal contains nine correct decisions. The lower-left cell contains the urgent ticket that went to the routine queue.
+
+### Read the confident errors first
+
+Sort wrong predictions by the probability assigned to the predicted class. For a binary classifier, an actual urgent ticket with `p = 0.01` is a more confident mistake than one with `p = 0.49`.
+
+| Message | Recorded label | P(urgent) | What to investigate |
+|---|---|---:|---|
+| Entire site offline | Routine | 0.99 | Incorrect label or resolved incident |
+| Cannot export report | Urgent | 0.03 | A deadline missing from the text |
+| Test server down as planned | Routine | 0.95 | Planned maintenance |
+
+Check the original ticket before changing a label. A disagreement can reveal a missing feature, an ambiguous policy or a genuine model error.
+
+Break the counts down by team and customer plan. Five missed incidents among ten urgent Basic tickets deserve different attention from five among 500 urgent Pro tickets. Keep the denominators visible.
+
+Use validation mistakes to guide development. If you repeatedly change the model after inspecting test errors, that test set becomes part of development too.
+
+## 27.14 Classification in LLM work
+
+### Choosing the next token
+
+A language model produces a score, often called a **logit**, for each token in its vocabulary. Softmax turns the scores into a distribution over possible next tokens.
+
+At a training position, the observed next token supplies the class label. Cross-entropy penalises the model when it assigns that token a low probability.
+
+A vocabulary of 50,000 tokens creates a classification problem with 50,000 possible outcomes at each position. During generation, you can sample from the distribution or take the highest-scoring token.
+
+### Routing prompts
+
+Suppose Priya runs an LLM service with a cheap small model and a more capable large model. She wants the small model to handle routine requests.
+
+A useful training label might be “the small model fails the quality requirement and the large model passes”. To obtain that label, run both models on representative prompts and judge the answers against the same criteria.
+
+A long prompt can be easy to summarise. A short debugging question can require substantial reasoning. Length alone is a weak definition of difficulty.
+
+### Moderation and other decisions
+
+A moderation system may assign several labels to a single message. Different labels may need different thresholds and different review procedures.
+
+You can ask an LLM to classify text directly, or train a smaller classifier on labelled examples.
+
+| Consideration | Prompted LLM | Small trained classifier |
+|---|---|---|
+| Starting data | Instructions and perhaps a few examples | Representative labelled training rows |
+| Evaluation data | Labelled examples still needed | Labelled examples still needed |
+| Cost per request | Often higher, varies with token count | Usually low for a sparse linear model |
+| Latency | Depends on model, service and output length | Often a local prediction in milliseconds or less |
+| Consistency | Can change with prompts, sampling or model updates | Repeatable for fixed inputs and a fixed fitted pipeline |
+| Changing the policy | Edit instructions and evaluate again | Often requires new labels and retraining |
+
+An LLM's written claim that it is “95% confident” is not automatically a calibrated probability. Measure performance on labelled examples before using such a number to make decisions.
+
+A **cascade** runs a small model first. Accept its answer when it meets a tested confidence or quality rule. Send the remaining cases to the large model or a person.
+
+<Diagram
+  code={`flowchart TD
+  P["Prompt"] --> S["Small model"]
+  S --> Q{"Passes the rule?"}
+  Q -->|yes| A["Answer"]
+  Q -->|no| L["Large model or a person"]
+  L --> A`}
+  caption="Only the hard cases pay for the large model."
+  description="A prompt goes to the small model first. If its answer passes a tested rule, that is the answer. If not, the large model or a person gives the answer."
+/>
+
+Measure the cost and latency of the whole cascade. Escalated requests pay for both stages, and a confidently wrong first stage may prevent a request from ever reaching the second.
+
+## 27.15 Project: an urgent ticket classifier
+
+Build a small service that accepts a message and an attachment count. It returns `"urgent"`, `"routine"` or `"ask a person"`.
+
+Use a missed-ticket cost of £40 and a false-alarm cost of £10. Compare several thresholds on validation data, then evaluate the selected threshold once on the test data.
+
+### Construct the data
+
+The generator uses twelve service names as message templates. Each template produces messages about a service being down or slow.
+
+For every twenty tickets, four report a service being down. Three of those are urgent. Of the sixteen slow-service tickets, one is urgent. The label variation represents context missing from the message.
+
+Each pattern appears with zero and two attachments. This keeps the attachment count independent of urgency within each template.
+
+The generator assigns whole templates to training, validation and test sets. A message such as `"site is down"` cannot appear on both sides. The words `"is down"` and `"is slow"` are deliberately shared so that the model has something transferable to learn.
+
+This is a controlled experiment. Real ticket language and incident frequencies will be much more varied.
+
+### The implementation
+
+```python title="classifier.py"
+from dataclasses import dataclass
+from typing import Literal
+
+import numpy as np
+import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.dummy import DummyClassifier
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+
+
+Decision = Literal["urgent", "routine", "ask a person"]
+
+TEMPLATES = (
+    "site", "desk", "unit", "zone", "port", "node",
+    "page", "shop", "room", "link", "host", "main",
+)
+FEATURES = ["message", "length", "attachments"]
+MISS_COST = 40
+ALARM_COST = 10
+THRESHOLDS = (0.2, 0.5, 0.8)
+
+
+@dataclass(frozen=True)
+class Report:
+    missed: int
+    false_alarms: int
+    cost: int
+
+
+@dataclass
+class Classifier:
+    model: Pipeline
+    threshold: float
+
+
+def make_data(seed: int = 27) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    templates = rng.permutation(TEMPLATES)
+    rows: list[dict[str, object]] = []
+
+    for index, template in enumerate(templates):
+        split = "train" if index < 8 else "validation" if index < 10 else "test"
+
+        for attachments in (0, 2):
+            for status, count, urgent_count in (
+                ("down", 4, 3),
+                ("slow", 16, 1),
+            ):
+                message = f"{template} is {status}"
+                labels = rng.permutation(
+                    [1] * urgent_count + [0] * (count - urgent_count)
+                )
+
+                for label in labels:
+                    rows.append({
+                        "template": str(template),
+                        "split": split,
+                        "message": message,
+                        "length": len(message),
+                        "attachments": attachments,
+                        "urgent": int(label),
+                    })
+
+    return pd.DataFrame(rows)
+
+
+def ticket_features(message: str, attachments: int) -> pd.DataFrame:
+    if not isinstance(message, str) or not message.strip():
+        raise ValueError("Message must contain text")
+
+    if (
+        not isinstance(attachments, int)
+        or isinstance(attachments, bool)
+        or attachments < 0
+    ):
+        raise ValueError("Attachments must be a non-negative integer")
+
+    message = message.strip()
+    return pd.DataFrame({
+        "message": [message],
+        "length": [len(message)],
+        "attachments": [attachments],
+    })
+
+
+def build_model() -> Pipeline:
+    features = ColumnTransformer([
+        ("text", TfidfVectorizer(), "message"),
+        ("numbers", StandardScaler(), ["length", "attachments"]),
+    ])
+
+    return Pipeline([
+        ("features", features),
+        ("classifier", LogisticRegression(alpha=1.0, max_iter=1000)),
+    ])
+
+
+def urgent_probabilities(
+    model: Pipeline,
+    rows: pd.DataFrame,
+) -> np.ndarray:
+    column = list(model.classes_).index(1)
+    return model.predict_proba(rows[FEATURES])[:, column]
+
+
+def report(y: np.ndarray, predicted: np.ndarray) -> Report:
+    missed = int(np.sum((y == 1) & (predicted == 0)))
+    false_alarms = int(np.sum((y == 0) & (predicted == 1)))
+    cost = MISS_COST * missed + ALARM_COST * false_alarms
+    return Report(missed, false_alarms, cost)
+
+
+def choose_threshold(
+    y_validation: np.ndarray,
+    probabilities: np.ndarray,
+) -> float:
+    def validation_cost(threshold: float) -> tuple[int, float]:
+        result = report(y_validation, probabilities >= threshold)
+        return result.cost, abs(threshold - 0.2)
+
+    return min(THRESHOLDS, key=validation_cost)
+
+
+def fit_classifier(
+    train: pd.DataFrame,
+    validation: pd.DataFrame,
+) -> Classifier:
+    if not train["split"].eq("train").all():
+        raise ValueError("Expected training rows")
+    if not validation["split"].eq("validation").all():
+        raise ValueError("Expected validation rows")
+
+    model = build_model()
+    model.fit(train[FEATURES], train["urgent"])
+
+    p = urgent_probabilities(model, validation)
+    threshold = choose_threshold(validation["urgent"].to_numpy(), p)
+    return Classifier(model, threshold)
+
+
+def decide(
+    classifier: Classifier,
+    message: str,
+    attachments: int,
+) -> Decision:
+    row = ticket_features(message, attachments)
+    p = float(urgent_probabilities(classifier.model, row)[0])
+
+    vectorizer = (
+        classifier.model.named_steps["features"]
+        .named_transformers_["text"]
+    )
+    if vectorizer.transform(row["message"]).nnz == 0:
+        return "ask a person"
+
+    if abs(p - classifier.threshold) < 0.05:
+        return "ask a person"
+
+    return "urgent" if p >= classifier.threshold else "routine"
+
+
+def evaluate(
+    train: pd.DataFrame,
+    test: pd.DataFrame,
+    classifier: Classifier,
+) -> tuple[Report, Report]:
+    baseline = DummyClassifier(strategy="most_frequent")
+    baseline.fit(train[FEATURES], train["urgent"])
+
+    y = test["urgent"].to_numpy()
+    baseline_result = report(y, baseline.predict(test[FEATURES]))
+
+    p = urgent_probabilities(classifier.model, test)
+    model_result = report(y, p >= classifier.threshold)
+
+    return baseline_result, model_result
+
+
+def main() -> None:
+    data = make_data()
+    train = data.loc[data["split"] == "train"]
+    validation = data.loc[data["split"] == "validation"]
+    test = data.loc[data["split"] == "test"]
+
+    classifier = fit_classifier(train, validation)
+    baseline, model = evaluate(train, test, classifier)
+
+    print(f"Train: {len(train):d}, validation: {len(validation):d}, "
+          f"test: {len(test):d}")
+    print(f"Threshold: {classifier.threshold:.2f}")
+
+    for name, result in (("Baseline", baseline), ("Model", model)):
+        print(f"{name}: missed={result.missed:d}, "
+              f"false alarms={result.false_alarms:d}, "
+              f"cost=£{result.cost:d}")
+
+    print(decide(classifier, "quasar nebula", 0))
+
+
+if __name__ == "__main__":
+    main()
+```
+
+```bash
+python classifier.py
+```
+
+```text title="Output"
+Train: 320, validation: 80, test: 80
+Threshold: 0.20
+Baseline: missed=16, false alarms=0, cost=£640
+Model: missed=4, false alarms=4, cost=£200
+ask a person
+```
+
+The test set contains sixteen urgent tickets. The model finds twelve, misses four and raises four false alarms. Its cost is `4 × £40 + 4 × £10 = £200`.
+
+The threshold selection uses proximity to 0.2 to break ties. This favours the threshold implied by the specified costs when several candidates perform equally well.
+
+The report evaluates the binary decision rule. The service adds a review band of 0.05 on either side of the threshold and sends completely unfamiliar text to a person.
+
+That band is a provisional product choice. Before deployment, measure how many reviews it generates, what each review costs and how often reviewers make mistakes. The £200 figure excludes those costs.
+
+### Test the behaviour
+
+Keep the tests beside the program. They share a fitted model through a pytest fixture.
+
+```python title="test_classifier.py"
+import numpy as np
+import pandas as pd
+import pytest
+
+from classifier import (
+    FEATURES,
+    Classifier,
+    decide,
+    evaluate,
+    fit_classifier,
+    make_data,
+    ticket_features,
+    urgent_probabilities,
+)
+
+
+@pytest.fixture(scope="module")
+def fitted() -> tuple[pd.DataFrame, Classifier]:
+    data = make_data(27)
+    train = data.loc[data["split"] == "train"]
+    validation = data.loc[data["split"] == "validation"]
+    return data, fit_classifier(train, validation)
+
+
+def test_beats_baseline_cost(
+    fitted: tuple[pd.DataFrame, Classifier],
+):
+    data, classifier = fitted
+    train = data.loc[data["split"] == "train"]
+    test = data.loc[data["split"] == "test"]
+    baseline, model = evaluate(train, test, classifier)
+
+    assert model.cost < baseline.cost
+
+
+def test_probabilities_sum_to_one(
+    fitted: tuple[pd.DataFrame, Classifier],
+):
+    data, classifier = fitted
+    p = classifier.model.predict_proba(data[FEATURES])
+
+    np.testing.assert_allclose(p.sum(axis=1), 1.0)
+
+
+def test_unseen_words(
+    fitted: tuple[pd.DataFrame, Classifier],
+):
+    _, classifier = fitted
+    row = ticket_features("quasar nebula", 0)
+    p = urgent_probabilities(classifier.model, row)
+
+    assert np.isfinite(p).all()
+    assert decide(classifier, "quasar nebula", 0) == "ask a person"
+
+
+def test_empty_text(
+    fitted: tuple[pd.DataFrame, Classifier],
+):
+    _, classifier = fitted
+
+    with pytest.raises(ValueError, match="Message"):
+        decide(classifier, "   ", 0)
+
+
+def test_threshold_rejects_test_rows(
+    fitted: tuple[pd.DataFrame, Classifier],
+):
+    data, _ = fitted
+    train = data.loc[data["split"] == "train"]
+    test = data.loc[data["split"] == "test"]
+
+    with pytest.raises(ValueError, match="validation"):
+        fit_classifier(train, test)
+
+
+def test_same_seed_gives_same_result(
+    fitted: tuple[pd.DataFrame, Classifier],
+):
+    data, first = fitted
+    repeated = make_data(27)
+    pd.testing.assert_frame_equal(data, repeated)
+
+    second = fit_classifier(
+        repeated.loc[repeated["split"] == "train"],
+        repeated.loc[repeated["split"] == "validation"],
+    )
+
+    assert first.threshold == second.threshold
+    np.testing.assert_allclose(
+        urgent_probabilities(first.model, data),
+        urgent_probabilities(second.model, repeated),
+    )
+
+
+def test_templates_stay_together():
+    data = make_data(27)
+    assert data.groupby("template")["split"].nunique().eq(1).all()
+```
+
+```bash
+python -m pytest -q
+```
+
+```text title="Example output"
+.......                                                        [100%]
+7 passed in 2.40s
+```
+
+The template test protects an important property of the experiment. A change to the generator could leave all the model code working while making the evaluation misleading.
+
+The threshold test checks that the fitting interface rejects rows marked as test data. Keeping evaluation in a separate function also makes it easier to see which data influences the fitted service.
+
+## 27.16 Common mistakes and debugging
+
+| Symptom | Likely cause | First check |
+|---|---|---|
+| High accuracy, no urgent tickets found | Majority-class predictions | Count urgent predictions and compare with the baseline |
+| Urgent probabilities seem reversed | Wrong probability column | Inspect `classes_` |
+| A coefficient looks surprisingly large | Feature units or weak regularisation | Inspect the scaler and `alpha` |
+| Optimisation fails to converge | Poor scaling or too few iterations | Inspect feature ranges and the solver's convergence message |
+| Excellent test results collapse after deployment | Leakage or changing data | Inspect timestamps, duplicates and message edits |
+| New product names have little effect | Unknown vocabulary | Count non-zero text features |
+| Weighted probabilities look too high | Class weights changed the objective | Check calibration on representative rows |
+| Almost everything goes to review | Review band too wide or unfamiliar inputs | Count reviews by reason |
+| Results change after a row shuffle | Uncontrolled randomness or splitting | Record seeds and inspect group membership |
+| A tree is certain about rare cases | Leaves contain very few observations | Inspect leaf sizes and training examples |
+
+When a classifier behaves strangely, inspect a few complete rows through the entire pipeline. Check the raw message, transformed features, class order, probabilities and final decision.
+
+## 27.17 Practical exercises
+
+### Scores and probabilities
+
+**Exercise 1.** A ticket may concern billing, access and security at the same time. It must also have exactly one owning team.
+
+Describe the two classification problems. Explain why one set of probabilities should sum to one and the other need not.
+
+**Exercise 2.** A model uses `z = -2 + 0.01 × characters + 0.5 × attachments`.
+
+Calculate the score, probability and decision at a threshold of 0.6 for a ticket containing 150 characters and one attachment.
+
+<Question ask="Solution for exercise 2">
+
+The score is `-2 + 1.5 + 0.5 = 0`. The sigmoid gives `1 / (1 + exp(0)) = 0.5`.
+
+The ticket goes to the routine queue because 0.5 is below 0.6.
+
+</Question>
+
+**Exercise 3.** An urgent ticket receives a probability of 0.2. A routine ticket receives a probability of 0.8.
+
+Calculate the log loss for each ticket and their mean.
+
+<Question ask="Solution for exercise 3">
+
+The urgent ticket contributes `-log(0.2) = 1.609`. The routine ticket contributes `-log(1 - 0.8) = 1.609`.
+
+Their mean loss is also 1.609. Both predictions assigned the same probability to the observed outcome.
+
+</Question>
+
+### Features and thresholds
+
+**Exercise 4.** Fit a logistic regression model to a small collection of ticket lengths and attachment counts. Fit it again after expressing length in thousands of characters.
+
+Compare the predictions with and without a `StandardScaler`. Explain how the feature units interact with regularisation.
+
+**Exercise 5.** Missing an urgent incident costs £90. An unnecessary review costs £10.
+
+Find the cost-minimising probability threshold. For a ticket with probability 0.15, calculate the expected cost of each decision.
+
+<Question ask="Solution for exercise 5">
+
+The threshold is `10 / (90 + 10) = 0.10`.
+
+An urgent review costs `£10 × 0.85 = £8.50` in expectation. A routine decision costs `£90 × 0.15 = £13.50`. Choose urgent.
+
+</Question>
+
+**Exercise 6.** Add word pairs to the project's vectoriser. Compare its validation cost with the original model.
+
+Then create messages containing “not down” and “no longer slow”. Explain why adding word pairs alone may fail to improve decisions on these messages.
+
+### Counts and costs
+
+**Exercise 7.** A test set contains 200 tickets. Twenty are urgent. The classifier raises 25 alarms, of which fifteen are correct.
+
+Find the four confusion matrix counts, accuracy, precision and recall.
+
+<Question ask="Solution for exercise 7">
+
+There are fifteen correctly identified urgent tickets, ten false alarms and five missed urgent tickets. The remaining 170 tickets are correctly marked routine.
+
+- Accuracy is `(170 + 15) / 200 = 92.5%`.
+- Precision is `15 / 25 = 60%`.
+- Recall is `15 / 20 = 75%`.
+
+The always-routine baseline achieves 90% accuracy. It misses all twenty urgent tickets.
+
+</Question>
+
+**Exercise 8.** Design a prompt router for a small and a large language model. Specify how you would label training examples, split related prompts and measure the cost of sending a difficult request to the small model.
+
+Describe two cases where the router should decline to choose automatically. Explain how you would account for those cases in the service cost.
+
+## 27.18 Challenge: the spam filter that customers hate
+
+A spam filter reports 99% accuracy. Customers hate it because important messages disappear into the spam folder.
+
+The evaluation period contains 10,000 emails. Of these, 200 are spam and 9,800 are legitimate. The current threshold is 0.5.
+
+The team has collected the following counts on a separate validation period with the same class totals.
+
+| Threshold | Spam caught | Legitimate emails blocked | Spam delivered |
+|---:|---:|---:|---:|
+| 0.30 | 195 | 180 | 5 |
+| 0.50 | 180 | 80 | 20 |
+| 0.70 | 160 | 20 | 40 |
+| 0.90 | 120 | 5 | 80 |
+| 0.98 | 70 | 1 | 130 |
+
+Reconstruct the confusion matrix at 0.5 and verify the accuracy claim. Calculate how many legitimate emails customers lose for every hundred messages sent to the spam folder.
+
+Assign a cost to blocking a legitimate email and a cost to delivering spam. Explain your choices, calculate the total cost at every threshold and recommend a new threshold.
+
+Write a message of fewer than 120 words to the manager. Explain why customers are unhappy, what you recommend changing and what you will measure after the change.
+
+## 27.19 Further reading
+
+- [Scikit-learn: Logistic regression](https://scikit-learn.org/stable/modules/linear_model.html#logistic-regression) covers the objective, regularisation and supported solvers.
+- [Scikit-learn: Tuning the decision threshold](https://scikit-learn.org/stable/modules/classification_threshold.html) explains the distinction between estimating probabilities and making decisions.
+- [Scikit-learn: Text feature extraction](https://scikit-learn.org/stable/modules/feature_extraction.html#text-feature-extraction) describes tokenisation, sparse representations and TF-IDF.
+- [Scikit-learn: Probability calibration](https://scikit-learn.org/stable/modules/calibration.html) discusses how to interpret predicted probabilities.
+- [An Introduction to Statistical Learning](https://www.statlearning.com/) includes a chapter on classification and a Python edition with practical examples.
+
+## 27.20 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="What distinguishes multiclass classification from multilabel classification?">
+  Multiclass selects one class. Multilabel allows several labels per observation.
+</Question>
+<Question ask="Why can 99% accuracy be useless?">
+  A classifier can achieve it by ignoring a class that occurs in only 1% of observations.
+</Question>
+<Question ask="What does the linear score represent in binary logistic regression?">
+  The log-odds of the positive class.
+</Question>
+<Question ask="What probability does a score of zero produce?">
+  A probability of 0.5.
+</Question>
+<Question ask="Why does log loss penalise confident mistakes heavily?">
+  The negative logarithm grows without limit as the probability of the observed outcome approaches zero.
+</Question>
+<Question ask="What happens when you increase alpha in logistic regression?">
+  Regularisation becomes stronger.
+</Question>
+<Question ask="How do you identify the urgent column in predict_proba?">
+  Find the position of the urgent label in `classes_`.
+</Question>
+<Question ask="When should you choose a threshold below 0.5?">
+  With calibrated probabilities and fixed error costs, when a missed positive costs more than a false alarm.
+</Question>
+<Question ask="What happens to an unseen word in a fitted TF-IDF vectoriser?">
+  The vectoriser ignores it because it has no vocabulary entry.
+</Question>
+<Question ask="Why keep related tickets in the same split?">
+  Shared incident details or repeated wording can make the evaluation look better than performance on genuinely new cases.
+</Question>
+
+The next chapter asks why a model can be perfect on its training data and poor on everything else.

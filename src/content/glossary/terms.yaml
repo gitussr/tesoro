@@ -671,7 +671,7 @@ wheel:
 classification:
   term: Classification
   definition: Predicting which category something belongs to, such as spam or not spam. Predicting a number instead is called regression.
-  learn: machine-learning-fundamentals
+  learn: phase-02/machine-learning-fundamentals/classification#271-which-tickets-need-attention-now
 
 machine-learning:
   term: Machine learning
@@ -994,6 +994,66 @@ residual:
   definition: "The actual value minus the predicted value. Residuals that form a pattern show what a model has missed."
   learn: phase-02/machine-learning-fundamentals/regression#check-the-predictions-by-hand
   related: [regression]
+
+bag-of-words:
+  term: Bag of words
+  definition: "A way to turn a text into numbers: count how often each word occurs and ignore the order of the words."
+  learn: phase-02/machine-learning-fundamentals/classification#2710-text-as-features
+  related: [tf-idf, embedding]
+
+class-imbalance:
+  term: Class imbalance
+  definition: "When one category is much rarer than the others, such as one urgent ticket in a hundred. A model can then look accurate without ever finding the rare one."
+  learn: phase-02/machine-learning-fundamentals/classification#2711-imbalanced-classes
+  related: [classification, base-rate]
+
+decision-boundary:
+  term: Decision boundary
+  definition: "The line or surface where a classifier changes its answer. On one side it predicts one class, and on the other side another."
+  learn: phase-02/machine-learning-fundamentals/classification#276-the-decision-boundary
+  related: [classification, decision-threshold]
+
+decision-threshold:
+  term: Decision threshold
+  definition: "The probability from which a model says yes. It should follow from what each kind of mistake costs, and it is not always 0.5."
+  learn: phase-02/machine-learning-fundamentals/classification#277-choosing-the-threshold
+  related: [precision, recall]
+
+logistic-regression:
+  term: Logistic regression
+  definition: "A classifier that adds up weighted features and turns the sum into a probability with a sigmoid. Despite its name, it predicts a category."
+  learn: phase-02/machine-learning-fundamentals/classification#275-logistic-regression-in-scikit-learn
+  related: [sigmoid, classification]
+
+model-cascade:
+  term: Model cascade
+  definition: "A small, cheap model answers first. Only cases that it cannot handle go on to a larger model or a person."
+  learn: phase-02/machine-learning-fundamentals/classification#moderation-and-other-decisions
+  related: [llm, latency]
+
+precision:
+  term: Precision
+  definition: "Of everything that the model marked as positive, the share that really was positive. Low precision means many false alarms."
+  learn: phase-02/machine-learning-fundamentals/classification#choose-on-validation-data
+  related: [recall, confusion-matrix]
+
+recall:
+  term: Recall
+  definition: "Of everything that really was positive, the share that the model found. Low recall means many missed cases."
+  learn: phase-02/machine-learning-fundamentals/classification#choose-on-validation-data
+  related: [precision, confusion-matrix]
+
+sigmoid:
+  term: Sigmoid
+  definition: "An S-shaped function that turns any number into a value between 0 and 1. A score of zero becomes 0.5."
+  learn: phase-02/machine-learning-fundamentals/classification#273-from-a-score-to-a-probability
+  related: [logistic-regression, softmax]
+
+tf-idf:
+  term: TF-IDF
+  definition: "Word counts in which words that occur in many documents count for less, so that the unusual words of a text stand out."
+  learn: phase-02/machine-learning-fundamentals/classification#tf-idf
+  related: [bag-of-words, semantic-search]
 
 # ---------- Deep learning ----------
 
