@@ -128,3 +128,8 @@ ticket-report:
   section: phase-02/data-science-with-python/pandas#2315-project-a-monthly-ticket-report
   summary: Turn two CSV files into a monthly report by team, with checked inputs and proof that the join kept the total.
   uses: pandas, groupby, merge, pytest
+
+ticket-cleaner:
+  section: phase-02/data-science-with-python/cleaning-data#2414-project-clean-a-ticket-export
+  summary: Clean a messy ticket export, set bad rows aside with a reason, and prove that every row is accounted for.
+  uses: pandas, validation, pytest

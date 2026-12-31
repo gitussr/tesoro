@@ -886,6 +886,36 @@ tidy-data:
   learn: phase-02/data-science-with-python/pandas#2312-reshaping-tables
   related: [dataframe]
 
+data-leakage:
+  term: Data leakage
+  definition: "When information from the test data reaches the model during training, for example through copied rows or a fill value. The test score then looks better than the model really is."
+  learn: phase-02/data-science-with-python/cleaning-data#fit-the-rule-on-training-data
+  related: [imputation]
+
+idempotent:
+  term: Idempotent
+  definition: "Describes an operation that gives the same result if you apply it once or many times. Removing spaces at the ends of a name is one example. Multiplying a price by 100 is not."
+  learn: phase-02/data-science-with-python/cleaning-data#idempotent-cleaning
+  related: [dataframe]
+
+imputation:
+  term: Imputation
+  definition: "Filling a missing value with an estimate, such as the median of its group. Keep a note of which values were filled, because an estimate is not a measurement."
+  learn: phase-02/data-science-with-python/cleaning-data#drop-fill-or-retain
+  related: [data-leakage, outlier]
+
+outlier:
+  term: Outlier
+  definition: "A value far from most of the others. It can be an error, or it can be the most important row in the table, so check it before you remove it."
+  learn: phase-02/data-science-with-python/cleaning-data#2410-investigate-outliers
+  related: [percentile, imputation]
+
+pseudonymisation:
+  term: Pseudonymisation
+  definition: "Replacing a name or an email with a stable code, so that records can still be linked. The data is not anonymous, because someone with the key can find the person again."
+  learn: phase-02/data-science-with-python/cleaning-data#link-records-with-a-pseudonym
+  related: [dataframe]
+
 # ---------- Deep learning ----------
 
 backpropagation:

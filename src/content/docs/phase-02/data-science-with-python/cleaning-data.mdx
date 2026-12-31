@@ -1,0 +1,1535 @@
+---
+title: Cleaning Data
+description: How to find values that are wrong but raise no error, repair them by written rules, and keep a reason for every row that you change or set aside.
+chapter: 24
+difficulty: intermediate
+studyTime: 6–8 hours
+prerequisites: [Chapter 23]
+tags: [data-cleaning, validation, duplicates, missing-data, privacy]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Profile a table and write down what each column should contain.
+- Clean text, categories, numbers and dates without guessing.
+- Decide what counts as a duplicate, and which copy to keep.
+- Choose what to do with a missing or extreme value, and defend the choice.
+- Check rules across columns and report every problem at once.
+- Hide personal data, and say what the method does not protect.
+- Build a pipeline in which every row is accounted for.
+
+You should know masks, `groupby`, `merge` and missing values from [Chapter 23](/docs/phase-02/data-science-with-python/pandas).
+
+## 24.1 A report that looks right
+
+Amit has written a report on help desk tickets. It shows the number of customers, the teams handling their tickets and the time spent on each ticket.
+
+One ticket took minus 20 minutes. The Billing team appears three times. One customer has been counted twice.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "ticket_id": ["T01", "T02", "T03"],
+    "customer_email": [
+        "priya@example.com",
+        "PRIYA@example.com ",
+        "rahul@example.com",
+    ],
+    "team": ["Billing", "billing ", "BILLING"],
+    "minutes": [30, -20, 40],
+})
+
+print(tickets["team"].unique().tolist())
+print(int(tickets["customer_email"].nunique()))
+print(float(tickets["minutes"].mean()))
+```
+
+```text title="Output"
+['Billing', 'billing ', 'BILLING']
+3
+16.666666666666668
+```
+
+<KeyIdea>Wrong data raises no error. Each value was legal for its data type.</KeyIdea>
+
+ The calculations did exactly what Amit asked.
+
+The problems lie in what the values mean. A duration cannot be negative here. Three spellings refer to the same team. The help desk treats the two versions of Priya's email address as the same account.
+
+### Wrong data and missing data
+
+A missing duration tells you that you do not know how long a ticket took. A duration of minus 20 tells you something that cannot be true under the rules of this system.
+
+Missing values are often easier to find. A wrong value such as `200` in place of `20` may pass every type and range check.
+
+Cleaning data means finding these problems and deciding what to do about them. Some decisions require information from the people who produce the data.
+
+## 24.2 Look before you change
+
+Start with a profile. It should tell you how much data is missing, how many different values occur and which values are common.
+
+For numbers and dates, the minimum and maximum are useful first checks. For text, the most common values often reveal inconsistent spelling.
+
+```python
+import pandas as pd
+
+def profile(series: pd.Series) -> dict[str, object]:
+    present = series.dropna()
+    result: dict[str, object] = {
+        "missing_share": (
+            float(series.isna().mean()) if len(series) else None
+        ),
+        "unique": int(present.nunique()),
+        "common": present.value_counts().head(3).index.tolist(),
+    }
+
+    if pd.api.types.is_numeric_dtype(series.dtype) and len(present):
+        result["minimum"] = float(present.min())
+        result["maximum"] = float(present.max())
+
+    return result
+
+tickets = pd.DataFrame({
+    "team": ["Billing", "Billing", "Support", None],
+    "minutes": [20, 20, -5, None],
+})
+
+for column in tickets:
+    print(column, profile(tickets[column]))
+```
+
+```text title="Output"
+team {'missing_share': 0.25, 'unique': 2, 'common': ['Billing', 'Support']}
+minutes {'missing_share': 0.25, 'unique': 2, 'common': [20.0, -5.0], 'minimum': -5.0, 'maximum': 20.0}
+```
+
+This function excludes missing values from the unique count and the list of common values. It reports their share separately. An empty column has no defined missing share.
+
+A profile describes the data you received. You also need a description of the data you expected.
+
+### Write down the rules
+
+Suppose the help desk gives you the following specification for its export.
+
+| Column | Expected contents |
+|---|---|
+| `ticket_id` | Required, unique identifier with significant leading zeros |
+| `customer_email` | Account email, possibly missing for guest tickets |
+| `team` | A name from the team register |
+| `opened` | A valid opening date or timestamp in an agreed format |
+| `minutes` | Whole minutes, zero or greater, possibly missing for open tickets |
+| `cost` | A non-negative amount in the agreed currency |
+| `text` | The customer's original message |
+
+You still need to settle details. Does zero mean that nobody spent time on the ticket, or that nobody recorded the time? Can a ticket move between teams? Does the export contain one row per ticket or one row per update?
+
+The last question decides whether a repeated `ticket_id` is an error.
+
+## 24.3 Keep the raw data
+
+<KeyIdea>Never edit the original export. Read it into a DataFrame and express each cleaning step in code.</KeyIdea>
+
+When possible, read identifiers and unparsed fields as `str`. An identifier such as `0012` loses information if you first read it as the integer `12`.
+
+Keep one function per step. Record how many rows each function changes.
+
+```python
+import pandas as pd
+
+def strip_teams(frame: pd.DataFrame) -> pd.DataFrame:
+    return frame.assign(team=frame["team"].str.strip())
+
+def changed_rows(
+    before: pd.Series,
+    after: pd.Series,
+) -> int:
+    same = before.eq(after) | (before.isna() & after.isna())
+    return int((~same.fillna(False)).sum())
+
+raw = pd.DataFrame({"team": [" Billing", "Support", None]})
+
+clean = strip_teams(raw)
+again = strip_teams(clean)
+
+print(raw["team"].dropna().tolist())
+print(clean["team"].dropna().tolist())
+print({"strip_teams": changed_rows(raw["team"], clean["team"])})
+print(again.equals(clean))
+```
+
+```text title="Output"
+[' Billing', 'Support']
+['Billing', 'Support']
+{'strip_teams': 1}
+True
+```
+
+The comparison treats two missing values as equal. Without that rule, you can count an unchanged missing value as an edit.
+
+With pandas 3, Copy-on-Write is always active. Returning a new DataFrame with `assign` lets you keep the original object available for inspection.
+
+### Idempotent cleaning
+
+A cleaning function is **idempotent** if applying it twice gives the same result as applying it once.
+
+Removing surrounding spaces is idempotent. Multiplying a cost by 100 to convert pounds to pence is not. A second conversion would make the amount 100 times too large.
+
+For a unit conversion, give the result a distinct column name or record the unit in the input specification. Make it clear which form the function accepts.
+
+## 24.4 Clean text carefully
+
+Two strings can look alike on screen and still contain different characters. Start with the simplest differences.
+
+### Spaces and case
+
+`strip` removes whitespace at either end. `casefold` prepares text for comparisons that ignore case. It handles more Unicode case differences than `lower`.
+
+```python
+import pandas as pd
+
+teams = pd.Series([
+    " Billing ",
+    "CUSTOMER   SUPPORT",
+    "Customer\tSupport",
+], dtype="str")
+
+keys = (
+    teams.str.strip()
+    .str.replace(r"\s+", " ", regex=True)
+    .str.casefold()
+)
+
+print(keys.tolist())
+```
+
+```text title="Output"
+['billing', 'customer support', 'customer support']
+```
+
+In the regular expression `\s+`, `\s` matches a whitespace character and `+` means one or more. Each run of whitespace becomes one ordinary space.
+
+This rule suits team names. Applying it to a ticket containing Python code could destroy indentation and line breaks.
+
+### Unicode normalisation
+
+Unicode can represent the same visible letter in several ways. An accented letter may be a single character or a letter followed by a combining accent.
+
+```python
+import unicodedata
+
+first = "Café"
+second = "Cafe\u0301"
+
+print(first == second)
+print(unicodedata.normalize("NFC", second) == first)
+print(unicodedata.normalize("NFC", "ＡＢ１２"))
+print(unicodedata.normalize("NFKC", "ＡＢ１２"))
+```
+
+```text title="Output"
+False
+True
+ＡＢ１２
+AB12
+```
+
+NFC brings canonically equivalent sequences into a common form. NFKC also folds compatibility variants, such as the full-width letters and digits above.
+
+NFKC is useful for some search keys. It can also turn a superscript digit into an ordinary digit and remove distinctions that matter in technical text.
+
+### Invisible characters
+
+A zero-width space can break a match even after `strip`. Use `repr` or inspect character names when a value looks correct but fails a comparison.
+
+```python
+import unicodedata
+
+team = "Bill\u200bing"
+
+print(repr(team))
+print([
+    unicodedata.name(char, "UNKNOWN")
+    for char in team
+    if unicodedata.category(char) == "Cf"
+])
+print(team.replace("\u200b", ""))
+```
+
+```text title="Output"
+'Bill\u200bing'
+['ZERO WIDTH SPACE']
+Billing
+```
+
+The category `Cf` covers format characters. Some affect how letters join or how text is displayed. Investigate them before removing them across an entire dataset.
+
+### Text decoded with the wrong encoding
+
+You may see `CafÃ©` where the customer wrote `Café`. This kind of damaged text is often called **mojibake**.
+
+```python
+original = "Café"
+raw = original.encode("utf-8")
+
+print(raw.decode("latin-1"))
+print(raw.decode("utf-8"))
+```
+
+```text title="Output"
+CafÃ©
+Café
+```
+
+If you still have the original bytes, read them again with the correct encoding. For a CSV file, set the `encoding` argument of `read_csv` explicitly when you know it.
+
+Avoid guessing a repair for every string that contains `Ã`. Some people have that character in their names. A second encoding mistake can destroy information.
+
+### Know what to leave alone
+
+Treat identifiers as exact strings unless their specification permits a change. Preserve code, including its whitespace and punctuation.
+
+<Callout type="warning" title="Never clean a password">
+  A changed space or letter makes it a different password. Password handling belongs to the authentication system, and passwords should not appear in a ticket export at all.
+</Callout>
+
+For email addresses, follow the account system's matching rules. Lowercasing the entire address is a policy decision. The part before `@` can be case-sensitive.
+
+## 24.5 Bring categories under control
+
+A category has a limited set of allowed values. Keep the accepted spellings in a mapping table that you can review and version.
+
+```python
+import pandas as pd
+
+mapping = {
+    "billing": "Billing",
+    "accounts": "Billing",
+    "support": "Support",
+    "tech support": "Support",
+}
+
+raw = pd.Series([
+    "Billing",
+    " billing ",
+    "Accounts",
+    "Billng",
+    "Tech Support",
+], dtype="str")
+
+keys = raw.str.strip().str.casefold()
+teams = keys.map(mapping)
+unknown = raw.notna() & teams.isna()
+
+print(teams.dropna().tolist())
+print(raw[unknown].tolist())
+```
+
+```text title="Output"
+['Billing', 'Billing', 'Billing', 'Support']
+['Billng']
+```
+
+The mapping records a business decision that Accounts belongs to Billing. You cannot infer that decision from the spelling alone.
+
+<KeyIdea>Send an unknown value to a person for review. Do not hide it in `Other`.</KeyIdea>
+
+If you silently put every unknown team into `Other`, a newly created team could disappear from reports for months.
+
+### Suggest possible matches
+
+The standard library's `difflib` can offer a reviewer a short list of similar strings.
+
+```python
+from difflib import get_close_matches
+
+known = ["billing", "support", "sales"]
+
+print(get_close_matches("billng", known, n=2, cutoff=0.8))
+print(get_close_matches("returns", known, n=2, cutoff=0.8))
+```
+
+```text title="Output"
+['billing']
+[]
+```
+
+The cutoff controls how similar the strings must be. The score measures character similarity. It says nothing about whether two teams perform the same work.
+
+Let a person approve a new spelling. Add the approved spelling to the mapping so that the next export follows the same rule.
+
+## 24.6 Read numbers stored as text
+
+A cost column may contain currency signs, thousands separators and decimal marks. Establish the convention used by the source before removing any characters.
+
+### Currency and separators
+
+Suppose one export uses pounds, commas for thousands and a full stop for decimals.
+
+```python
+import pandas as pd
+
+raw = pd.Series([
+    "£1,200.50",
+    "£25.00",
+    "15",
+    "£12,34",
+    "unknown",
+    None,
+], dtype="str")
+
+pattern = r"£?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?"
+valid = raw.str.fullmatch(pattern, na=False)
+
+numbers = (
+    raw.where(valid)
+    .str.replace("£", "", regex=False)
+    .str.replace(",", "", regex=False)
+)
+
+cost = pd.to_numeric(numbers, errors="coerce")
+lost = raw.notna() & cost.isna()
+
+print(cost.dropna().tolist())
+print(raw[lost].tolist())
+print(int(lost.sum()))
+```
+
+```text title="Output"
+[1200.5, 25.0, 15.0]
+['£12,34', 'unknown']
+2
+```
+
+`fullmatch` checks the entire string. The pattern accepts an optional pound sign, an integer with correctly placed grouping commas and an optional decimal part.
+
+Checking the grouping first prevents `£12,34` from becoming `1234`. The `lost` mask separates failed conversions from values that were missing on arrival.
+
+For another export, the decimal mark might be a comma.
+
+```python
+import pandas as pd
+
+raw = pd.Series(["1.200,50", "25,75", "8,00"], dtype="str")
+
+normal = (
+    raw.str.replace(".", "", regex=False)
+    .str.replace(",", ".", regex=False)
+)
+
+print(pd.to_numeric(normal).tolist())
+```
+
+```text title="Output"
+[1200.5, 25.75, 8.0]
+```
+
+Here the source guarantees the format. Without that guarantee, `1,200` could mean twelve hundred or one point two.
+
+For financial records that require exact arithmetic, store integer minor units such as pence, or use decimal arithmetic. Binary floating-point numbers cannot represent every decimal amount exactly.
+
+### Durations with units
+
+A ticket may record `1h 20m` instead of `80`. Extract the two parts and convert both to minutes.
+
+```python
+import pandas as pd
+
+raw = pd.Series(["1h 20m", "2h 00m", "0h 45m", "1h 75m", "late"])
+
+parts = raw.str.extract(
+    r"^(?P<hours>[0-9]+)h (?P<minutes>[0-5]?[0-9])m$"
+)
+
+hours = pd.to_numeric(parts["hours"], errors="coerce")
+minutes = pd.to_numeric(parts["minutes"], errors="coerce")
+total = hours * 60 + minutes
+
+print(total.dropna().astype(int).tolist())
+print(raw[total.isna()].tolist())
+```
+
+```text title="Output"
+[80, 120, 45]
+['1h 75m', 'late']
+```
+
+The named groups create columns called `hours` and `minutes`. The minutes component must be between 0 and 59 under this source's rules.
+
+If the export also permits `45m` or `2h`, add explicit rules for those forms. A general instruction to remove all letters would turn `1h 20m` into `120`.
+
+## 24.7 Parse dates without guessing
+
+The date `04/05/2026` could mean 4 May or 5 April. Both dates exist, so a successful conversion cannot tell you which one the writer intended.
+
+Suppose the help desk accepts ISO dates and British dates with four-digit years. Parse each known format in turn.
+
+```python
+import pandas as pd
+
+raw = pd.Series([
+    "2026-05-04",
+    "04/05/2026",
+    "31/02/2026",
+    "04/05/26",
+    "2026-12-01",
+], dtype="str")
+
+parsed = pd.Series(pd.NaT, index=raw.index, dtype="datetime64[ns]")
+
+formats = [
+    (r"[0-9]{4}-[0-9]{2}-[0-9]{2}", "%Y-%m-%d"),
+    (r"[0-9]{2}/[0-9]{2}/[0-9]{4}", "%d/%m/%Y"),
+]
+
+for pattern, date_format in formats:
+    mask = parsed.isna() & raw.str.fullmatch(pattern, na=False)
+    parsed.loc[mask] = pd.to_datetime(
+        raw.loc[mask], format=date_format, errors="coerce"
+    )
+
+failed = raw.notna() & parsed.isna()
+
+print(parsed.dropna().dt.strftime("%Y-%m-%d").tolist())
+print(raw[failed].tolist())
+```
+
+```text title="Output"
+['2026-05-04', '2026-05-04', '2026-12-01']
+['31/02/2026', '04/05/26']
+```
+
+The regular expressions check the shape of each date. The date parser checks the calendar.
+
+Reject two-digit years unless the source defines how to choose the century. A parser's built-in choice may be unsuitable for your records.
+
+If two suppliers use different meanings for the same date format, retain the supplier name and parse each supplier's rows separately.
+
+### Time zones
+
+Two timestamps with different clock readings can represent the same instant.
+
+```python
+import pandas as pd
+
+raw = pd.Series([
+    "2026-05-04T10:00:00+05:30",
+    "2026-05-04T04:30:00+00:00",
+])
+
+opened = pd.to_datetime(raw, format="ISO8601", utc=True)
+
+print(opened.dt.strftime("%Y-%m-%d %H:%M UTC").tolist())
+print(int(opened.nunique()))
+```
+
+```text title="Output"
+['2026-05-04 04:30 UTC', '2026-05-04 04:30 UTC']
+1
+```
+
+Use a common time zone when comparing instants or calculating elapsed time. Keep the original offset or named time zone if local reporting matters.
+
+A timestamp without an offset needs a separate decision. If the source records local time, use `tz_localize` with the known zone before converting to UTC. Passing `utc=True` directly would treat that clock reading as UTC.
+
+In places with daylight-saving changes, some local times occur twice and others never occur. Decide how the source resolves those cases.
+
+## 24.8 Decide what counts as a duplicate
+
+There are several different questions hidden in the word *duplicate*.
+
+| Kind | Example |
+|---|---|
+| Exact duplicate | The export contains the same row twice |
+| Duplicate key | Two rows have ticket ID `T01` but different costs |
+| Near duplicate | Two messages differ only in spacing or a greeting |
+
+An exact duplicate may come from loading an export twice. A duplicate key may represent an update. Similar messages may come from different customers with the same problem.
+
+### Keep the newest record by a rule
+
+Suppose the source provides an `updated` timestamp. Its specification says that the latest update contains the current ticket state.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "ticket_id": ["T01", "T01", "T02", "T02"],
+    "minutes": [20, 35, 10, 10],
+    "updated": [
+        "2026-05-01 09:00",
+        "2026-05-01 10:00",
+        "2026-05-01 11:00",
+        "2026-05-01 11:00",
+    ],
+})
+
+tickets["updated"] = pd.to_datetime(
+    tickets["updated"], format="%Y-%m-%d %H:%M"
+)
+
+distinct = tickets.drop_duplicates()
+latest = (
+    distinct.sort_values("updated", kind="stable")
+    .drop_duplicates("ticket_id", keep="last")
+)
+
+print(int(len(tickets) - len(distinct)))
+print(latest[["ticket_id", "minutes"]].to_dict("records"))
+```
+
+```text title="Output"
+1
+[{'ticket_id': 'T01', 'minutes': 35}, {'ticket_id': 'T02', 'minutes': 10}]
+```
+
+One exact duplicate disappeared. The later update for `T01` replaced the earlier one.
+
+If two conflicting rows have the same latest timestamp, you need another reliable ordering field or a review decision. File order alone rarely establishes which record is correct.
+
+### Compare normalised messages
+
+Build a separate comparison key so that the original message survives.
+
+```python
+import pandas as pd
+
+text = pd.Series([
+    "Refund not received",
+    " refund  NOT received ",
+    "Refund received",
+])
+
+key = (
+    text.str.strip()
+    .str.casefold()
+    .str.replace(r"\s+", " ", regex=True)
+)
+
+print(key.duplicated(keep=False).tolist())
+```
+
+```text title="Output"
+[True, True, False]
+```
+
+The word `not` changes the meaning. A cleaner that removes common short words could make all three messages look identical.
+
+### Duplicates and model evaluation
+
+Suppose you train a model to route tickets to teams. A message in the test set also appears in the training set. The model may recognise the message without learning how to handle a new request.
+
+This can give you an inflated test score. The same problem occurs with slightly edited copies of documents used to evaluate language models.
+
+<KeyIdea>Find duplicates before you split the data into training and test sets.</KeyIdea>
+
+ Keep related copies in the same split when your aim is to measure performance on unseen material.
+
+## 24.9 Understand why values are missing
+
+A missing value has a cause. That cause affects which estimates you can trust.
+
+### Three ways data goes missing
+
+| Mechanism | Ticket example |
+|---|---|
+| Missing completely at random (MCAR) | A random sample of duration records was lost during a transfer, independently of ticket details |
+| Missing at random (MAR) | A team's form makes duration optional, and within each team missingness is unrelated to the duration |
+| Missing not at random (MNAR) | Staff are less likely to enter unusually long durations, even among otherwise similar tickets |
+
+Under MAR, the probability of a missing duration can depend on observed columns such as `team`. Under MNAR, it still depends on the unseen duration itself after you account for the observed information.
+
+These are assumptions about how the data was produced. A table of missing counts alone cannot establish which assumption is true.
+
+### Drop, fill or retain
+
+Dropping rows is reasonable for some calculations. If you need the mean of recorded durations, you can calculate it from the available values and report the number observed.
+
+Filling a missing value is called **imputation**. The median is a useful simple choice when a few large values would pull the mean upwards.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "team": ["Billing", "Billing", "Billing", "Support", "Support"],
+    "minutes": [10, 30, None, 80, None],
+})
+
+minutes = tickets["minutes"]
+missing = minutes.isna()
+group_median = tickets.groupby("team")["minutes"].transform("median")
+
+print(minutes.dropna().tolist())
+print(minutes.fillna(minutes.median()).tolist())
+print(minutes.fillna(group_median).tolist())
+print(missing.tolist())
+```
+
+```text title="Output"
+[10.0, 30.0, 80.0]
+[10.0, 30.0, 30.0, 80.0, 30.0]
+[10.0, 30.0, 20.0, 80.0, 80.0]
+[False, False, True, False, True]
+```
+
+The overall median is 30. Billing's median is 20. Support has only one observed duration, so its median is 80.
+
+A group with very few observations gives an uncertain estimate. A group with no observations gives no estimate at all. You may need a minimum group size and a fallback value.
+
+Keep a flag such as `minutes_missing` if later work must distinguish recorded values from estimates. Imputation usually reduces the apparent spread of a column.
+
+### Fit the rule on training data
+
+When you build a model, calculate fill values from the training set. Save them and apply the same values to validation, test and future data.
+
+```python
+import pandas as pd
+
+train = pd.DataFrame({
+    "team": ["Billing", "Billing", "Support"],
+    "minutes": [10, 30, 60],
+})
+
+test = pd.DataFrame({
+    "team": ["Billing", "Support", "Sales", "Billing"],
+    "minutes": [None, None, None, 200],
+})
+
+medians = train.groupby("team")["minutes"].median()
+fallback = train["minutes"].median()
+
+filled = (
+    test["minutes"]
+    .fillna(test["team"].map(medians))
+    .fillna(fallback)
+)
+
+print(filled.tolist())
+```
+
+```text title="Output"
+[20.0, 60.0, 30.0, 200.0]
+```
+
+Sales has no training records. It receives the training median of 30.
+
+Using the test set to calculate the medians would let information from the evaluation data influence the model's inputs. This is a form of data leakage.
+
+## 24.10 Investigate outliers
+
+An outlier is a value far from most of the others. It may be an error, or it may be the most important record in the table.
+
+A negative duration breaks the help desk's rules. A duration of 600 minutes might describe a difficult incident that occupied several people.
+
+### Start with domain rules
+
+Ask what the column measures. A help desk may record elapsed time, staff time or billable time. These quantities have different limits.
+
+For example, two people working for an hour can record 120 minutes of staff time during 60 minutes of elapsed time.
+
+### Work out the IQR rule by hand
+
+Consider five durations in sorted order.
+
+```text
+[10, 12, 14, 16, 60]
+```
+
+Using linear interpolation for the quartiles, the first quartile Q1 is 12. The third quartile Q3 is 16.
+
+The interquartile range, or IQR, is `16 - 12 = 4`. The usual lower and upper fences are 1.5 IQRs beyond the quartiles.
+
+- Lower fence = `12 - 1.5 × 4 = 6`
+- Upper fence = `16 + 1.5 × 4 = 22`
+
+Only 60 lies outside the fences.
+
+```python
+import pandas as pd
+
+minutes = pd.Series([10, 12, 14, 16, 60])
+
+q1 = minutes.quantile(0.25)
+q3 = minutes.quantile(0.75)
+iqr = q3 - q1
+
+lower = q1 - 1.5 * iqr
+upper = q3 + 1.5 * iqr
+unusual = (minutes < lower) | (minutes > upper)
+
+print([float(lower), float(upper)])
+print(minutes[unusual].tolist())
+print(minutes.clip(lower, upper).tolist())
+```
+
+```text title="Output"
+[6.0, 22.0]
+[60]
+[10, 12, 14, 16, 22]
+```
+
+The final line shows **capping**. Values outside the fences are moved to the nearest fence. The resulting 22 is an artificial value.
+
+### Median absolute deviation
+
+Another measure of spread is the median absolute deviation, or MAD. First find the median. Then find the median distance from it.
+
+```python
+import numpy as np
+
+minutes = np.array([10, 12, 14, 16, 60])
+median = np.median(minutes)
+distances = np.abs(minutes - median)
+
+print(float(median))
+print(distances.tolist())
+print(float(np.median(distances)))
+```
+
+```text title="Output"
+14.0
+[4.0, 2.0, 0.0, 2.0, 46.0]
+2.0
+```
+
+Both the IQR and MAD resist the influence of a few extreme values. Either can be zero when many observations are identical. Check for this before dividing by a measure of spread.
+
+### Keep, cap or remove
+
+Keep a real extreme value when it belongs to the population you are studying. Cap it only when the analysis has a justified reason to limit its influence.
+
+Remove or quarantine a record when there is evidence of an error that you cannot repair. Record the reason.
+
+<KeyIdea>Never delete a value only because it makes a result inconvenient.</KeyIdea>
+
+## 24.11 Check rules across columns and tables
+
+A row can contain valid individual values and still describe an impossible event. A closing date may be valid on its own while falling before the opening date.
+
+A validation function can return a table of problems. That lets you see every broken rule in one run.
+
+```python
+import pandas as pd
+
+def validate(
+    tickets: pd.DataFrame,
+    teams: pd.DataFrame,
+) -> pd.DataFrame:
+    rules = {
+        "closed before opened": tickets["closed"] < tickets["opened"],
+        "cost without minutes": (
+            tickets["cost"].notna() & tickets["minutes"].isna()
+        ),
+        "unknown team": ~tickets["team"].isin(teams["team"]),
+    }
+
+    problems = [
+        tickets.loc[mask.fillna(False), ["ticket_id"]].assign(
+            reason=reason
+        )
+        for reason, mask in rules.items()
+    ]
+    return pd.concat(problems, ignore_index=True)
+
+tickets = pd.DataFrame({
+    "ticket_id": ["T01", "T02", "T03"],
+    "opened": pd.to_datetime(["2026-05-03", "2026-05-02", "2026-05-01"]),
+    "closed": pd.to_datetime(["2026-05-01", None, "2026-05-02"]),
+    "minutes": [20, None, 15],
+    "cost": [10, 5, 8],
+    "team": ["Billing", "Returns", "Support"],
+})
+
+teams = pd.DataFrame({"team": ["Billing", "Support"]})
+
+print(validate(tickets, teams).to_dict("records"))
+```
+
+```text title="Output"
+[{'ticket_id': 'T01', 'reason': 'closed before opened'}, {'ticket_id': 'T02', 'reason': 'cost without minutes'}, {'ticket_id': 'T02', 'reason': 'unknown team'}]
+```
+
+Two tickets produced three problems. Count distinct affected rows separately from the number of failed checks.
+
+The cost rule assumes that every charge requires recorded work. A help desk with fixed booking fees would need a different rule.
+
+### Choose a response
+
+| Response | When to use it |
+|---|---|
+| Warn | A recorded duration is unusual but possible |
+| Quarantine | A row has an unknown team or an impossible date |
+| Fail the run | A required column is absent or the team register is unusable |
+
+Quarantine means keeping a row out of the clean table while retaining it for investigation. Include a source row reference and a reason.
+
+For reference tables, also check that the lookup key is unique. When joining team details, `merge` with `validate="many_to_one"` can detect duplicate lookup keys.
+
+## 24.12 Protect personal data
+
+A ticket export can contain email addresses in a dedicated column and phone numbers inside the customer's message. Removing the email column leaves the message untouched.
+
+### Replace obvious contact details
+
+The following patterns recognise a limited set of email addresses and UK mobile numbers.
+
+```python
+import re
+
+email_pattern = re.compile(
+    r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"
+)
+phone_pattern = re.compile(
+    r"(?<!\d)07\d{3}\s?\d{6}(?!\d)"
+)
+
+text = "Email priya@example.com or call 07700 900123."
+
+redacted = email_pattern.sub("[EMAIL]", text)
+redacted = phone_pattern.sub("[PHONE]", redacted)
+
+print(redacted)
+```
+
+```text title="Output"
+Email [EMAIL] or call [PHONE].
+```
+
+In the email pattern, `\b` marks a word boundary. The square brackets describe allowed characters. The escaped `\.` matches a literal full stop.
+
+This pattern misses some valid international and quoted addresses. It can also match invalid addresses. The phone pattern misses numbers written with a country code or an unexpected grouping of digits.
+
+Names, postal addresses, account numbers and personal details can remain in the text. Test redaction on representative examples and restrict access to the original data.
+
+### Link records with a pseudonym
+
+Sometimes you need to count repeat customers without giving analysts their email addresses. You can create a stable pseudonym with a keyed hash.
+
+```python
+import hashlib
+import hmac
+
+def customer_key(email: str, secret: bytes) -> str:
+    return hmac.new(
+        secret,
+        email.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+demo_key = b"example-only"
+first = customer_key("priya@example.com", demo_key)
+second = customer_key("priya@example.com", demo_key)
+third = customer_key("rahul@example.com", demo_key)
+
+print(first == second)
+print(first == third)
+print(len(first))
+```
+
+```text title="Output"
+True
+False
+64
+```
+
+Use a securely generated secret in a real system. Keep it in a secret store, separate from the exported table. The example key is public and suitable only for demonstration.
+
+An ordinary unkeyed hash of an email is vulnerable to guessing from a list of likely addresses. A keyed hash prevents someone without the key from performing the same comparison directly.
+
+A stable pseudonym still allows records to be linked. Someone with the key and a candidate email can check for a match. Other columns may also identify the customer.
+
+<Callout type="warning" title="Pseudonymised data is not anonymous">
+  Treat the table as personal data, with the same access rules as before.
+</Callout>
+
+## 24.13 Prepare text for language models
+
+A language model pipeline may consume thousands of ticket messages. Repeated signatures, empty replies and copied documents can occupy a large share of the input.
+
+Keep a separate version of the text for the model. Preserve the source under appropriate access controls so that you can investigate changes.
+
+```python
+import re
+import unicodedata
+
+def prepare_text(text: str) -> str:
+    text = unicodedata.normalize("NFC", text)
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text)
+    text = text.removesuffix("\nSent from my phone")
+    return text.strip()
+
+messages = [
+    "Refund delayed.\x00\nSent from my phone",
+    "Refund delayed.",
+    "  ",
+    "No",
+]
+
+clean = [prepare_text(message) for message in messages]
+
+print(clean)
+print([len(message) for message in clean])
+print(len(set(clean)))
+```
+
+```text title="Output"
+['Refund delayed.', 'Refund delayed.', '', 'No']
+[15, 15, 0, 2]
+3
+```
+
+The regular expression removes selected ASCII control characters while retaining tabs and line breaks. The suffix rule removes one known piece of boilerplate.
+
+Two messages now match. One is empty. Another contains only two characters.
+
+It is reasonable to exclude the empty message from a collection of standalone documents. The word `No` could be a complete answer in a conversation. Whether to retain it depends on the surrounding turns.
+
+### Preserve meaning and provenance
+
+Removing every URL can destroy the evidence needed to diagnose a broken link. Removing punctuation can damage an error message. Lowercasing all text can change a code example.
+
+Keep enough information to trace a prepared document back to its source.
+
+| Field | Purpose |
+|---|---|
+| `source_id` | Locate the original record |
+| `source_version` | Identify the export or snapshot |
+| `cleaner_version` | Identify the cleaning code and rules |
+| `content_hash` | Detect identical prepared content |
+| `exclusion_reason` | Explain why a document was left out |
+
+A content hash can help find exact copies at scale. It will change if even one byte changes. Finding near duplicates requires a separate comparison method.
+
+Review samples of both retained and excluded text. A rule that removes a large amount of material deserves particular attention.
+
+## 24.14 Project: clean a ticket export
+
+Build a small pipeline with four outputs.
+
+- A clean table.
+- A quarantine table containing the original rejected rows and their reasons.
+- A log of changes and decisions.
+- A count of exact duplicates removed.
+
+This export contains completed tickets. It requires an ISO opening date, whole minutes and a cost in whole currency units. The team register contains Billing and Support.
+
+The source supplies no update timestamp. If different records share an identifier, quarantine them all. There is no reliable basis for choosing a winner.
+
+### Decide the order
+
+<Diagram
+  code={`flowchart LR
+  R["5 raw rows"] --> D["1 exact duplicate"]
+  R --> Q["2 in quarantine, with reasons"]
+  R --> C["2 clean rows"]`}
+  caption="Every row that comes in is counted on the way out."
+  description="Five raw rows are divided into one exact duplicate that is removed, two rows in quarantine with a reason for each, and two clean rows."
+/>
+
+First remove exact duplicate rows. Then normalise team names, parse the fields and evaluate the rules.
+
+Check conflicting identifiers after removing exact duplicates. Otherwise, loading an identical row twice would cause both copies to fail the uniqueness check.
+
+The module below contains the pipeline and a small sample export.
+
+```python title="ticket_cleaner.py"
+from dataclasses import dataclass
+
+import pandas as pd
+
+
+COLUMNS = [
+    "ticket_id", "customer_email", "team", "opened",
+    "minutes", "cost", "text",
+]
+
+TEAMS = {
+    "billing": "Billing",
+    "support": "Support",
+}
+
+
+@dataclass
+class Result:
+    clean: pd.DataFrame
+    quarantine: pd.DataFrame
+    log: dict[str, int]
+    duplicates_removed: int
+
+
+def normalise_team(series: pd.Series) -> pd.Series:
+    keys = series.astype("str").str.strip().str.casefold()
+    return keys.map(TEAMS).astype("str")
+
+
+def parse_integer(series: pd.Series) -> pd.Series:
+    text = series.astype("str").str.strip()
+    valid = text.str.fullmatch(r"[0-9]{1,9}", na=False)
+    return pd.to_numeric(
+        text.where(valid), errors="coerce"
+    ).astype("Int64")
+
+
+def parse_date(series: pd.Series) -> pd.Series:
+    text = series.astype("str")
+    valid = text.str.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", na=False)
+    dates = pd.to_datetime(
+        text.where(valid),
+        format="%Y-%m-%d",
+        errors="coerce",
+    )
+    return dates.dt.strftime("%Y-%m-%d").astype("str")
+
+
+def find_problems(frame: pd.DataFrame) -> pd.Series:
+    ids = frame["ticket_id"].astype("str")
+    missing_id = ids.isna() | ids.str.strip().eq("")
+
+    rules = {
+        "missing ID": missing_id,
+        "conflicting ID": ids.duplicated(keep=False) & ~missing_id,
+        "unknown team": frame["team"].isna(),
+        "invalid date": frame["opened"].isna(),
+        "invalid minutes": frame["minutes"].isna(),
+        "invalid cost": frame["cost"].isna(),
+    }
+
+    reasons = pd.Series("", index=frame.index, dtype="str")
+    for reason, mask in rules.items():
+        mask = mask.fillna(False)
+        reasons.loc[mask] = reasons.loc[mask] + reason + "; "
+
+    return reasons.str.rstrip("; ")
+
+
+def clean_tickets(raw: pd.DataFrame) -> Result:
+    if not raw.columns.is_unique or set(raw.columns) != set(COLUMNS):
+        raise ValueError("Unexpected ticket columns")
+
+    source = raw.loc[:, COLUMNS].reset_index(drop=True)
+    duplicate = source.duplicated()
+    removed = int(duplicate.sum())
+    source = source.loc[~duplicate]
+
+    parsed = source.assign(
+        team=normalise_team(source["team"]),
+        opened=parse_date(source["opened"]),
+        minutes=parse_integer(source["minutes"]),
+        cost=parse_integer(source["cost"]),
+    )
+
+    reasons = find_problems(parsed)
+    rejected = reasons.ne("")
+
+    clean = parsed.loc[~rejected].reset_index(drop=True)
+    quarantine = (
+        source.loc[rejected]
+        .assign(reason=reasons.loc[rejected])
+        .reset_index(drop=True)
+    )
+
+    team_changed = (
+        parsed["team"].notna()
+        & parsed["team"].ne(source["team"])
+    )
+
+    log = {
+        "input": len(raw),
+        "duplicates_removed": removed,
+        "teams_normalised": int(team_changed.sum()),
+        "invalid_dates": int(parsed["opened"].isna().sum()),
+        "invalid_minutes": int(parsed["minutes"].isna().sum()),
+        "invalid_costs": int(parsed["cost"].isna().sum()),
+        "quarantined": len(quarantine),
+        "clean": len(clean),
+    }
+
+    if len(raw) != len(clean) + len(quarantine) + removed:
+        raise RuntimeError("Row counts do not balance")
+
+    return Result(clean, quarantine, log, removed)
+
+
+def sample() -> pd.DataFrame:
+    rows = [
+        ["T01", "priya@example.com", " billing ", "2026-05-01",
+         "20", "10", "Refund"],
+        ["T01", "priya@example.com", " billing ", "2026-05-01",
+         "20", "10", "Refund"],
+        ["T02", "rahul@example.com", "Support", "2026-05-02",
+         "-20", "5", "Login"],
+        ["T03", "amit@example.com", "Returns", "2026-02-30",
+         "15", "8", "Return"],
+        ["T04", "riya@example.com", "SUPPORT", "2026-05-04",
+         "40", "12", "Password reset"],
+    ]
+    return pd.DataFrame(rows, columns=COLUMNS, dtype="str")
+
+
+if __name__ == "__main__":
+    result = clean_tickets(sample())
+    print(result.clean["ticket_id"].tolist())
+    print(result.clean["team"].tolist())
+    print(result.quarantine["reason"].tolist())
+    print(result.log)
+```
+
+```bash
+python ticket_cleaner.py
+```
+
+```text title="Output"
+['T01', 'T04']
+['Billing', 'Support']
+['invalid minutes', 'unknown team; invalid date']
+{'input': 5, 'duplicates_removed': 1, 'teams_normalised': 2, 'invalid_dates': 1, 'invalid_minutes': 1, 'invalid_costs': 0, 'quarantined': 2, 'clean': 2}
+```
+
+### Read the results
+
+Five rows arrived. Two passed validation, two went into quarantine and one was an exact duplicate.
+
+```text
+5 = 2 + 2 + 1
+```
+
+The log counts invalid fields separately. A single row can contribute to several failure counts, so adding those counts will not give you the number of quarantined rows.
+
+The integer parser accepts up to nine digits. This is an explicit limit for this export. It prevents very large digit strings from reaching a conversion that might lose precision.
+
+The date parser returns canonical ISO strings. This keeps the output suitable for another pass through the same pipeline. You can convert the clean dates to pandas timestamps when you need date arithmetic.
+
+### Test the behaviour
+
+```python title="test_ticket_cleaner.py"
+import pandas as pd
+
+from ticket_cleaner import clean_tickets, sample
+
+
+def test_counts():
+    raw = sample()
+    result = clean_tickets(raw)
+    assert len(result.clean) == 2
+    assert len(result.quarantine) == 2
+    assert result.duplicates_removed == 1
+    assert len(raw) == (
+        len(result.clean)
+        + len(result.quarantine)
+        + result.duplicates_removed
+    )
+
+
+def test_reasons():
+    result = clean_tickets(sample())
+    assert result.quarantine["reason"].tolist() == [
+        "invalid minutes",
+        "unknown team; invalid date",
+    ]
+
+
+def test_idempotent():
+    first = clean_tickets(sample())
+    second = clean_tickets(first.clean)
+    pd.testing.assert_frame_equal(first.clean, second.clean)
+    assert second.quarantine.empty
+    assert second.duplicates_removed == 0
+
+
+def test_conflicting_ids():
+    raw = sample().iloc[[0, 4]].copy()
+    raw["ticket_id"] = "T01"
+    result = clean_tickets(raw)
+    assert result.clean.empty
+    assert result.quarantine["reason"].tolist() == [
+        "conflicting ID", "conflicting ID",
+    ]
+
+
+def test_source_unchanged():
+    raw = sample()
+    before = raw.copy()
+    clean_tickets(raw)
+    pd.testing.assert_frame_equal(raw, before)
+```
+
+```bash
+python -m pytest -q
+```
+
+```text title="Example output"
+.....                                                          [100%]
+5 passed in 0.62s
+```
+
+The tests cover row accounting, multiple reasons, idempotence, conflicting identifiers and preservation of the input.
+
+The clean table is idempotent. The step log will naturally change when you supply an already clean table, because there are fewer changes to make.
+
+For a production export, retain a source file identifier and row number alongside rejected records. Keep the quarantine table under the same access restrictions as the original data.
+
+The pipeline deliberately leaves customer emails and ticket messages unchanged. Apply a separate privacy transformation before sharing the data or passing it to a language model.
+
+## 24.15 Common mistakes and debugging
+
+When a cleaning step produces a surprising result, inspect the rows that changed. Compare the original value, the new value and the rule that selected the row.
+
+| Symptom | Likely cause | What to check |
+|---|---|---|
+| Ticket IDs lose leading zeros | Numeric inference during import | Read the source again with an explicit text dtype |
+| Two team names look identical | Invisible characters or Unicode variants | Inspect `repr` and Unicode character names |
+| Missing values become the word `nan` | A conversion produced literal text | Check `isna()` before and after conversion |
+| A cost grows by a factor of 100 | Wrong decimal convention | Check the supplier's number format |
+| Dates look valid but reports shift by months | Day and month were swapped | Inspect dates with both components below 13 |
+| Unexpected values disappear | Conversion used `errors="coerce"` | Count new missing values and retain failed inputs |
+| A join creates extra tickets | Repeated lookup keys | Check uniqueness and use `merge` validation |
+| A second run changes the answers | A transformation was applied twice | Test the cleaner on its own output |
+| Test scores seem unusually high | Duplicate records or fitted rules crossed splits | Check group overlap and training-only statistics |
+| The quarantine count suddenly rises | The source format or categories changed | Compare failure counts with earlier exports |
+
+Keep a small collection of troublesome inputs as regression tests. Include empty strings, missing values, unexpected separators and conflicting records.
+
+## 24.16 Practical exercises
+
+### Text and numbers
+
+**Exercise 1.** Create a Series containing `"Billing"`, `" Billing"`, `"BILLING"`, `"Support"` and a missing value. Calculate the number of distinct non-missing teams before and after cleaning.
+
+Keep the original Series and count how many non-missing entries changed.
+
+**Exercise 2.** A ticket export contains `"001"`, `"010"`, `"100"`, `"12"` and `"A03"` as identifiers. The specification requires exactly three ASCII digits.
+
+Return the valid and invalid identifiers separately. Preserve the leading zeros.
+
+<Question ask="Solution for exercise 2">
+
+```python
+import pandas as pd
+
+ids = pd.Series(["001", "010", "100", "12", "A03"], dtype="str")
+valid = ids.str.fullmatch(r"[0-9]{3}", na=False)
+
+print(ids[valid].tolist())
+print(ids[~valid].tolist())
+```
+
+```text title="Output"
+['001', '010', '100']
+['12', 'A03']
+```
+
+`[0-9]` matches one ASCII digit. `{3}` requires exactly three occurrences. There is no need to convert the identifier to a number.
+
+</Question>
+
+**Exercise 3.** A duration column contains `"20"`, `"45"`, `"unknown"`, a missing value and `"12m"`. Only plain numbers are permitted.
+
+Convert the column with `pd.to_numeric`. Report the original missing count, the number of conversion failures and the failed inputs.
+
+<Question ask="Solution for exercise 3">
+
+```python
+import pandas as pd
+
+raw = pd.Series(["20", "45", "unknown", None, "12m"], dtype="str")
+minutes = pd.to_numeric(raw, errors="coerce")
+failed = raw.notna() & minutes.isna()
+
+print(int(raw.isna().sum()))
+print(int(failed.sum()))
+print(raw[failed].tolist())
+```
+
+```text title="Output"
+1
+2
+['unknown', '12m']
+```
+
+The converted column contains three missing values. Only two of them came from failed conversions.
+
+</Question>
+
+### Dates, gaps and extremes
+
+**Exercise 4.** A source accepts dates in `YYYY-MM-DD` and `DD/MM/YYYY` formats. Test your parser on `"2024-02-29"`, `"29/02/2025"`, `"03/04/2026"` and `"04/03/26"`.
+
+Return the valid dates in ISO format. Retain the original strings for rejected dates.
+
+**Exercise 5.** Billing has recorded durations of 10 and 30 minutes. Support has recorded durations of 40 and 80 minutes.
+
+A new export has missing durations for Billing, Support and Sales. Fill them using the training team medians, with the overall training median as a fallback. Keep a missing-value flag.
+
+<Question ask="Solution for exercise 5">
+
+```python
+import pandas as pd
+
+train = pd.DataFrame({
+    "team": ["Billing", "Billing", "Support", "Support"],
+    "minutes": [10, 30, 40, 80],
+})
+
+new = pd.DataFrame({
+    "team": ["Billing", "Support", "Sales"],
+    "minutes": pd.Series([None, None, None], dtype="Float64"),
+})
+
+medians = train.groupby("team")["minutes"].median()
+fallback = train["minutes"].median()
+
+new["minutes_missing"] = new["minutes"].isna()
+new["minutes"] = (
+    new["minutes"]
+    .fillna(new["team"].map(medians))
+    .fillna(fallback)
+)
+
+print(new["minutes"].tolist())
+print(new["minutes_missing"].tolist())
+```
+
+```text title="Output"
+[20.0, 60.0, 35.0]
+[True, True, True]
+```
+
+The middle two training durations are 30 and 40. Their average gives the overall median of 35.
+
+</Question>
+
+**Exercise 6.** Calculate Q1, Q3, the IQR and both fences for `[5, 10, 15, 20, 100]` by hand. Check your result with pandas.
+
+Explain one situation in which you would retain the value 100 and one in which you would quarantine it.
+
+### Duplicates and rules
+
+**Exercise 7.** Four ticket messages are `"Login failed"`, `" LOGIN failed "`, `"Login  failed"` and `"Login worked"`.
+
+Create a comparison key that ignores case and repeated whitespace. Return the positions of every message belonging to a repeated group.
+
+<Question ask="Solution for exercise 7">
+
+```python
+import pandas as pd
+
+messages = pd.Series([
+    "Login failed",
+    " LOGIN failed ",
+    "Login  failed",
+    "Login worked",
+])
+
+keys = (
+    messages.str.strip()
+    .str.casefold()
+    .str.replace(r"\s+", " ", regex=True)
+)
+
+repeated = keys.duplicated(keep=False)
+
+print(messages.index[repeated].tolist())
+print(int(keys.nunique()))
+```
+
+```text title="Output"
+[0, 1, 2]
+2
+```
+
+`keep=False` selects every member of a repeated group, including its first occurrence. The original messages are still available for review.
+
+</Question>
+
+**Exercise 8.** Extend the project pipeline with a `closed` column. Permit a missing closing date for an open ticket.
+
+Quarantine tickets that close before they open. Add tests for an open ticket, a ticket closed on the opening date and a ticket with both an unknown team and an invalid closing date.
+
+## 24.17 Challenge: did the cleaning change the answer?
+
+Measure whether cleaning changes the answer to a business question. Amit wants to know the median time spent on tickets for each team.
+
+Use the following export.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "ticket_id": ["T01", "T02", "T03", "T04", "T05", "T05"],
+    "team": [
+        "Billing", "billing ", "Billing",
+        "Support", "Support", "Support",
+    ],
+    "minutes": [20, 40, -20, 10, 50, 50],
+})
+
+print(tickets.groupby("team")["minutes"].median().to_dict())
+```
+
+```text title="Output"
+{'Billing': 0.0, 'Support': 50.0, 'billing ': 40.0}
+```
+
+Apply three rules in a documented order.
+
+1. Remove exact duplicate rows.
+2. Bring team spellings into the agreed form.
+3. Quarantine negative durations.
+
+Calculate the team medians after each step. Produce a table containing the rule, the team, the previous median, the new median and the number of affected rows.
+
+Explain why the separate `billing ` group disappears. Identify which rule changes the Support median and which rules affect Billing.
+
+Finally, change the order of the last two rules. Check whether the final medians stay the same and whether your explanation of each intermediate change still holds.
+
+## 24.18 Further reading
+
+- [pandas user guide: Working with missing data](https://pandas.pydata.org/docs/user_guide/missing_data.html) covers missing-value representations, detection and filling.
+- [pandas user guide: Working with text data](https://pandas.pydata.org/docs/user_guide/text.html) describes string operations and regular expressions.
+- [pandas documentation: `to_datetime`](https://pandas.pydata.org/docs/reference/api/pandas.to_datetime.html) explains formats, conversion errors and time zones.
+- [Python Unicode HOWTO](https://docs.python.org/3.13/howto/unicode.html) explains code points, encodings and Unicode comparisons.
+- [Python documentation: `difflib`](https://docs.python.org/3.13/library/difflib.html) describes sequence comparison and close matches.
+- [Python documentation: `hmac`](https://docs.python.org/3.13/library/hmac.html) describes keyed message authentication.
+- [scikit-learn: Common pitfalls and recommended practices](https://scikit-learn.org/stable/common_pitfalls.html) explains data leakage and consistent preprocessing.
+- [Deduplicating Training Data Makes Language Models Better](https://aclanthology.org/2022.acl-long.577/) examines duplicate training documents and their effect on language models.
+
+## 24.19 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="Why can a valid integer still be bad data?">
+  Its value may break a domain rule. A negative ticket duration is one example.
+</Question>
+<Question ask="Why keep the original export?">
+  You can investigate unexpected results, correct cleaning rules and reproduce the work.
+</Question>
+<Question ask="What makes a cleaning function idempotent?">
+  Applying it twice gives the same result as applying it once.
+</Question>
+<Question ask="What is the main difference between NFC and NFKC?">
+  NFKC also folds compatibility variants, which can remove meaningful distinctions.
+</Question>
+<Question ask="How do you count failed numeric conversions?">
+  Count values that were present before conversion and missing afterwards.
+</Question>
+<Question ask="Why is a successful date conversion insufficient evidence of correctness?">
+  An ambiguous date can produce a valid but unintended calendar date.
+</Question>
+<Question ask="When can you safely keep the last duplicate key?">
+  When a reliable ordering rule establishes that the last record is the one you need.
+</Question>
+<Question ask="Why calculate imputation values from training data only?">
+  To prevent evaluation data from influencing preprocessing decisions.
+</Question>
+<Question ask="Does a value outside the IQR fences have to be removed?">
+  No. The fences identify values worth investigating.
+</Question>
+<Question ask="Why is a keyed customer hash still personal data in many settings?">
+  It allows records to be linked and may allow a person to be identified with additional information.
+</Question>
+
+A profile can still miss a pattern. The next chapter is about visualization, which shows problems that summary numbers hide.
