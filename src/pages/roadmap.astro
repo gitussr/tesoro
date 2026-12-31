@@ -1,6 +1,8 @@
 ---
 import { ArrowRight, ChevronDown, Lock } from '@lucide/astro';
 import DoneMark from '@/components/common/DoneMark.astro';
+import AppIcon from '@/components/projects/AppIcon.astro';
+import Boss from '@/components/projects/Boss.astro';
 import { pad, phases } from '@/config/curriculum';
 import PhaseBot from '@/components/quest/PhaseBot.astro';
 import BaseLayout from '@/layouts/BaseLayout.astro';
@@ -8,6 +10,13 @@ import { getChapters } from '@/lib/docs';
 
 const chapters = await getChapters();
 const first = chapters[0]!;
+
+/** "Phases 05 to 08" names four worlds, "Phases 01 and 05" two. */
+function worldsIn(text: string) {
+  const numbers = [...text.matchAll(/\d+/g)].map(Number);
+  const [from, to] = numbers;
+  return phases.filter(({ number }) => (text.includes(' to ') ? number >= from! && number <= to! : numbers.includes(number)));
+}
 ---
 
 <BaseLayout
@@ -89,21 +98,35 @@ const first = chapters[0]!;
                     );
                   })}
                 </ol>
-                <div class="mt-4 grid gap-x-8 gap-y-4 lg:grid-cols-2">
-                  <div>
-                    <h3 class="font-bold">You will learn to</h3>
-                    <ul class="mt-1 list-disc pl-5">
-                      {phase.objectives.map((objective) => <li>{objective}</li>)}
-                    </ul>
+                <h3 class="mt-5 text-lg font-extrabold">You will learn to</h3>
+                <ul class="skills">
+                  {phase.objectives.map(([icon, skill], place) => (
+                    <li><AppIcon name={icon} hue={index * 3 + place} />{skill}</li>
+                  ))}
+                </ul>
+                <div class="goal">
+                  <div class="final">
+                    <Boss seed={phase.number + 1} class="monster" />
+                    <div>
+                      <h3>Final build</h3>
+                      <p>{phase.project}</p>
+                    </div>
                   </div>
-                  <dl class="grid content-start gap-x-4 gap-y-1 sm:grid-cols-[6rem_1fr]">
-                    <dt>Before this</dt>
-                    <dd class="font-bold">{phase.prerequisites}</dd>
-                    <dt>Tools</dt>
-                    <dd class="font-bold">{phase.technologies.join(', ')}</dd>
-                    <dt>Final build</dt>
-                    <dd class="font-bold">{phase.project}</dd>
-                  </dl>
+                  <div class="kit">
+                    <h3>Your tools</h3>
+                    <ul class="tools">{phase.technologies.map((tool) => <li>{tool}</li>)}</ul>
+                  </div>
+                  <div class="kit">
+                    <h3>Before this</h3>
+                    {worldsIn(phase.prerequisites).length === 0 ? <p class="font-bold">Nothing. You can start here.</p> : (
+                      <ul class="before">
+                        {worldsIn(phase.prerequisites).map((world) => (
+                          <li><a href={`#${world.slug}`} title={world.title}><PhaseBot phase={world.number} class="w-11" />World {world.number}</a></li>
+                        ))}
+                      </ul>
+                    )}
+                    {phase.prerequisites.includes('recommended') && <p class="text-sm font-semibold">World 4 is a good idea, but not a must.</p>}
+                  </div>
                 </div>
               </div>
             </details>
@@ -131,6 +154,31 @@ const first = chapters[0]!;
     .worlds:not(:has(> .world:nth-child(odd)[open])) > .world:last-child { grid-column: 1 / -1; }
   }
   @media (width >= 64rem) and (pointer: fine) { .chapter { min-height: 2.5rem; } }
+
+  /* What the world gives: three skills to collect, and the boss at the end with everything needed to beat it. */
+  .skills { display: grid; gap: 0.875rem; margin-top: 0.625rem; }
+  .skills li, .final, .kit { border-radius: 16px; background: var(--card); box-shadow: 0 4px 0 color-mix(in srgb, var(--ink) 34%, var(--tint)); color: var(--text); }
+  .skills li { display: flex; align-items: center; gap: 0.875rem; padding: 0.75rem 0.875rem 0.875rem; font-size: 1.0625rem; font-weight: 700; line-height: 1.3; }
+  .goal { display: grid; gap: 0.875rem; margin-top: 0.875rem; }
+  .goal h3 { color: var(--ink); font-size: var(--text-sm); font-weight: 800; }
+  .final { display: flex; align-items: center; gap: 0.875rem; padding: 0.625rem 1rem 0.625rem 0.75rem; background: color-mix(in srgb, var(--ink) 14%, var(--card)); }
+  .final p { font-size: 1.125rem; font-weight: 800; line-height: 1.3; }
+  .final :global(.monster) { flex: none; width: 5.25rem; }
+  .kit { padding: 0.75rem 0.875rem 0.875rem; }
+  .tools, .before { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
+  /* Tools are the caps of a keyboard. */
+  .tools li { padding: 0.3rem 0.7rem; border-radius: 10px; background: var(--tint); box-shadow: 0 3px 0 color-mix(in srgb, var(--ink) 34%, var(--tint)); color: var(--ink); font-weight: 700; }
+  .before a { display: flex; flex-direction: column; align-items: center; min-width: 3.5rem; border-radius: 10px; font-size: var(--text-sm); font-weight: 700; }
+  .before a:hover { background: var(--tint); }
+  @media (width >= 48rem) {
+    .skills { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .goal { grid-template-columns: 1fr 1fr; }
+    .final { grid-column: 1 / -1; }
+  }
+  @media (width >= 64rem) {
+    .goal { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(0, 1fr); }
+    .final { grid-column: auto; }
+  }
   .pick { display: grid; place-items: center; border-radius: 12px; }
   @media (prefers-reduced-motion: no-preference) {
     .pick { transition: transform 0.2s cubic-bezier(.3, 1.6, .5, 1); }

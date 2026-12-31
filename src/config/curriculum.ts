@@ -16,7 +16,8 @@ export interface Phase {
   title: string;
   /** What the learner can do afterwards, in one sentence. */
   summary: string;
-  objectives: string[];
+  /** The skills of the world, each with an icon of AppIcon.astro. */
+  objectives: [icon: string, skill: string][];
   prerequisites: string;
   technologies: string[];
   project: string;
@@ -30,9 +31,9 @@ const outline: (Omit<Phase, 'number' | 'slug' | 'modules'> & { modules: ModuleEn
     title: 'Programming Foundations',
     summary: 'Write, organize and version your own Python programs.',
     objectives: [
-      'Write programs with functions, classes and modules',
-      'Find and fix errors methodically',
-      'Test your code and manage it with Git',
+      ['Braces', 'Write programs with functions, classes and modules'],
+      ['Bug', 'Find and fix errors methodically'],
+      ['GitBranch', 'Test your code and manage it with Git'],
     ],
     prerequisites: 'None',
     technologies: ['Python', 'VS Code', 'Git', 'pytest'],
@@ -48,9 +49,9 @@ const outline: (Omit<Phase, 'number' | 'slug' | 'modules'> & { modules: ModuleEn
     title: 'Mathematics, Data Science and Machine Learning',
     summary: 'Understand the math behind learning algorithms, then train models on real data.',
     objectives: [
-      'Read the notation used in machine learning',
-      'Clean, explore and plot a dataset',
-      'Train a model and judge whether it is any good',
+      ['Sigma', 'Read the notation used in machine learning'],
+      ['ChartColumn', 'Clean, explore and plot a dataset'],
+      ['Scale', 'Train a model and judge whether it is any good'],
     ],
     prerequisites: 'Phase 01',
     technologies: ['NumPy', 'pandas', 'Matplotlib', 'scikit-learn'],
@@ -66,9 +67,9 @@ const outline: (Omit<Phase, 'number' | 'slug' | 'modules'> & { modules: ModuleEn
     title: 'Deep Learning and Neural Networks',
     summary: 'Build a neural network by hand, then with PyTorch.',
     objectives: [
-      'Explain backpropagation without hand-waving',
-      'Diagnose a model that will not train',
-      'Write a complete PyTorch training loop',
+      ['Undo2', 'Explain backpropagation without hand-waving'],
+      ['Stethoscope', 'Diagnose a model that will not train'],
+      ['Repeat', 'Write a complete PyTorch training loop'],
     ],
     prerequisites: 'Phases 01 and 02',
     technologies: ['PyTorch', 'NumPy'],
@@ -84,9 +85,9 @@ const outline: (Omit<Phase, 'number' | 'slug' | 'modules'> & { modules: ModuleEn
     title: 'LLM Fundamentals and Transformers',
     summary: 'Open up a language model and see how it turns text into predictions.',
     objectives: [
-      'Trace a sentence through a Transformer',
-      'Implement attention yourself',
-      'Explain how LLMs are trained and why they make things up',
+      ['Route', 'Trace a sentence through a Transformer'],
+      ['Focus', 'Implement attention yourself'],
+      ['GraduationCap', 'Explain how LLMs are trained and why they make things up'],
     ],
     prerequisites: 'Phase 03',
     technologies: ['PyTorch', 'Transformers', 'Tokenizers'],
@@ -102,9 +103,9 @@ const outline: (Omit<Phase, 'number' | 'slug' | 'modules'> & { modules: ModuleEn
     title: 'LLM Application Engineering',
     summary: 'Turn a model into a useful application that works with your own data.',
     objectives: [
-      'Call model APIs and control cost and failure',
-      'Get reliable, structured output from a model',
-      'Build and measure a retrieval pipeline',
+      ['Cable', 'Call model APIs and control cost and failure'],
+      ['ListChecks', 'Get reliable, structured output from a model'],
+      ['SearchCheck', 'Build and measure a retrieval pipeline'],
     ],
     prerequisites: 'Phase 01. Phase 04 is recommended.',
     technologies: ['LLM APIs', 'Pydantic', 'Embeddings'],
@@ -120,9 +121,9 @@ const outline: (Omit<Phase, 'number' | 'slug' | 'modules'> & { modules: ModuleEn
     title: 'AI Agents and Orchestration',
     summary: 'Give models tools, memory and limits.',
     objectives: [
-      'Write an agent loop without a framework',
-      'Decide when an agent is the wrong choice',
-      'Coordinate several agents and recover from failures',
+      ['Infinity', 'Write an agent loop without a framework'],
+      ['Signpost', 'Decide when an agent is the wrong choice'],
+      ['Users', 'Coordinate several agents and recover from failures'],
     ],
     prerequisites: 'Phase 05',
     technologies: ['LangChain', 'LangGraph', 'MCP'],
@@ -138,9 +139,9 @@ const outline: (Omit<Phase, 'number' | 'slug' | 'modules'> & { modules: ModuleEn
     title: 'Backend, Databases and System Engineering',
     summary: 'Build the services and storage that AI applications depend on.',
     objectives: [
-      'Design and secure an API',
-      'Model data and write efficient queries',
-      'Choose an architecture and defend the trade-offs',
+      ['ShieldCheck', 'Design and secure an API'],
+      ['Database', 'Model data and write efficient queries'],
+      ['DraftingCompass', 'Choose an architecture and defend the trade-offs'],
     ],
     prerequisites: 'Phases 01 and 05',
     technologies: ['FastAPI', 'PostgreSQL', 'pgvector', 'Redis'],
@@ -156,9 +157,9 @@ const outline: (Omit<Phase, 'number' | 'slug' | 'modules'> & { modules: ModuleEn
     title: 'Evaluation, Security and Observability',
     summary: 'Find out whether your system works, and keep it safe when it does not.',
     objectives: [
-      'Build an evaluation set that catches regressions',
-      'Trace a bad answer back to its cause',
-      'Defend against prompt injection and data leaks',
+      ['ClipboardCheck', 'Build an evaluation set that catches regressions'],
+      ['Footprints', 'Trace a bad answer back to its cause'],
+      ['ShieldAlert', 'Defend against prompt injection and data leaks'],
     ],
     prerequisites: 'Phases 05 and 06',
     technologies: ['pytest', 'OpenTelemetry'],
@@ -174,9 +175,9 @@ const outline: (Omit<Phase, 'number' | 'slug' | 'modules'> & { modules: ModuleEn
     title: 'Optimization, Deployment and Production',
     summary: 'Make it faster and cheaper, then run it for real users.',
     objectives: [
-      'Decide between prompting, retrieval and fine-tuning',
-      'Serve a model and measure its performance',
-      'Deploy, monitor and roll back safely',
+      ['Split', 'Decide between prompting, retrieval and fine-tuning'],
+      ['Gauge', 'Serve a model and measure its performance'],
+      ['Rocket', 'Deploy, monitor and roll back safely'],
     ],
     prerequisites: 'Phases 05 to 08',
     technologies: ['LoRA', 'vLLM', 'Docker', 'GitHub Actions'],

@@ -1,10 +1,12 @@
 ---
-/** A project as an app: a raised, coloured tile with its picture. The name comes from `icon` in projects.yaml. */
+/** A project as an app: a raised, coloured tile with its picture. The name comes from `icon` in projects.yaml, or from a skill in curriculum.ts. */
 import {
-  Award, BadgeCheck, BookUser, Brush, Calculator, ChartColumn, ClipboardCheck, Dices,
-  FileWarning, Files, FlaskConical, GitMerge, GraduationCap, Grid3x3, Hash, History, LibraryBig,
-  MessagesSquare, Mountain, Package, Radar, Save, Scale, ScanSearch, Search,
-  Shapes, Siren, Split, SquareTerminal, Table2, Timer, Workflow, Wrench,
+  Award, BadgeCheck, BookUser, Braces, Brush, Bug, Cable, Calculator, ChartColumn, ClipboardCheck,
+  Database, Dices, DraftingCompass, FileWarning, Files, FlaskConical, Focus, Footprints, Gauge, GitBranch,
+  GitMerge, GraduationCap, Grid3x3, Hash, History, Infinity, LibraryBig, ListChecks, MessagesSquare,
+  Mountain, Package, Radar, Repeat, Rocket, Route, Save, Scale, ScanSearch, Search, SearchCheck, Shapes,
+  ShieldAlert, ShieldCheck, Sigma, Signpost, Siren, Split, SquareTerminal, Stethoscope, Table2, Timer,
+  Undo2, Users, Workflow, Wrench,
 } from '@lucide/astro';
 
 interface Props {
@@ -15,10 +17,12 @@ interface Props {
 }
 
 const icons: Record<string, typeof Award> = {
-  Award, BadgeCheck, BookUser, Brush, Calculator, ChartColumn, ClipboardCheck, Dices,
-  FileWarning, Files, FlaskConical, GitMerge, GraduationCap, Grid3x3, Hash, History, LibraryBig,
-  MessagesSquare, Mountain, Package, Radar, Save, Scale, ScanSearch, Search,
-  Shapes, Siren, Split, SquareTerminal, Table2, Timer, Workflow, Wrench,
+  Award, BadgeCheck, BookUser, Braces, Brush, Bug, Cable, Calculator, ChartColumn, ClipboardCheck,
+  Database, Dices, DraftingCompass, FileWarning, Files, FlaskConical, Focus, Footprints, Gauge, GitBranch,
+  GitMerge, GraduationCap, Grid3x3, Hash, History, Infinity, LibraryBig, ListChecks, MessagesSquare,
+  Mountain, Package, Radar, Repeat, Rocket, Route, Save, Scale, ScanSearch, Search, SearchCheck, Shapes,
+  ShieldAlert, ShieldCheck, Sigma, Signpost, Siren, Split, SquareTerminal, Stethoscope, Table2, Timer,
+  Undo2, Users, Workflow, Wrench,
 };
 /** The face and the edge of the tile. White passes on every face. */
 const colors = [
@@ -27,7 +31,7 @@ const colors = [
 
 const { name, hue, class: className } = Astro.props;
 const Icon = icons[name];
-if (!Icon) throw new Error(`"${name}" in projects.yaml is not an icon of AppIcon.astro.`);
+if (!Icon) throw new Error(`"${name}" is not an icon of AppIcon.astro.`);
 const [face, edge] = colors[hue % colors.length]!;
 ---
 
