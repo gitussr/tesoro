@@ -744,7 +744,7 @@ model:
 overfitting:
   term: Overfitting
   definition: When a model fits its training data so closely that it performs noticeably worse on data it has not seen.
-  learn: machine-learning-fundamentals
+  learn: phase-02/machine-learning-fundamentals/overfitting#memorising-and-generalising
   related: [training]
 
 vector:
@@ -1054,6 +1054,66 @@ tf-idf:
   definition: "Word counts in which words that occur in many documents count for less, so that the unusual words of a text stand out."
   learn: phase-02/machine-learning-fundamentals/classification#tf-idf
   related: [bag-of-words, semantic-search]
+
+bias-variance:
+  term: Bias and variance
+  definition: "Two ways for a model to be wrong. Bias: it misses in the same direction whatever data it is trained on. Variance: its answers change a lot when the training data changes."
+  learn: phase-02/machine-learning-fundamentals/overfitting#284-bias-and-variance
+  related: [overfitting, underfitting]
+
+benchmark-contamination:
+  term: Benchmark contamination
+  definition: "When questions or answers of a benchmark were already in the training data of a model. Its score then shows memory as well as ability."
+  learn: phase-02/machine-learning-fundamentals/overfitting#benchmark-contamination
+  related: [data-leakage, evaluation]
+
+cross-validation:
+  term: Cross-validation
+  definition: "Splitting the data into parts and letting each part be the validation data once. The average score is steadier than the score of one split."
+  learn: phase-02/machine-learning-fundamentals/overfitting#a-steadier-estimate-with-k-fold-cross-validation
+  related: [overfitting, evaluation]
+
+data-augmentation:
+  term: Data augmentation
+  definition: "Making extra training examples by changing existing ones in ways that keep the right answer the same."
+  learn: phase-02/machine-learning-fundamentals/overfitting#augment-carefully
+  related: [training, overfitting]
+
+dropout:
+  term: Dropout
+  definition: "Switching off random parts of a neural network during training, so that it does not depend on any single part."
+  learn: phase-02/machine-learning-fundamentals/overfitting#dropout
+  related: [regularisation, overfitting]
+
+early-stopping:
+  term: Early stopping
+  definition: "Ending the training when the validation error stops improving, and keeping the best version instead of the last one."
+  learn: phase-02/machine-learning-fundamentals/overfitting#289-remedy-four-early-stopping
+  related: [overfitting, epoch]
+
+epoch:
+  term: Epoch
+  definition: "One pass through all the training data."
+  learn: phase-02/machine-learning-fundamentals/overfitting#too-many-fine-tuning-epochs
+  related: [training, early-stopping]
+
+generalisation:
+  term: Generalisation
+  definition: "How well a model works on new examples that it was not trained on. It is what training is for."
+  learn: phase-02/machine-learning-fundamentals/overfitting#memorising-and-generalising
+  related: [overfitting, underfitting]
+
+learning-curve:
+  term: Learning curve
+  definition: "A chart of the training and validation error as the number of training examples grows. It shows whether more data would help."
+  learn: phase-02/machine-learning-fundamentals/overfitting#learning-curves
+  related: [overfitting, underfitting]
+
+underfitting:
+  term: Underfitting
+  definition: "When a model is too simple to follow the real pattern, so it does badly on the training data as well as on new data."
+  learn: phase-02/machine-learning-fundamentals/overfitting#two-ways-to-get-it-wrong
+  related: [overfitting, bias-variance]
 
 # ---------- Deep learning ----------
 

@@ -148,3 +148,8 @@ ticket-classifier:
   section: phase-02/machine-learning-fundamentals/classification#2715-project-an-urgent-ticket-classifier
   summary: Mark new tickets as urgent or routine, weigh the cost of each mistake, and ask a person when unsure.
   uses: scikit-learn, pandas, pytest
+
+overfitting-detective:
+  section: phase-02/machine-learning-fundamentals/overfitting#2815-project-an-overfitting-detective
+  summary: Compare models of rising complexity, name each one underfit, reasonable or overfit, and pick the simplest good one.
+  uses: scikit-learn, pandas, pytest

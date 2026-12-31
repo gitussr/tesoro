@@ -1,0 +1,1433 @@
+---
+title: Overfitting
+description: See why a model can be perfect on old data and poor on new data. Diagnose it with curves, compare five remedies, and learn not to fool yourself with the validation set.
+chapter: 28
+difficulty: intermediate
+studyTime: 6–8 hours
+prerequisites: [Chapter 27]
+tags: [overfitting, bias and variance, regularisation, early stopping, scikit-learn]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Tell memorising apart from learning, and measure the gap between them.
+- Explain bias, variance and noise with numbers.
+- Read a validation curve and a learning curve, and decide what to try next.
+- Choose between more data, a simpler model, regularisation, early stopping and averaging.
+- Explain why the best of many attempts looks better than it is.
+- Recognise problems that look like overfitting and are not.
+- Spot overfitting in prompts, fine-tuning and shared evaluation sets.
+
+You should know regularisation and residuals from [Chapter 26](/docs/phase-02/machine-learning-fundamentals/regression), and decision trees, forests and the roles of training, validation and test data from [Chapter 27](/docs/phase-02/machine-learning-fundamentals/classification).
+
+## 28.1 Perfect on yesterday's tickets
+
+Amit builds a model to predict how many hours a help desk ticket will take to resolve. He gives it the message length, the number of attachments, the customer plan and a few hundred features from the message text.
+
+He fits a decision tree. On the tickets he used for training, every prediction is correct.
+
+Then he tries it on tickets from the following week.
+
+| Data | Mean absolute error |
+|---|---:|
+| Training tickets | 0.0 hours |
+| New tickets | 6.8 hours |
+| New tickets, using the training median as a baseline | 4.2 hours |
+
+Amit would have done better by giving every customer the same estimate.
+
+The tree has found a way to distinguish individual training tickets. Perhaps only one customer on the basic plan sent a 317-character message with three attachments. The tree can give that ticket its own leaf and remember its resolution time.
+
+A new ticket with similar features might have a completely different resolution time.
+
+### Memorising and generalising
+
+A model **generalises** when what it learns from training examples helps it make accurate predictions on new examples from the intended population.
+
+<KeyIdea>Training error tells you what a model remembers. Only new data tells you what it has learned.</KeyIdea>
+
+**Overfitting** happens when a model learns details of its training sample that hurt its performance on new examples. Those details might be random fluctuations, unusual cases or accidental relationships between features and targets.
+
+You can measure the difference with a **generalisation gap**.
+
+`gap = error on new data - training error`
+
+For Amit's tree, the estimated gap is 6.8 hours. For a score where higher is better, such as accuracy, reverse the subtraction.
+
+You rarely know the true error on all future examples. You estimate it using held-out data. That estimate has uncertainty, just like any other estimate from a sample.
+
+A small gap alone is no guarantee of a useful model. A model that predicts badly on every dataset can have a gap of zero.
+
+## 28.2 Watch it happen
+
+Suppose you know the process that generates resolution times. This gives you something you rarely have in production. You can compare a fitted model with the underlying relationship itself.
+
+Take twelve message lengths. Let the expected resolution time follow a quadratic curve, then add some noise to each observation.
+
+Fit polynomials of increasing degree. A degree-one polynomial gives you a straight line. A degree-eleven polynomial has twelve coefficients, enough to pass through twelve points with distinct inputs.
+
+### A controlled experiment
+
+The example uses NumPy's Chebyshev polynomials. These give you a convenient way to fit high-degree polynomials without working directly with large powers of message lengths.
+
+The inputs are scaled to the interval from −1 to 1. The noise is deliberately constructed so you can see what happens as the model gains enough freedom to fit each part of it.
+
+For validation, each new length has two observations, one hour above and one hour below the true curve. This makes the average validation noise exactly zero at each length.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from numpy.polynomial.chebyshev import chebfit, chebval
+
+x_train = np.cos(np.pi * (np.arange(12) + 0.5) / 12)
+x_new = np.cos(np.pi * (np.arange(24) + 0.5) / 24)
+
+truth = np.array([20.0, 4.0, 3.0])
+noise = np.zeros(12)
+noise[[5, 9, 11]] = [0.6, 0.8, 1.0]
+
+y_train = chebval(x_train, truth) + chebval(x_train, noise)
+x_val = np.repeat(x_new, 2)
+y_val = chebval(x_val, truth) + np.tile([-1.0, 1.0], 24)
+
+degrees = [1, 2, 3, 5, 9, 11]
+train_errors = []
+val_errors = []
+
+print("Degree   Train MSE   Validation MSE")
+
+for degree in degrees:
+    weights = chebfit(x_train, y_train, degree)
+    train_mse = np.mean((y_train - chebval(x_train, weights)) ** 2)
+    val_mse = np.mean((y_val - chebval(x_val, weights)) ** 2)
+    train_errors.append(train_mse)
+    val_errors.append(val_mse)
+    print(f"{degree:6d}   {train_mse:9.2f}   {val_mse:14.2f}")
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.plot(degrees, train_errors, "o-", color="#0072B2", label="Training")
+ax.plot(degrees, val_errors, "s-", color="#E69F00", label="Validation")
+ax.set(
+    xlabel="Polynomial degree",
+    ylabel="Mean squared error (hours²)",
+    title="Fitting the noise lowers training error and raises validation error",
+    xticks=degrees,
+)
+ax.legend()
+fig.savefig("polynomial-errors.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="28/polynomial-errors" alt="Error against polynomial degree. Both errors fall to 1 at degree two. After degree three the training error falls to 0 while the validation error rises to 2." />
+
+```text
+Degree   Train MSE   Validation MSE
+     1        5.50             5.50
+     2        1.00             1.00
+     3        1.00             1.00
+     5        0.82             1.18
+     9        0.50             1.50
+    11        0.00             2.00
+```
+
+Both errors fall sharply at degree two. Beyond degree three, the training error keeps falling while the validation error rises.
+
+### Two ways to get it wrong
+
+The straight line **underfits**. It cannot represent the bend in the underlying relationship, even with perfect estimates of its two coefficients.
+
+Degree two captures the relationship. Degree three gives the same answer because there is no cubic component in this particular sample.
+
+Degree eleven fits every observation. Its validation error is twice that of degree two.
+
+<KeyIdea>Too little freedom misses the pattern. Too much freedom also fits the noise.</KeyIdea>
+
+Real data rarely produces such a tidy table. The minimum might move when you change the sample, and a more flexible model might occasionally do better by chance.
+
+The important question is what an extra degree of freedom buys you on new rows.
+
+## 28.3 Why it happens
+
+### Noise has no useful pattern to learn
+
+Two customers send the same message about a failed payment. One gets a reply immediately. The other waits while an engineer investigates an unrelated incident.
+
+If the model cannot observe the incident, it cannot use that information to predict the delay. Some variation remains even when you know the best possible prediction from the available features.
+
+A flexible model can still explain the difference in the training sample. It might split on punctuation, message length or a word that happens to appear in one ticket.
+
+### More freedom than evidence
+
+A tree with a minimum leaf size of one can make a prediction from a single observation. A linear model with thousands of text features can give substantial weight to words that appear only a handful of times.
+
+The issue depends on how much evidence supports each decision. A million tickets provide little evidence about a particular error code if only three tickets contain it.
+
+### Many chances to find a coincidence
+
+Imagine that Rahul creates 10,000 features unrelated to urgency. Each feature has a small chance of looking useful on the training sample.
+
+If 1% happen to pass a screening rule by chance, you expect about 100 apparently useful features. Selecting the strongest of them makes the apparent relationship look more convincing.
+
+The same problem occurs when a tree searches many possible splits.
+
+### A tree that learns random labels
+
+Give a deep tree random numerical features and random urgency labels. There is no relationship to discover.
+
+The example uses independent random labels for training. For evaluation, it gives each new feature vector one routine label and one urgent label. These pairs represent an exactly balanced population in which the features tell you nothing about urgency.
+
+```python
+import numpy as np
+from sklearn.tree import DecisionTreeClassifier
+
+rng = np.random.default_rng(28)
+
+X_train = rng.normal(size=(200, 12))
+y_train = rng.integers(0, 2, size=200)
+
+X_new = rng.normal(size=(100, 12))
+X_test = np.repeat(X_new, 2, axis=0)
+y_test = np.tile([0, 1], 100)
+
+tree = DecisionTreeClassifier(random_state=28)
+tree.fit(X_train, y_train)
+
+print(f"Training accuracy: {tree.score(X_train, y_train):.1%}")
+print(f"Test accuracy:     {tree.score(X_test, y_test):.1%}")
+```
+
+```text title="Output"
+Training accuracy: 100.0%
+Test accuracy:     50.0%
+```
+
+The tree can separate the distinct training rows. On each pair of test rows it must make the same prediction twice, so exactly one prediction is correct.
+
+<KeyIdea>A flexible model can be perfect on data that contains nothing to learn.</KeyIdea>
+
+With independently sampled test labels, the accuracy would fluctuate around 50%. A large enough fresh sample would make a substantial departure from chance increasingly unlikely.
+
+## 28.4 Bias and variance
+
+Imagine asking Priya to collect another twelve tickets from the same process. Fit your model again, then repeat the experiment hundreds of times.
+
+At a particular message length, you now have hundreds of predictions. Two questions tell you a great deal about the model.
+
+- How far is their average from the true expected resolution time?
+- How much do the predictions vary from one training sample to another?
+
+The first question concerns **bias**. The second concerns **variance**.
+
+### A worked example
+
+Suppose the true expected resolution time is 10 hours. Three equally likely training samples give predictions of 8, 11 and 14 hours.
+
+The average prediction is 11 hours. The bias is therefore 1 hour.
+
+```text
+Squared bias = (11 - 10)²
+             = 1 hour²
+
+Variance     = ((8 - 11)² + (11 - 11)² + (14 - 11)²) / 3
+             = 6 hours²
+```
+
+Suppose actual resolution times at this message length have a variance of 4 hours² around their true mean.
+
+```text
+Expected squared error = squared bias + variance + noise
+                       = 1 + 6 + 4
+                       = 11 hours²
+```
+
+This decomposition holds for squared error when the new observation is independent of the training sample and comes from the same process. You can calculate it at one input or average it over the input population.
+
+The noise term is often called **irreducible error**. It is irreducible given the information available to the model. A new feature that reveals the cause of some variation can reduce it.
+
+### Refit the model many times
+
+Here the true relationship is quadratic. Each training sample has the same twelve message lengths and a fresh set of random delays.
+
+The chart shows the average fitted prediction and the middle 90% of predictions across 400 fits.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from numpy.polynomial.chebyshev import chebfit, chebval
+
+rng = np.random.default_rng(28)
+x = np.linspace(-1, 1, 12)
+grid = np.linspace(-1, 1, 201)
+lengths = 300 + 200 * grid
+
+true_train = 8 + 12 * x**2
+true_grid = 8 + 12 * grid**2
+samples = true_train + rng.normal(0, 2, size=(400, len(x)))
+
+fig, axes = plt.subplots(
+    1, 2, figsize=(7, 4), layout="constrained", sharey=True
+)
+
+for ax, degree in zip(axes, [1, 10], strict=True):
+    predictions = np.array([
+        chebval(grid, chebfit(x, y, degree))
+        for y in samples
+    ])
+    low, high = np.percentile(predictions, [5, 95], axis=0)
+    ax.fill_between(
+        lengths, low, high, color="#0072B2", alpha=0.2,
+        label="Middle 90%",
+    )
+    ax.plot(
+        lengths, predictions.mean(axis=0),
+        color="#0072B2", label="Average fit",
+    )
+    ax.plot(lengths, true_grid, "--", color="#D55E00", label="Truth")
+    ax.set_title(f"Degree {degree}")
+    ax.set_xlabel("Message length (characters)")
+
+axes[0].set_ylabel("Predicted time (hours)")
+axes[0].legend(fontsize=8)
+fig.suptitle("A straight line misses the bend and degree ten varies sharply")
+fig.savefig("bias-variance.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="28/bias-variance" alt="Two panels of 400 repeated fits. The straight lines agree with each other but miss the curved truth. The degree ten fits follow it on average but spread widely, most of all near the ends." />
+
+The straight lines agree fairly closely with each other but miss the bend. The degree-ten fits follow the bend on average and disagree strongly between points, especially near the ends.
+
+| Main source of error | What you might see | What might help |
+|---|---|---|
+| High bias | Consistent errors in the same direction | Better features or a more flexible model |
+| High variance | Predictions change substantially after refitting | More independent data, regularisation or averaging |
+| Irreducible noise | Different outcomes for indistinguishable inputs | More informative inputs or a better measurement process |
+
+<KeyIdea>Bias is being wrong in the same way every time. Variance is being wrong in a different way every time.</KeyIdea>
+
+A single training and validation split cannot tell you the three terms exactly. These are explanations to investigate.
+
+### When bigger models generalise
+
+Some very large neural networks fit their training data almost perfectly and still generalise well. In some experiments, test error falls, rises near the point where the model can fit every training example, then falls again as capacity grows further.
+
+This pattern is called **double descent**. The training algorithm, the data and the kinds of functions a model tends to learn all matter. Counting parameters alone cannot tell you whether a model will overfit.
+
+## 28.5 Diagnosis with curves
+
+One pair of error numbers gives you a snapshot. A curve shows you what changes when you adjust something.
+
+### Validation curves
+
+A **validation curve** shows training and validation performance as you vary a model setting. The polynomial experiment was one example.
+
+For a tree, try changing its maximum depth while keeping the training and validation rows fixed.
+
+Here the expected resolution time changes across four ranges of message length. Training observations contain an extra fluctuation within each range.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.tree import DecisionTreeRegressor
+
+X = np.arange(100, 900, 100).reshape(-1, 1)
+expected = np.repeat([8.0, 16.0, 24.0, 32.0], 2)
+y_train = expected + np.tile([-2.0, 2.0], 4)
+
+X_val = np.repeat(X, 2, axis=0)
+y_val = np.repeat(expected, 2) + np.tile([-2.0, 2.0], 8)
+
+depths = [1, 2, 3, 4, 5]
+train_errors = []
+val_errors = []
+
+for depth in depths:
+    model = DecisionTreeRegressor(max_depth=depth, random_state=28)
+    model.fit(X, y_train)
+    train_errors.append(np.mean((model.predict(X) - y_train) ** 2))
+    val_errors.append(np.mean((model.predict(X_val) - y_val) ** 2))
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.plot(depths, train_errors, "o-", color="#0072B2", label="Training")
+ax.plot(depths, val_errors, "s-", color="#E69F00", label="Validation")
+ax.set(
+    xlabel="Maximum tree depth (levels of splits)",
+    ylabel="Mean squared error (hours²)",
+    title="Depth two captures the useful differences between tickets",
+    xticks=depths,
+)
+ax.legend()
+fig.savefig("tree-depth.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="28/tree-depth" alt="Error against tree depth. Both errors fall to 4 at depth two. From depth three the training error is 0 and the validation error is 8." />
+
+At depth two the tree captures all four ranges. At depth three it starts remembering the extra fluctuations, and further depth makes no difference.
+
+In a real experiment, repeat the comparison across several splits. Use the same splits for every candidate so that differences in sample difficulty affect them equally.
+
+<KeyIdea>Change one thing at a time, and watch both errors.</KeyIdea>
+
+### Learning curves
+
+A **learning curve** changes the number of training rows while holding the model settings fixed.
+
+Suppose you predict resolution time using the average for each customer plan. With two tickets per plan, one unusual delay can move the average substantially. With 200 tickets per plan, its influence is much smaller.
+
+The following simulation repeats the experiment 500 times. Each model learns three plan averages.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+rng = np.random.default_rng(28)
+means = np.array([6.0, 12.0, 18.0])
+counts = np.array([1, 2, 4, 8, 16, 32, 64])
+train_errors = []
+val_errors = []
+
+for n in counts:
+    train = means[None, :, None] + rng.normal(0, 4, size=(500, 3, n))
+    val = means[None, :, None] + rng.normal(0, 4, size=(500, 3, 100))
+    predictions = train.mean(axis=2, keepdims=True)
+    train_errors.append(np.mean((train - predictions) ** 2))
+    val_errors.append(np.mean((val - predictions) ** 2))
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.plot(3 * counts, train_errors, "o-", color="#0072B2", label="Training")
+ax.plot(3 * counts, val_errors, "s-", color="#E69F00", label="Validation")
+ax.axhline(16, color="#6B7280", linestyle="--", label="Noise variance")
+ax.set(
+    xlabel="Training tickets (rows)",
+    ylabel="Mean squared error (hours²)",
+    title="More tickets make the plan averages more reliable",
+)
+ax.legend()
+fig.savefig("learning-curve.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="28/learning-curve" alt="Error against the number of training tickets. The validation error falls and the training error rises, and both approach the noise variance of 16." />
+
+The training error rises as the model loses its ability to match every ticket. The validation error falls towards the noise variance of 16 hours².
+
+### Would more data help?
+
+| Shape near the right of the learning curve | Likely interpretation |
+|---|---|
+| Validation error still falling, with a large gap | More independent examples may help |
+| Both errors high and close together | Investigate model limitations and missing information |
+| Both errors low and close together | Further data may bring little improvement |
+| Validation error jumps around | Check sample size, unusual rows and split design |
+
+Learning curves have sampling noise too. A small validation set can make an improvement of practical importance difficult to see.
+
+Repeat the training subsets and show their spread when the decision matters. Keep a consistent validation population so that adding more training rows is the main change.
+
+## 28.6 Remedy one, more and better data
+
+A hundred copies of a ticket contain the same outcome a hundred times. They give that outcome additional influence during fitting. They provide little new evidence about future tickets.
+
+A hundred independently submitted tickets can tell you how much outcomes vary for similar problems.
+
+<KeyIdea>Count independent cases, not rows.</KeyIdea>
+
+### Count independent cases
+
+Suppose a customer sends five messages about the same incident. If you put four in training and one in validation, the model may recognise the incident from its wording.
+
+Decide what a new case means in production. If you care about new incidents, keep messages from the same incident together when you split the data.
+
+### Improve the labels
+
+Riya discovers that some teams mark tickets urgent when a customer complains. Other teams reserve the label for service outages.
+
+A larger dataset containing both conventions may teach the model to recognise teams. It may still fail to recognise genuinely urgent requests.
+
+Write a labelling guide. Have two people label a sample independently, inspect disagreements and correct systematic errors before paying for thousands of additional labels.
+
+### Augment carefully
+
+**Data augmentation** creates more training examples by changing existing ones in ways that preserve the target.
+
+For a ticket router, replacing an order number with another valid order number might preserve the destination team. Removing the word “not” from “payment not received” can change the meaning entirely.
+
+Apply augmentation after splitting. Keep every variant of an original example on the training side, and evaluate on genuine examples from the intended population.
+
+## 28.7 Remedy two, a simpler model
+
+Start with the kinds of decisions your model is allowed to make.
+
+For text classification, dropping extremely rare terms can remove opportunities to memorise individual messages. For a regression model, removing unnecessary interactions can reduce the number of coefficients you need to estimate.
+
+For a tree, two useful controls are:
+
+- `max_depth`, which limits how many successive splits a prediction can depend on.
+- `min_samples_leaf`, which requires a minimum number of training rows behind each leaf prediction.
+
+A depth limit controls the length of a decision path. A leaf-size limit prevents small groups from getting their own predictions, even when the rest of the tree is shallow.
+
+Both can remove useful distinctions. A rare but important outage might genuinely deserve a separate prediction.
+
+### Choose within the uncertainty
+
+Suppose repeated evaluations give these results.
+
+| Maximum depth | Mean validation error (hours) | Standard error (hours) |
+|---|---:|---:|
+| 2 | 3.30 | 0.10 |
+| 3 | 2.85 | 0.09 |
+| 4 | 2.80 | 0.08 |
+| 8 | 2.83 | 0.12 |
+
+The lowest mean error is 2.80 hours. Add its standard error of 0.08 hours to get a limit of 2.88 hours.
+
+Depth three is the simplest model within that limit.
+
+<KeyIdea>When two models are about equally good, take the simpler one.</KeyIdea>
+
+This is the **one-standard-error rule**. It is a selection heuristic. It favours simplicity when the evidence for additional complexity is weak.
+
+Repeated splits often share rows, so their errors are correlated. A standard error calculated as though those errors were independent can understate uncertainty. Treat the rule as a practical guide rather than a formal significance test.
+
+## 28.8 Remedy three, regularisation
+
+Regularisation adds a cost for certain kinds of complexity. A model can still fit a useful relationship when the improvement in fit is large enough to justify the cost.
+
+### Ridge by hand
+
+Consider a model with one weight, `w`. Suppose its squared-error objective is:
+
+```text
+loss = (w - 4)²
+```
+
+The best weight is 4. Ridge adds a penalty proportional to the square of the weight.
+
+```text
+Ridge objective = (w - 4)² + alpha × w²
+```
+
+With `alpha = 3`, take the derivative and set it to zero.
+
+```text
+2(w - 4) + 6w = 0
+8w = 8
+w = 1
+```
+
+The weight shrinks from 4 to 1. Increasing `alpha` pulls it closer to zero.
+
+### Lasso by hand
+
+Lasso uses the absolute value of the weight. Keep the same original loss and use the following definition of the penalty.
+
+```text
+Lasso objective = (w - 4)² + alpha × |w|
+```
+
+For a positive weight and `alpha = 6`, the derivative gives:
+
+```text
+2(w - 4) + 6 = 0
+w = 1
+```
+
+At `alpha = 8`, the optimum reaches zero. Larger penalties keep it there. Moving away from zero in either direction would increase the objective.
+
+This is why Lasso can remove features entirely. Ridge usually leaves small, non-zero weights.
+
+The constants in front of losses and penalties differ between estimators. The numerical value of `alpha` in this hand calculation does not transfer directly to every library objective.
+
+<KeyIdea>Ridge makes weights small. Lasso can make them zero.</KeyIdea>
+
+### Scale first
+
+Suppose one feature measures message length in characters and another measures it in thousands of characters. The second needs a weight a thousand times larger to make the same prediction.
+
+A penalty on the weight changes the cost of that prediction simply because you changed the units.
+
+Fit a scaler on the training rows and apply it to the validation rows through a pipeline. For sparse text matrices, avoid centring the matrix because that can destroy sparsity.
+
+Try strengths spaced by factors of ten. A logarithmic grid lets you examine both weak and strong penalties with a few fits.
+
+```python
+import numpy as np
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+X = np.array([[100.0], [100.0], [300.0], [300.0]])
+y = np.array([6.0, 6.0, 14.0, 14.0])
+
+for alpha in np.logspace(-2, 2, 5):
+    model = make_pipeline(StandardScaler(), Ridge(alpha=alpha))
+    model.fit(X, y)
+    weight = model.named_steps["ridge"].coef_[0]
+    print(f"alpha={alpha:6.2f}  weight={weight:.3f}")
+```
+
+```text title="Output"
+alpha=  0.01  weight=3.990
+alpha=  0.10  weight=3.902
+alpha=  1.00  weight=3.200
+alpha= 10.00  weight=1.143
+alpha=100.00  weight=0.154
+```
+
+The weight measures the change in predicted hours for a one-standard-deviation increase in message length. Its steady decline shows what the penalty does. Validation data tells you how much shrinkage is useful.
+
+## 28.9 Remedy four, early stopping
+
+Some training algorithms improve a model through many small updates. You can monitor validation error as those updates happen.
+
+Often the model learns a strong, useful relationship early. Later updates fit weaker patterns, including chance relationships in the training sample.
+
+**Early stopping** keeps the model from the best observed validation step.
+
+### Gradient descent with patience
+
+The example has two features. The first has a useful relationship with resolution time. The second has an accidental relationship in training that disappears in validation.
+
+The features have different scales so gradient descent learns their effects at different speeds. The target is centred around a known ten-hour baseline.
+
+```python
+import numpy as np
+
+X_train = np.array([
+    [-1.0, -0.2],
+    [-1.0,  0.2],
+    [ 1.0, -0.2],
+    [ 1.0,  0.2],
+])
+X_val = X_train.copy()
+
+y_train = np.array([4.0, 8.0, 12.0, 16.0])
+y_val = np.array([6.0, 6.0, 14.0, 14.0])
+
+weights = np.zeros(2)
+best_weights = weights.copy()
+best_error = np.inf
+best_step = 0
+patience = 3
+waiting = 0
+
+for step in range(1, 101):
+    residuals = 10 + X_train @ weights - y_train
+    gradient = X_train.T @ residuals / len(y_train)
+    weights -= 0.5 * gradient
+
+    val_error = np.mean((10 + X_val @ weights - y_val) ** 2)
+
+    if val_error < best_error:
+        best_error = val_error
+        best_weights = weights.copy()
+        best_step = step
+        waiting = 0
+    else:
+        waiting += 1
+
+    if waiting >= patience:
+        break
+
+print(f"Best step: {best_step:d}")
+print(f"Stopped at step: {step:d}")
+print(f"Best validation MSE: {best_error:.3f}")
+print(f"Restored weights: {best_weights[0]:.3f}, {best_weights[1]:.3f}")
+```
+
+```text title="Output"
+Best step: 5
+Stopped at step: 8
+Best validation MSE: 0.053
+Restored weights: 3.875, 0.961
+```
+
+Patience allows three consecutive steps without an improvement. A single disappointing step might be a temporary fluctuation, especially when training uses small batches.
+
+Notice the call to `copy()`. Without it, later updates to the array could also change the saved weights.
+
+<Callout type="note" title="Stopping early is also a choice">
+  The best step was found by looking at the validation data, so it needs a separate test set for an honest score.
+</Callout>
+
+The stopping step is a model setting chosen using validation data. Reporting the best validation error as an independent estimate would ignore that choice.
+
+## 28.10 Remedy five, averaging
+
+A deep tree can change substantially when you replace a few training rows. A random forest averages predictions from many trees trained with different samples and random choices of features.
+
+For regression, consider the variance of that average.
+
+### What correlation costs
+
+Suppose each tree's prediction at a particular input has variance `v`. Every pair of trees has correlation `r`. For `m` trees, the variance of the average is:
+
+```text
+variance of average = v × (r + (1 - r) / m)
+```
+
+There are `m` individual variance terms and `m × (m - 1)` covariance terms in the variance of the sum. Dividing by `m²` gives the formula above.
+
+Take 100 trees, each with prediction variance 25 hours².
+
+| Correlation | Variance of average |
+|---|---:|
+| 0.0 | 0.25 hours² |
+| 0.2 | 5.20 hours² |
+| 0.8 | 20.05 hours² |
+| 1.0 | 25.00 hours² |
+
+With correlation 0.2, even infinitely many trees would leave 5 hours² of variance. This explains why a forest introduces randomness into the trees.
+
+<KeyIdea>Averaging helps most when the models make different mistakes.</KeyIdea>
+
+Averaging also leaves shared systematic errors in place. If every tree misses the same important feature, adding trees cannot supply it.
+
+### A forest against one tree
+
+Here resolution time depends on message length. Five additional features contain no useful information, and individual tickets have substantial random delays.
+
+The chart compares predictions with the known mean resolution time. Both models receive the same training data.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.tree import DecisionTreeRegressor
+
+rng = np.random.default_rng(28)
+X = rng.uniform(0, 1, size=(400, 6))
+y = 8 + 16 * X[:, 0] + rng.normal(0, 5, size=len(X))
+
+tree = DecisionTreeRegressor(random_state=28)
+forest = RandomForestRegressor(
+    n_estimators=200, max_features=0.8, random_state=28
+)
+tree.fit(X, y)
+forest.fit(X, y)
+
+grid = np.linspace(0, 1, 200)
+X_new = np.full((len(grid), 6), 0.5)
+X_new[:, 0] = grid
+lengths = 100 + 800 * grid
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+ax.plot(
+    lengths, tree.predict(X_new), color="#E69F00",
+    linewidth=1.2, label="One tree",
+)
+ax.plot(
+    lengths, forest.predict(X_new), color="#0072B2",
+    linewidth=2, label="Forest",
+)
+ax.plot(lengths, 8 + 16 * grid, "--", color="#009E73", label="True mean")
+ax.set(
+    xlabel="Message length (characters)",
+    ylabel="Predicted resolution time (hours)",
+    title="Averaging trees smooths out many sample-specific jumps",
+)
+ax.legend()
+fig.savefig("forest.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="28/forest" alt="Predicted time against message length. One tree jumps up and down by many hours. The forest stays close to the rising true mean." />
+
+The single tree makes abrupt changes as message length increases. The forest follows the underlying trend more closely, although some fluctuations remain.
+
+A forest costs more memory and prediction time than one tree. It also makes individual decisions harder to explain. Measure those costs alongside the improvement on held-out data.
+
+## 28.11 Dropout and weight decay
+
+You will meet two related techniques when you train neural networks.
+
+### Dropout
+
+During training, **dropout** randomly sets some activations to zero. This makes it harder for the network to depend on a particular combination of activations being present every time.
+
+With inverted dropout, divide the surviving values by the probability of keeping them. This preserves their expected value.
+
+Here is one possible dropout mask, supplied explicitly so you can check the arithmetic.
+
+```python
+import numpy as np
+
+activations = np.array([2.0, 4.0, 6.0, 8.0])
+keep_probability = 0.5
+mask = np.array([True, False, True, False])
+
+training = activations * mask / keep_probability
+inference = activations.copy()
+
+print("Training:", np.array2string(training, precision=1))
+print("Inference:", np.array2string(inference, precision=1))
+```
+
+```text title="Output"
+Training: [ 4.  0. 12.  0.]
+Inference: [2. 4. 6. 8.]
+```
+
+In practice, the training code samples a fresh mask. During ordinary inference, dropout is switched off.
+
+### Weight decay
+
+Weight decay pulls weights towards zero during optimisation. With ordinary gradient descent, an appropriate squared-weight penalty produces the same update as multiplying the weights by a shrinkage factor before the gradient update.
+
+With adaptive optimisers, the two operations can differ. AdamW applies weight decay separately from its adaptive gradient update.
+
+## 28.12 Overfitting to the validation set
+
+Rahul tries 200 models. He keeps the one with the highest validation accuracy.
+
+Every model is useless. Each makes an independent random guess about whether a ticket is urgent.
+
+Would you expect the winning validation accuracy to be 50%?
+
+### The winner gets lucky
+
+On 100 validation tickets, a random guesser has an accuracy standard error of about five percentage points. Give 200 guessers a chance and some will have unusually good results.
+
+The next experiment repeats the whole competition 2,000 times. A binomial draw counts how many predictions a random guesser gets right.
+
+Each winner then faces 1,000 fresh test tickets.
+
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+
+rng = np.random.default_rng(28)
+repetitions = 2_000
+trials = 200
+
+validation = rng.binomial(100, 0.5, size=(repetitions, trials)) / 100
+winners = validation.argmax(axis=1)
+best_validation = validation[np.arange(repetitions), winners]
+
+test = rng.binomial(1_000, 0.5, size=repetitions) / 1_000
+
+fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+bins = np.arange(39.5, 80.5, 1)
+
+ax.hist(
+    100 * best_validation, bins=bins, alpha=0.75,
+    color="#E69F00", label="Winning validation accuracy",
+)
+ax.hist(
+    100 * test, bins=bins, alpha=0.75,
+    color="#0072B2", label="Winner on fresh test tickets",
+)
+ax.axvline(50, color="#6B7280", linestyle="--", label="Chance")
+ax.set(
+    xlabel="Accuracy (%)",
+    ylabel="Competitions (count)",
+    title="The best of 200 random guessers looks useful until the test",
+)
+ax.legend()
+fig.savefig("selection-bias.png", dpi=150)
+plt.close(fig)
+```
+
+<Chart name="28/selection-bias" alt="Two histograms of accuracy. The winning validation scores lie around 63 percent. The same winners score around 50 percent on fresh test tickets." />
+
+Winning validation scores cluster well above 60%. Fresh test scores cluster around 50%.
+
+The test draw can be made directly because every candidate has the same 50% chance of success on new tickets. Winning the competition gives it no additional ability.
+
+<KeyIdea>The best of many attempts is partly good and partly lucky.</KeyIdea>
+
+### Count all the trials
+
+A trial can be a different model, feature list, threshold, random seed or prompt. Looking at the validation errors and inventing a new rule to correct them also uses information from the validation set.
+
+Keep a record of what you tried. Reserve a fresh test set for the final decision and agree on the evaluation procedure before looking at its results.
+
+<Callout type="warning" title="A test set works once">
+  Every decision that you make after looking at it turns it a little more into training data.
+</Callout>
+
+Once you start changing your system in response to test results, that set has become part of development.
+
+### A steadier estimate with k-fold cross-validation
+
+For ordinary independent rows, split the development data into `k` parts. Train on `k - 1` parts and evaluate on the remaining part. Repeat until every part has served as validation once.
+
+With five folds, you get five validation scores. Their average is often steadier than the result of one arbitrary split.
+
+Fit preprocessing separately inside each training fold. A vocabulary or scaler fitted on all the rows has already seen information from the held-out fold.
+
+Cross-validation costs additional fits and still allows selection bias if you try enough candidates. The chapter on validation will cover more demanding split designs and model searches.
+
+## 28.13 When it is not overfitting
+
+A gap between development results and production results has several possible causes. Start with the symptom you can reproduce.
+
+| Symptom | Possible cause | First check |
+|---|---|---|
+| Training error is tiny and fresh validation error is high | Overfitting | Reduce complexity and repeat the comparison |
+| Training and validation results are excellent, but live results are poor | Leakage or an unrepresentative split | Check feature availability and duplicate cases |
+| Performance drops after a product launch | Distribution shift | Compare incoming tickets before and after launch |
+| Accuracy is high, but urgent tickets wait too long | The score misses the operational cost | Inspect errors on urgent tickets |
+| Offline and live predictions disagree on the same ticket | Implementation bug | Compare transformed features and model versions |
+| Both training and validation errors are high | Underfitting, poor labels or missing features | Inspect residuals and try a stronger baseline |
+| Results change sharply with the split | Small samples or dependent rows | Examine case counts and repeat the split |
+
+Leakage can make a model appear unusually good on both training and validation data. For example, a field recording the final support team may reveal information unavailable when the ticket arrives.
+
+Distribution shift can defeat a model that generalised well to its original population. A new product may introduce vocabulary and failure modes that never appeared during development.
+
+<Diagram
+  code={`flowchart TD
+  A{"Training error low?"} -->|no| U["Underfitting, poor labels or missing features"]
+  A -->|yes| B{"Validation error low?"}
+  B -->|no| O["Overfitting"]
+  B -->|yes| C{"Live error low?"}
+  C -->|no| L["Leakage, a shift or a bug"]
+  C -->|yes| G["Keep watching it"]`}
+  caption="Three questions, in this order, find the right kind of problem."
+  description="If the training error is high, suspect underfitting, poor labels or missing features. If only the validation error is high, suspect overfitting. If both are low but the live error is high, suspect leakage, a shift in the data or a bug."
+/>
+
+Before tuning another model, take a handful of live requests and replay them through the offline code. Compare the inputs, intermediate features, predictions and final decisions.
+
+## 28.14 Overfitting in LLM work
+
+An LLM service receives a prompt and routes it to a small or a large model. The small model costs less. The large model handles some difficult requests more reliably.
+
+There are several places where the service can overfit.
+
+### Benchmark contamination
+
+A benchmark question or its answer may have appeared in pre-training or fine-tuning data. A model might reproduce memorised text and receive credit for solving a problem it has seen before.
+
+Look for exact duplicates and close paraphrases where training data is available. Include fresh tasks built from private or newly collected examples.
+
+If you cannot inspect the training corpus, acknowledge that limitation. A high benchmark score alone cannot establish whether memorisation occurred.
+
+### Ten prompts are a small development set
+
+Priya writes a routing instruction using ten examples. Each time the router makes a mistake, she adds another condition until all ten decisions are correct.
+
+The resulting prompt may encode the peculiarities of those examples. One condition might send every prompt containing “database” to the large model because the only database question was difficult.
+
+<KeyIdea>A prompt can overfit too. Ten examples are for writing it, not for judging it.</KeyIdea>
+
+Keep those ten cases as development examples. Evaluate the finished instruction on unseen prompts covering different topics, lengths and levels of difficulty.
+
+### Too many fine-tuning epochs
+
+An epoch is one pass through the training data. On a small collection of examples, repeated passes can teach a model to reproduce individual answers.
+
+Consider this illustrative training log.
+
+| Epoch | Training loss | Validation loss |
+|---|---:|---:|
+| 1 | 1.80 | 1.92 |
+| 2 | 1.36 | 1.60 |
+| 3 | 1.10 | 1.48 |
+| 4 | 0.82 | 1.55 |
+| 5 | 0.61 | 1.73 |
+
+Epoch three is the best checkpoint by validation loss. Keep it available even if training continues.
+
+Also inspect the generated answers. A lower average token loss may hide a decline in the particular behaviour your service needs.
+
+### Evaluation sets that everybody has seen
+
+A shared evaluation set gradually becomes development data when engineers read its failures, change prompts and add special cases.
+
+Keep a versioned development set for everyday work. Maintain a separate, access-controlled set for release decisions. Refresh it with independently collected examples when repeated use has influenced development.
+
+Log the model version, prompt version, decoding settings and evaluation procedure. Without those details, a change in the results can be difficult to explain.
+
+## 28.15 Project: an overfitting detective
+
+Build a command-line program that investigates a family of resolution-time models.
+
+The program generates tickets with a known relationship between message length and expected resolution time. It compares a constant model with increasingly flexible trees, labels each model's behaviour and makes one final test comparison.
+
+### The dataset
+
+Short messages have an expected resolution time of 6 hours. Long messages have an expected time of 22 hours. Each ticket has an independent random delay between −4 and 4 hours.
+
+The two length ranges are deliberately separated. Attachments and customer plan are irrelevant features that give deep trees opportunities to fit noise.
+
+This is a controlled teaching dataset. Your tests can demand a clear advantage for a suitable model without claiming that the same ordering holds for every real help desk.
+
+### The selection rules
+
+Use mean squared error throughout. Reserve the test rows before comparing models.
+
+Run twelve repeated splits of the remaining rows. For each candidate, record the mean training error, mean validation error and estimated standard error of the validation errors.
+
+Calculate the selection limit as the best mean validation error plus that candidate's estimated standard error.
+
+Apply these rules in order:
+
+1. **Reasonable** if mean validation error is within the selection limit.
+2. **Underfit** if it is outside the limit and simpler than the best candidate.
+3. **Overfit** if it is outside the limit and more complex than the best candidate.
+
+Choose the first reasonable candidate in order of increasing complexity.
+
+These rules work because the candidates are in order of complexity. They give you a reproducible label. Real investigations also need evidence from curves, error analysis and the cost of different mistakes.
+
+### The program
+
+```python title="detective.py"
+import argparse
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+from sklearn.dummy import DummyRegressor
+from sklearn.model_selection import ShuffleSplit, train_test_split
+from sklearn.tree import DecisionTreeRegressor
+
+DEPTHS = (0, 1, 2, 4, 8, None)
+FEATURES = ["length", "attachments", "premium"]
+
+
+@dataclass(frozen=True)
+class Result:
+    depth: int | None
+    train: float
+    validation: float
+    se: float
+    state: str
+
+
+def make_tickets(n: int, seed: int) -> pd.DataFrame:
+    if type(n) is not int or n < 500:
+        raise ValueError("Provide at least 500 tickets")
+    if type(seed) is not int or not 0 <= seed < 2**32:
+        raise ValueError("Seed must be an integer from 0 to 2**32 - 1")
+
+    rng = np.random.default_rng(seed)
+    long = rng.integers(0, 2, size=n)
+    length = rng.uniform(100, 300, size=n) + 500 * long
+
+    return pd.DataFrame({
+        "length": length,
+        "attachments": rng.integers(0, 6, size=n),
+        "premium": rng.integers(0, 2, size=n),
+        "hours": 6 + 16 * long + rng.uniform(-4, 4, size=n),
+    })
+
+
+def build_model(
+    depth: int | None, seed: int
+) -> DummyRegressor | DecisionTreeRegressor:
+    if depth == 0:
+        return DummyRegressor(strategy="mean")
+    return DecisionTreeRegressor(max_depth=depth, random_state=seed)
+
+
+def mse(actual: np.ndarray, predicted: np.ndarray) -> float:
+    return float(np.mean((actual - predicted) ** 2))
+
+
+def select_model(
+    development: pd.DataFrame, seed: int
+) -> tuple[int | None, list[Result]]:
+    if len(development) < 100:
+        raise ValueError("Too few development rows")
+    if not set(FEATURES + ["hours"]).issubset(development.columns):
+        raise ValueError("Missing ticket columns")
+
+    X = development[FEATURES].to_numpy(dtype=float)
+    y = development["hours"].to_numpy(dtype=float)
+
+    if not np.isfinite(X).all() or not np.isfinite(y).all():
+        raise ValueError("All values must be finite")
+
+    splitter = ShuffleSplit(
+        n_splits=12, test_size=0.25, random_state=seed
+    )
+    splits = list(splitter.split(X))
+    summaries = []
+
+    for depth in DEPTHS:
+        training = []
+        validation = []
+
+        for fit_idx, val_idx in splits:
+            model = build_model(depth, seed)
+            model.fit(X[fit_idx], y[fit_idx])
+            training.append(mse(y[fit_idx], model.predict(X[fit_idx])))
+            validation.append(mse(y[val_idx], model.predict(X[val_idx])))
+
+        summaries.append((
+            depth,
+            float(np.mean(training)),
+            float(np.mean(validation)),
+            float(np.std(validation, ddof=1) / np.sqrt(len(validation))),
+        ))
+
+    best = min(range(len(summaries)), key=lambda i: summaries[i][2])
+    limit = summaries[best][2] + summaries[best][3]
+    results = []
+
+    for position, (depth, train, validation, se) in enumerate(summaries):
+        if validation <= limit:
+            state = "reasonable"
+        elif position < best:
+            state = "underfit"
+        else:
+            state = "overfit"
+
+        results.append(Result(depth, train, validation, se, state))
+
+    chosen = next(row.depth for row in results if row.state == "reasonable")
+    return chosen, results
+
+
+def evaluate(
+    development: pd.DataFrame,
+    test: pd.DataFrame,
+    chosen: int | None,
+    seed: int,
+) -> dict[str, float]:
+    X_train = development[FEATURES].to_numpy(dtype=float)
+    y_train = development["hours"].to_numpy(dtype=float)
+    X_test = test[FEATURES].to_numpy(dtype=float)
+    y_test = test["hours"].to_numpy(dtype=float)
+
+    scores = {}
+    for name, depth in [
+        ("baseline", 0),
+        ("chosen", chosen),
+        ("unlimited", None),
+    ]:
+        model = build_model(depth, seed)
+        model.fit(X_train, y_train)
+        scores[name] = mse(y_test, model.predict(X_test))
+
+    return scores
+
+
+def run(
+    n: int, seed: int
+) -> tuple[int | None, list[Result], dict[str, float]]:
+    tickets = make_tickets(n, seed)
+    development, test = train_test_split(
+        tickets, test_size=0.2, random_state=seed
+    )
+    chosen, results = select_model(development, seed)
+    scores = evaluate(development, test, chosen, seed)
+    return chosen, results, scores
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--rows", type=int, default=2000)
+    parser.add_argument("--seed", type=int, default=28)
+    args = parser.parse_args()
+
+    try:
+        chosen, results, scores = run(args.rows, args.seed)
+    except ValueError as error:
+        parser.error(str(error))
+
+    print("Depth      Train      Valid        SE  State")
+    for row in results:
+        name = "full" if row.depth is None else str(row.depth)
+        print(
+            f"{name:>5}  {row.train:9.3f}  {row.validation:9.3f}"
+            f"  {row.se:8.3f}  {row.state}"
+        )
+
+    print(f"Chosen depth: {chosen}")
+    for name, score in scores.items():
+        print(f"{name:>9} test MSE: {score:.3f}")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+```bash
+python detective.py --rows 2000 --seed 28
+```
+
+```text title="Output"
+Depth      Train      Valid        SE  State
+    0     69.056     68.745     0.600  underfit
+    1      5.016      5.057     0.073  reasonable
+    2      4.967      5.136     0.071  overfit
+    4      4.793      5.274     0.085  overfit
+    8      4.050      5.936     0.127  overfit
+ full      0.000     10.131     0.213  overfit
+Chosen depth: 1
+ baseline test MSE: 69.272
+   chosen test MSE: 5.388
+unlimited test MSE: 11.117
+```
+
+Depth one is the winner. Depths two and four are only a little worse, but the extra splits already fit noise: their training error falls while their validation error rises. The full tree remembers every development ticket, and its validation error is twice that of the winner.
+
+The full tree is included in the final report as a comparison specified in advance. You must keep the selected depth fixed after reading that report.
+
+### The tests
+
+The tests check behaviour rather than particular floating-point results. One test also intercepts the call to `select_model` and checks exactly which rows it receives.
+
+```python title="test_detective.py"
+import numpy as np
+import pytest
+from sklearn.model_selection import train_test_split
+
+import detective
+
+
+def test_training_error_falls_with_complexity():
+    _, results, _ = detective.run(2000, 28)
+    errors = np.array([row.train for row in results])
+    assert np.all(np.diff(errors) <= 1e-9)
+    assert errors[-1] < 1e-9
+
+
+def test_chosen_model_beats_both_comparisons():
+    chosen, _, scores = detective.run(2000, 28)
+    assert chosen == 1
+    assert scores["chosen"] < scores["baseline"]
+    assert scores["chosen"] < scores["unlimited"]
+
+
+def test_test_rows_are_excluded_from_selection(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    tickets = detective.make_tickets(2000, 28)
+    development, test = train_test_split(
+        tickets, test_size=0.2, random_state=28
+    )
+    original = detective.select_model
+    received = []
+
+    def inspect_selection(development_rows, seed):
+        received.append(set(development_rows.index))
+        return original(development_rows, seed)
+
+    monkeypatch.setattr(detective, "select_model", inspect_selection)
+    detective.run(2000, 28)
+
+    assert received == [set(development.index)]
+    assert received[0].isdisjoint(test.index)
+
+
+@pytest.mark.parametrize(
+    "n, seed",
+    [(0, 28), (499, 28), (1000, -1), (1000, 2**32)],
+)
+def test_bad_input_raises(n: int, seed: int):
+    with pytest.raises(ValueError):
+        detective.run(n, seed)
+
+
+def test_labels_follow_the_order_of_complexity():
+    _, results, _ = detective.run(2000, 28)
+    states = [row.state for row in results]
+    assert states[0] == "underfit"
+    assert states[1] == "reasonable"
+    assert states[-1] == "overfit"
+
+
+def test_same_seed_same_result():
+    assert detective.run(2000, 28) == detective.run(2000, 28)
+```
+
+```bash
+python -m pytest -q
+```
+
+```text title="Example output"
+.........                                                      [100%]
+9 passed in 4.10s
+```
+
+The project uses repeated random splits because its synthetic tickets are independent. The standard error is a rough measure of stability across those splits. Overlapping training and validation samples limit how precisely you can interpret it.
+
+## 28.16 Common mistakes and debugging
+
+| Mistake | What goes wrong | How to debug it |
+|---|---|---|
+| Choosing the lowest training error | The most flexible candidate usually wins | Plot both training and validation error |
+| Treating any gap as a failure | Some optimism is normal after fitting | Compare the gap with the absolute errors and their uncertainty |
+| Adding duplicate rows | A few cases gain excessive influence | Count unique incidents and customers |
+| Selecting features before splitting | Held-out information influences the model | Fit feature selection inside the training pipeline |
+| Scaling validation data separately | Training and validation use different units | Reuse the fitted training scaler |
+| Comparing candidates on different splits | Sample difficulty confuses the comparison | Store and reuse the same split indices |
+| Saving a reference to the best weights | Later updates overwrite the checkpoint | Copy the array or save a checkpoint |
+| Increasing regularisation indefinitely | Useful relationships disappear | Inspect both errors across a range of strengths |
+| Checking the test set after every change | The test set becomes development data | Reserve fresh cases and log the selection process |
+| Trusting one unusually good seed | A lucky sample determines the result | Repeat the experiment and report the spread |
+
+## 28.17 Practical exercises
+
+### Gaps, bias and penalties
+
+**Exercise 1.** A resolution-time model has a training mean absolute error of 1.2 hours and a validation error of 4.7 hours. A second model has errors of 3.0 and 3.4 hours respectively.
+
+Calculate both gaps. Which model would you investigate for deployment first? What additional information would you want?
+
+**Exercise 2.** Three equally likely training samples produce predictions of 4, 7 and 10 hours for the same ticket. The true conditional mean is 8 hours and the noise variance is 9 hours².
+
+Calculate the squared bias, variance and expected squared error.
+
+<Question ask="Solution for exercise 2">
+
+The average prediction is 7 hours. The bias is −1 hour, so the squared bias is 1 hour².
+
+```text
+Variance = ((4 - 7)² + (7 - 7)² + (10 - 7)²) / 3
+         = 6 hours²
+
+Expected squared error = 1 + 6 + 9
+                       = 16 hours²
+```
+
+</Question>
+
+**Exercise 3.** A model has the following objective.
+
+```text
+(w - 6)² + alpha × w²
+```
+
+Find the best weight when `alpha` is 0, 2 and 5.
+
+<Question ask="Solution for exercise 3">
+
+Set the derivative to zero.
+
+```text
+2(w - 6) + 2 × alpha × w = 0
+w = 6 / (1 + alpha)
+```
+
+| Alpha | Best weight |
+|---:|---:|
+| 0 | 6 |
+| 2 | 2 |
+| 5 | 1 |
+
+</Question>
+
+### Noise and averaging
+
+**Exercise 4.** Modify the polynomial experiment so that the training observations contain no noise. Keep the validation observations unchanged.
+
+Predict the training and validation errors for degrees two and eleven before running the experiment. Explain why the more flexible model may now generalise perfectly well.
+
+**Exercise 5.** A forest contains 50 trees. Each tree has prediction variance 16 hours² and the pairwise correlation is 0.25.
+
+Calculate the variance of the average. What happens if you increase the forest to 500 trees?
+
+<Question ask="Solution for exercise 5">
+
+```text
+50 trees  = 16 × (0.25 + 0.75 / 50)
+          = 4.24 hours²
+
+500 trees = 16 × (0.25 + 0.75 / 500)
+          = 4.024 hours²
+```
+
+The extra 450 trees remove only 0.216 hours² of variance. The shared component leaves a lower limit of 4 hours² under these assumptions.
+
+</Question>
+
+### Models and prompts
+
+**Exercise 6.** Extend `detective.py` to compare minimum leaf sizes of 1, 5, 20 and 50 while leaving maximum depth unlimited.
+
+Decide which direction represents increasing complexity. Update the selection rule and tests accordingly. Compare the result with the original depth-based experiment.
+
+**Exercise 7.** A training run has the following validation losses.
+
+```text
+Step:  1     2     3     4     5     6     7
+Loss:  0.82  0.66  0.61  0.63  0.60  0.62  0.64
+```
+
+With patience of two steps and any strictly lower loss counting as an improvement, when does training stop? Which weights should you restore?
+
+<Question ask="Solution for exercise 7">
+
+Step four is the first unsuccessful step after step three. Step five improves the loss to 0.60, so the waiting counter returns to zero.
+
+Steps six and seven both fail to improve it. Training stops at step seven and restores the weights from step five.
+
+</Question>
+
+**Exercise 8.** You have 300 labelled prompts for a small-model router. Fifty are paraphrases of prompts already present in the collection.
+
+Design a procedure for separating development and test data. Explain how you would handle the paraphrases, record prompt changes and prevent the final test from becoming another tuning set.
+
+## 28.18 Challenge: 94 percent after 60 prompts
+
+A team reports 94% accuracy on its evaluation set after trying 60 prompt versions. Live users say the router frequently sends difficult requests to the small model.
+
+Prepare an investigation and a short message to the team.
+
+Your investigation should cover the following points.
+
+- What can you conclude from the reported figures alone?
+- What information is missing about the evaluation set, the 60 attempts and the live complaints?
+- How would you distinguish selection bias from a change in the live population?
+- How would you construct a fresh, independently labelled test set?
+- How many examples would you collect, and what uncertainty would that give you?
+- How would you ensure that difficult requests are represented adequately?
+- What would you freeze before running the test?
+
+Write the message in fewer than 150 words. Explain what the 94% result means, what it leaves uncertain and what evidence would support a release decision.
+
+## 28.19 Further reading
+
+- [Scikit-learn: validation curves and learning curves](https://scikit-learn.org/stable/modules/learning_curve.html) explains how to generate both kinds of diagnostic curve.
+- [Scikit-learn: bias and variance of a single estimator versus bagging](https://scikit-learn.org/stable/auto_examples/ensemble/plot_bias_variance.html) demonstrates the effect of averaging across repeated samples.
+- [An Introduction to Statistical Learning](https://www.statlearning.com/) covers the bias-variance trade-off, resampling, regularisation and tree-based methods.
+- [Deep Learning, Chapter 7, Regularization for Deep Learning](https://www.deeplearningbook.org/contents/regularization.html) covers weight penalties, augmentation, early stopping and dropout.
+- [Belkin and colleagues, Reconciling modern machine-learning practice and the classical bias-variance trade-off](https://arxiv.org/abs/1812.11118) introduces the double-descent view of model complexity.
+
+## 28.20 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="What is overfitting?">
+  Learning sample-specific details that hurt performance on new examples.
+</Question>
+<Question ask="Can a model have a small generalisation gap and still be poor?">
+  Yes. Its training and validation errors may both be high.
+</Question>
+<Question ask="Why can a deep tree fit random labels?">
+  It can isolate individual training rows and store their labels in leaves.
+</Question>
+<Question ask="What does high variance mean?">
+  Predictions change substantially when you refit on different training samples.
+</Question>
+<Question ask="What does a learning curve vary?">
+  The number of training examples.
+</Question>
+<Question ask="Why scale features before applying a weight penalty?">
+  Feature units affect the weights required to make a prediction and therefore the penalty.
+</Question>
+<Question ask="Which penalty can set coefficients exactly to zero?">
+  The absolute-value penalty used by Lasso.
+</Question>
+<Question ask="Why keep the best weights during early stopping?">
+  The last update may have worse validation performance than an earlier one.
+</Question>
+<Question ask="What limits the benefit of averaging many trees?">
+  Correlated prediction errors and shared bias.
+</Question>
+<Question ask="Why can the winning validation score be optimistic?">
+  Selecting the best of many attempts also selects favourable sampling fluctuations.
+</Question>
+
+The next chapter asks which number should decide whether a model is good.
