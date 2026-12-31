@@ -26,7 +26,7 @@ const EDGE = -0.8;
 const BALL = 0.21;
 /** The crane under the drone: lattice sections that slide out of each other. */
 const SECTION = 0.6;
-const SECTIONS = 6;
+const SECTIONS = 12;
 /** From the top of the claw to the ball in it. */
 const GRIP = 0.68;
 
@@ -319,7 +319,7 @@ export function playCricket(pitch: HTMLElement): Cricket {
 
   const crane = new Group();
   crane.visible = false;
-  const sections = Array.from({ length: SECTIONS }, (_, index) => mesh(truss(0.36 - index * 0.06), yellow));
+  const sections = Array.from({ length: SECTIONS }, (_, index) => mesh(truss(0.36 - index * 0.022), yellow));
   const claw = new Group();
   claw.add(mesh(new CylinderGeometry(0.1, 0.18, 0.18, 18), colors.dark, 0, -0.09));
   const prongs = [0, 1, 2].map((index) => {
@@ -694,13 +694,15 @@ export function playCricket(pitch: HTMLElement): Cricket {
     const top = height / unit + low;
     const goal = onBlock(block, new Vector3());
     const side = goal.x > 0 ? 1 : -1;
+    /** The ball lies on the footer, below the pitch: the drone stays above the heads and lets the crane down in front of the grass. */
+    const down = goal.y < EDGE;
     /** High enough above the block, and still below the header. */
-    const level = () => Math.max(goal.y + GRIP + SECTION + 0.45, Math.min(top - 0.6, goal.y + GRIP + 3));
+    const level = () => Math.max(goal.y + GRIP + SECTION + 0.45, Math.min(top - 0.6, down ? 3.7 : goal.y + GRIP + 3));
     speak(batPlate, 'Hire a crane!', 'happy', 1.8);
     batter.mood = 'eager';
     await wait(1.1);
 
-    Object.assign(flight, { x: side * edge, y: level(), z: 0.4, arm: SECTION, open: 0.2 });
+    Object.assign(flight, { x: side * edge, y: level(), z: down ? goal.z : 0.4, arm: SECTION, open: 0.2 });
     before = flight.x;
     drone.visible = crane.visible = true;
     noise('drone');
@@ -732,13 +734,13 @@ export function playCricket(pitch: HTMLElement): Cricket {
     await wait(0.9);
     // The page may have moved a little in the meantime.
     onBlock(block, goal);
-    await to(flight, { x: goal.x, arm: flight.y - 0.42 - goal.y - GRIP }, 1.3);
+    await to(flight, { x: goal.x, arm: flight.y - 0.42 - goal.y - GRIP }, down ? 1.8 : 1.3);
     noise('brake');
     await to(flight, { open: 0.22 }, 0.3);
     holder = 'drone';
     batter.mood = bowler.mood = keeper.mood = 'happy';
     speak(dronePlate, 'Got it!');
-    await to(flight, { arm: SECTION + 0.2 }, 0.8);
+    await to(flight, { arm: SECTION + 0.2 }, down ? 1.4 : 0.8);
 
     noise('drone');
     void to(bowler.pose, { near: -2.8, far: -2.8, farOut: 0.1 }, 0.6);
