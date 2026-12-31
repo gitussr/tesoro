@@ -856,6 +856,36 @@ array-view:
   learn: phase-02/data-science-with-python/numpy#226-views-and-copies
   related: [ndarray]
 
+dataframe:
+  term: DataFrame
+  definition: "A table in pandas. Each column has a name and its own type, and all columns share one set of row labels."
+  learn: phase-02/data-science-with-python/pandas#232-series-dataframes-and-the-index
+  related: [ndarray, group-by, table-join]
+
+group-by:
+  term: Group by
+  definition: "Splitting rows into groups, calculating something for each group, and putting the results in one table. An example is the median time for each team."
+  learn: phase-02/data-science-with-python/pandas#2310-grouping-and-aggregation
+  related: [dataframe]
+
+table-join:
+  term: Join
+  definition: "Combining two tables by a shared column. pandas calls it merge. If a key appears twice in the lookup table, the join repeats rows and totals become too large."
+  learn: phase-02/data-science-with-python/pandas#2311-joining-tables
+  related: [dataframe]
+
+percentile:
+  term: Percentile
+  definition: "The value that a given share of the data stays at or below. If the 90th percentile is 48 minutes, about 90% of tickets took 48 minutes or less."
+  learn: phase-02/data-science-with-python/pandas#understanding-the-percentile
+  related: [group-by]
+
+tidy-data:
+  term: Tidy data
+  definition: "A table layout with one row for each observation, one column for each variable and one value in each cell. Most tools expect it."
+  learn: phase-02/data-science-with-python/pandas#2312-reshaping-tables
+  related: [dataframe]
+
 # ---------- Deep learning ----------
 
 backpropagation:

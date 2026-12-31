@@ -1,0 +1,1944 @@
+---
+title: pandas
+description: How to read, group, join and reshape tables with pandas 3, and how to catch the mistakes that give a report the wrong total without any error.
+chapter: 23
+difficulty: intermediate
+studyTime: 6–8 hours
+prerequisites: [Chapter 22]
+tags: [pandas, dataframe, groupby, joins, reporting]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Read a CSV file without losing its types or its leading zeros.
+- Select and change rows with one clear `.loc` operation.
+- Explain why pandas matches labels, not positions.
+- Summarise groups, and choose between a mean and a median.
+- Join tables and prove that the join did not change a total.
+- Reshape tables and group them by month.
+- Decide when a table needs SQL, DuckDB or Polars instead.
+
+You should know data types, masks and axes from [Chapter 22](/docs/phase-02/data-science-with-python/numpy).
+
+## 23.1 A question about tickets
+
+Rahul works on a help desk. Every Friday, he receives a CSV export of support tickets. His manager asks two questions.
+
+- Which team takes the longest to resolve tickets?
+- How has that changed from month to month?
+
+Here is a small part of the export.
+
+```csv
+ticket_id,team,priority,opened,minutes,cost
+001,API,high,2026-01-04,30,15
+002,Web,low,2026-01-09,10,5
+003,API,low,2026-01-18,50,25
+004,Web,high,2026-02-03,40,20
+005,API,high,2026-02-11,20,10
+006,Web,low,2026-02-20,60,30
+```
+
+You could read the file with Python's `csv` module. You could collect the resolution times in NumPy arrays and calculate the averages.
+
+But you would have to keep track of which time belongs to which team, which dates belong to which month and which rows have missing values.
+
+An ordinary two-dimensional NumPy array has one dtype and no column names. NumPy supports structured arrays with named fields, but a table with several column types is a natural fit for pandas.
+
+You want a table that can keep ticket IDs as text, dates as dates and resolution times as numbers. You also want to select rows by conditions, calculate statistics for groups and connect tickets to other tables.
+
+Here is what the first part of Rahul's report looks like in pandas.
+
+```python
+from io import StringIO
+
+import pandas as pd
+
+csv_text = """ticket_id,team,minutes
+001,API,30
+002,Web,10
+003,API,50
+004,Web,40
+005,API,20
+006,Web,60
+"""
+
+tickets = pd.read_csv(StringIO(csv_text), dtype={"ticket_id": "str"})
+
+report = (
+    tickets.groupby("team")["minutes"]
+    .mean()
+    .round(1)
+    .sort_values(ascending=False)
+)
+
+print(report.to_dict())
+```
+
+```text title="Output"
+{'Web': 36.7, 'API': 33.3}
+```
+
+Web has the higher average resolution time. Before Rahul presents that result, he should decide whether the average is a fair measure of a typical ticket. A few unusually long tickets can change the answer.
+
+## 23.2 Series, DataFrames and the index
+
+This chapter uses Python 3.13, pandas 3.1 and NumPy 2.6. Install the packages in your project's virtual environment.
+
+```bash
+python -m pip install "pandas==3.1.*" "numpy==2.6.*"
+```
+
+The usual import is `import pandas as pd`.
+
+### A Series
+
+A `Series` is a one-dimensional collection of values with labels. The collection of labels is called the **index**.
+
+```python
+import pandas as pd
+
+minutes = pd.Series(
+    [30, 10, 50],
+    index=["001", "002", "003"],
+    name="minutes",
+)
+
+print(minutes.to_dict())
+print(minutes.loc["002"])
+print(minutes.mean())
+```
+
+```text title="Output"
+{'001': 30, '002': 10, '003': 50}
+10
+30.0
+```
+
+A Series has a name, an index and a dtype. Many operations you know from NumPy also work on a Series.
+
+### A DataFrame
+
+A `DataFrame` is a two-dimensional table. Each column is a Series, and the columns share a row index.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "ticket_id": ["001", "002", "003"],
+    "team": ["API", "Web", "API"],
+    "minutes": [30, 10, 50],
+})
+
+print(tickets.to_string(index=False))
+print(tickets.shape)
+print(tickets.columns.tolist())
+print(tickets.index.tolist())
+print(tickets.dtypes.astype(str).to_dict())
+```
+
+```text title="Output"
+ticket_id team  minutes
+      001  API       30
+      002  Web       10
+      003  API       50
+(3, 3)
+['ticket_id', 'team', 'minutes']
+[0, 1, 2]
+{'ticket_id': 'str', 'team': 'str', 'minutes': 'int64'}
+```
+
+The shape gives the number of rows followed by the number of columns. The default index is a `RangeIndex` starting at zero.
+
+The index is separate from the columns. In this example, `ticket_id` is an ordinary column.
+
+In pandas 3, inferred text columns use the `str` dtype. Older examples often show `object` for text. An `object` column can hold any Python object, so its dtype alone tells you little about its contents.
+
+### Inspecting unfamiliar data
+
+Priya receives an export from another department. Before writing calculations, she checks its structure.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "team": ["API", "Web", "API", "Web"],
+    "minutes": [10, 20, 30, 40],
+})
+
+print(tickets.head(2).to_string(index=False))
+print(tickets["minutes"].describe().round(2).to_dict())
+```
+
+```text title="Output"
+team  minutes
+ API       10
+ Web       20
+{'count': 4.0, 'mean': 25.0, 'std': 12.91, 'min': 10.0, '25%': 17.5, '50%': 25.0, '75%': 32.5, 'max': 40.0}
+```
+
+Use these methods when you open a new dataset.
+
+| Expression | What it tells you |
+|---|---|
+| `df.head()` | The first five rows |
+| `df.tail(3)` | The last three rows |
+| `df.shape` | Row and column counts |
+| `df.dtypes` | The dtype of each column |
+| `df.info()` | Columns, non-null counts, dtypes and memory information |
+| `df.describe()` | Summary statistics for numeric columns by default |
+
+`info()` prints its own report and returns `None`. Call it directly. Its memory figures depend on the data and runtime.
+
+The `50%` entry in `describe()` is the median. The standard deviation uses a sample calculation by default, with `ddof=1`. NumPy's `np.std()` defaults to `ddof=0`.
+
+## 23.3 Reading and writing tables
+
+### Give the CSV reader a schema
+
+CSV stores fields as text. A reader has to infer what those fields mean unless you supply instructions.
+
+```python
+from io import StringIO
+
+import pandas as pd
+
+csv_text = """ticket_id,team,opened,minutes,cost
+001,API,2026-01-04,30,15
+002,Web,2026-01-09,unknown,5
+"""
+
+tickets = pd.read_csv(
+    StringIO(csv_text),
+    usecols=["ticket_id", "team", "opened", "minutes"],
+    dtype={"ticket_id": "str", "minutes": "Int64"},
+    parse_dates=["opened"],
+    na_values={"minutes": ["unknown"]},
+)
+
+print(tickets["ticket_id"].tolist())
+print(tickets["opened"].dt.month.tolist())
+print(tickets["minutes"].tolist())
+print(tickets["minutes"].dtype)
+```
+
+```text title="Output"
+['001', '002']
+[1, 1]
+[30, <NA>]
+Int64
+```
+
+`StringIO` lets you give the CSV reader an in-memory text stream. In a real program, you can pass a path such as `pd.read_csv("tickets.csv")`.
+
+| Argument | Purpose |
+|---|---|
+| `dtype` | Specify column types |
+| `usecols` | Read only the required columns |
+| `parse_dates` | Request date parsing for selected columns |
+| `na_values` | Recognise additional missing-value markers |
+
+Without an explicit dtype, the reader may interpret `001` as the integer `1`. Converting that integer back to text produces `"1"`. The original width has already been lost.
+
+<KeyIdea>An identifier is text, even when it is made of digits. Read it as text.</KeyIdea>
+
+ This applies to ticket IDs, postal codes and many account numbers.
+
+The reader also recognises built-in missing-value markers. If a code such as `"NA"` is a valid team name, review `keep_default_na` before loading the file.
+
+Date parsing during import can leave a column as text when parsing fails. For strict validation, use `pd.to_datetime()` with an explicit format and `errors="raise"`.
+
+### Writing CSV
+
+By default, `to_csv()` includes the index. Most exports need only the data columns.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "ticket_id": ["001", "002"],
+    "minutes": [30, 10],
+})
+
+csv_text = tickets.to_csv(index=False, lineterminator="\n")
+print(csv_text, end="")
+```
+
+```text title="Output"
+ticket_id,minutes
+001,30
+002,10
+```
+
+Pass a path as the first argument to write the result to a file. For example, `tickets.to_csv("report.csv", index=False)` writes an export without the row labels.
+
+### When to use Parquet
+
+Parquet is a binary, column-oriented file format. It stores type information and supports compression.
+
+With a suitable engine such as PyArrow installed, you can write `tickets.to_parquet("tickets.parquet", index=False)` and read it with `pd.read_parquet("tickets.parquet")`.
+
+Parquet preserves many types that CSV readers would have to infer again. It also lets readers load selected columns efficiently. Exact pandas dtype round trips depend on the engine and stored metadata.
+
+Use CSV when people or other systems need a simple text exchange format. Consider Parquet for datasets that your Python jobs read repeatedly.
+
+## 23.4 Selecting columns and rows
+
+### One column or several
+
+Selecting one column by name returns a Series. Selecting a list of column names returns a DataFrame, even when the list contains one name.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "team": ["API", "Web"],
+    "priority": ["high", "low"],
+    "minutes": [30, 10],
+})
+
+print(type(tickets["team"]).__name__)
+print(type(tickets[["team"]]).__name__)
+print(tickets[["minutes", "team"]].to_string(index=False))
+```
+
+```text title="Output"
+Series
+DataFrame
+ minutes team
+      30  API
+      10  Web
+```
+
+The order of the names controls the order of the result.
+
+### Labels and positions
+
+Use `.loc` to select by label. Use `.iloc` to select by integer position.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame(
+    {"team": ["API", "Web", "API"], "minutes": [30, 10, 50]},
+    index=["001", "002", "003"],
+)
+
+print(tickets.loc["002", "team"])
+print(tickets.iloc[1, 0])
+print(tickets.loc["001":"002", "minutes"].tolist())
+print(tickets.iloc[0:2, 1].tolist())
+```
+
+```text title="Output"
+Web
+Web
+[30, 10]
+[30, 10]
+```
+
+A `.loc` label slice includes its end label when present. An `.iloc` slice follows ordinary Python rules and excludes its end position.
+
+Integer labels can make this distinction easy to miss. With an index of `[10, 20, 30]`, `.loc[10]` selects the first row. `.iloc[10]` asks for the eleventh row.
+
+### Boolean masks
+
+A comparison on a Series produces a Boolean mask. Combine masks with `&`, `|` and `~`.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "ticket_id": ["001", "002", "003", "004"],
+    "team": ["API", "Web", "API", "Web"],
+    "priority": ["high", "low", "low", "high"],
+    "minutes": [30, 10, 50, 40],
+})
+
+urgent = tickets["priority"] == "high"
+slow = tickets["minutes"] > 35
+
+print(tickets.loc[urgent & slow, "ticket_id"].tolist())
+print(tickets.loc[urgent | slow, "ticket_id"].tolist())
+print(tickets.loc[~urgent, "ticket_id"].tolist())
+```
+
+```text title="Output"
+['004']
+['001', '003', '004']
+['002', '003']
+```
+
+Put parentheses around individual comparisons when combining them in one expression. Python's operator precedence makes `df["minutes"] > 30 & df["minutes"] < 60` behave differently from what you intend.
+
+Python's `and` and `or` expect a single truth value. A Series can contain thousands of truth values.
+
+### Membership and ranges
+
+`isin()` checks membership in a collection. `between()` checks a range and includes both boundaries by default.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "team": ["API", "Web", "API", "Ops"],
+    "minutes": [20, 30, 40, 50],
+})
+
+keep = (
+    tickets["team"].isin(["API", "Web"])
+    & tickets["minutes"].between(20, 30)
+)
+
+print(tickets.loc[keep, "minutes"].tolist())
+print(tickets.query("minutes > 30")["team"].tolist())
+```
+
+```text title="Output"
+[20, 30]
+['API', 'Ops']
+```
+
+`query()` can make some filters easier to read. You can refer to a local variable with `@`, as in `tickets.query("minutes > @limit")`.
+
+<Callout type="warning" title="Never pass user input to query()">
+  A query string is evaluated as an expression. Text from a user could run code that you did not write.
+</Callout>
+
+## 23.5 Changing data
+
+### Creating columns
+
+Column calculations usually operate on entire Series.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "minutes": [30, 60, 90],
+    "cost": [15, 30, 45],
+})
+
+tickets["hours"] = tickets["minutes"] / 60
+
+report = tickets.assign(
+    long_ticket=tickets["minutes"] > 60,
+)
+
+print(report.to_string(index=False))
+print(tickets.columns.tolist())
+```
+
+```text title="Output"
+ minutes  cost  hours  long_ticket
+      30    15    0.5        False
+      60    30    1.0        False
+      90    45    1.5         True
+['minutes', 'cost', 'hours']
+```
+
+Direct assignment changes `tickets`. The `assign()` method returns a new DataFrame, which is useful when you want to build a sequence of transformations.
+
+### Updating selected rows
+
+Suppose Amit wants to mark every ticket taking more than 45 minutes as high priority.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "priority": ["low", "low", "low"],
+    "minutes": [30, 60, 90],
+})
+
+tickets.loc[tickets["minutes"] > 45, "priority"] = "high"
+
+print(tickets["priority"].tolist())
+```
+
+```text title="Output"
+['low', 'high', 'high']
+```
+
+<KeyIdea>Put the row condition and the column name in the same `.loc` operation.</KeyIdea>
+
+### Copy-on-Write
+
+In pandas 3, Copy-on-Write is always enabled. A DataFrame or Series derived from another pandas object behaves independently when you modify it.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "team": ["API", "Web"],
+    "minutes": [30, 10],
+})
+
+selected = tickets["minutes"]
+selected.iloc[0] = 99
+
+print(selected.tolist())
+print(tickets["minutes"].tolist())
+```
+
+```text title="Output"
+[99, 10]
+[30, 10]
+```
+
+Internally, pandas can share memory until a write requires a copy. You get independent mutation behaviour without necessarily paying for an immediate full copy.
+
+Older code may contain chained assignment such as `tickets["minutes"][mask] = 0`. The first selection creates an intermediate object. The second operation attempts to change that object, leaving `tickets` unchanged.
+
+In pandas 3, chained assignment never updates the original. It can produce a `ChainedAssignmentError` warning. The older `SettingWithCopyWarning` is gone.
+
+One distinction matters here. If you write `other = tickets`, both names refer to the same Python object. Copy-on-Write does not turn ordinary Python assignment into a copy.
+
+### Renaming, dropping and converting
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "team": ["API", "Web"],
+    "mins": ["30", "10"],
+    "temporary": [1, 2],
+})
+
+tickets = (
+    tickets.rename(columns={"mins": "minutes"})
+    .drop(columns=["temporary"])
+    .astype({"minutes": "int64"})
+)
+
+print(tickets.to_dict(orient="list"))
+print(tickets["minutes"].dtype)
+```
+
+```text title="Output"
+{'team': ['API', 'Web'], 'minutes': [30, 10]}
+int64
+```
+
+`astype()` requests a conversion. It raises an exception when a value cannot be represented in the requested type.
+
+Older tutorials often use methods with `inplace=True`. Returning a result and assigning it explicitly makes the flow of data easier to follow.
+
+## 23.6 The index and alignment
+
+<KeyIdea>NumPy matches positions. pandas matches labels.</KeyIdea>
+
+```python
+import pandas as pd
+
+minutes = pd.Series([30, 10], index=["001", "002"])
+extra = pd.Series([5, 20], index=["002", "003"])
+
+total = minutes + extra
+
+print(total.to_dict())
+```
+
+```text title="Output"
+{'001': nan, '002': 15.0, '003': nan}
+```
+
+Only ticket `002` appears in both Series. Its result is `10 + 5`.
+
+Ticket `001` has no corresponding extra time. Ticket `003` has no original time. Both results are missing.
+
+If a missing entry means zero in your calculation, `minutes.add(extra, fill_value=0)` expresses that decision explicitly.
+
+### Alignment during assignment
+
+Alignment also happens when you assign a Series to a DataFrame column.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame(
+    {"team": ["API", "Web"]},
+    index=[10, 20],
+)
+
+tickets["minutes"] = pd.Series([30, 10])
+
+print(tickets["minutes"].tolist())
+
+tickets["minutes"] = pd.Series([30, 10], index=[10, 20])
+
+print(tickets["minutes"].tolist())
+```
+
+```text title="Output"
+[nan, nan]
+[30, 10]
+```
+
+The first Series has labels `0` and `1`. Neither appears in the DataFrame.
+
+If you intend positional assignment, use a list or an array of the correct length. Only discard labels with `.to_numpy()` after checking that the row order is correct.
+
+### Choosing an index
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "ticket_id": ["001", "002"],
+    "team": ["API", "Web"],
+})
+
+indexed = tickets.set_index("ticket_id")
+print(indexed.loc["002", "team"])
+print(indexed.index.is_unique)
+
+restored = indexed.reset_index()
+print(restored.columns.tolist())
+print(restored.index.tolist())
+```
+
+```text title="Output"
+Web
+True
+['ticket_id', 'team']
+[0, 1]
+```
+
+`set_index()` moves a column into the index. `reset_index()` moves the index back into a column and creates a default index. Use `reset_index(drop=True)` when the old labels have no value.
+
+pandas permits duplicate labels. With duplicate ticket IDs, a lookup that once returned one row may return several. Check `index.is_unique` or `tickets["ticket_id"].is_unique` when uniqueness is part of your data contract.
+
+## 23.7 Missing values
+
+A missing resolution time might mean that a ticket is still open. Treating it as zero would make the team appear faster.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "team": ["API", "Web", None],
+    "minutes": [10, None, 30],
+})
+
+print(tickets["team"].tolist())
+print(tickets["minutes"].dtype)
+print(tickets["minutes"].isna().tolist())
+print(tickets["minutes"].size)
+print(tickets["minutes"].count())
+print(tickets["minutes"].mean())
+```
+
+```text title="Output"
+['API', 'Web', nan]
+float64
+[False, True, False]
+3
+2
+20.0
+```
+
+`size` counts all elements in a Series. `count()` counts non-missing values. `mean()` skips missing values by default.
+
+Use `isna()` and `notna()` to detect missing values. Equality comparisons with `NaN` do not work as ordinary equality tests.
+
+An ordinary NumPy integer dtype cannot represent `NaN`. The integer values in the example therefore become floating-point values.
+
+### Nullable integers
+
+pandas provides nullable integer dtypes. The capital `I` matters.
+
+```python
+import pandas as pd
+
+minutes = pd.Series([10, None, 30], dtype="Int64")
+
+print(minutes.tolist())
+print(minutes.dtype)
+print(minutes.sum())
+print(minutes.isna().sum())
+```
+
+```text title="Output"
+[10, <NA>, 30]
+Int64
+40
+1
+```
+
+`Int64` uses a missing-value representation that preserves integer data. The default pandas 3 `str` dtype displays missing text as `NaN`.
+
+A report should make missing observations visible when they affect the interpretation of a statistic. Reporting both ticket count and completed-ticket count is often useful.
+
+## 23.8 Text and dates
+
+### Text operations
+
+The `.str` accessor provides operations on text values.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "team": [" API ", "Web", None],
+    "ticket_id": ["api-001", "web-002", "api-003"],
+})
+
+print(tickets["team"].str.strip().str.lower().tolist())
+print(tickets["ticket_id"].str.startswith("api-").tolist())
+print(tickets["ticket_id"].str.split("-").str[1].tolist())
+```
+
+```text title="Output"
+['api', 'web', nan]
+[True, False, True]
+['001', '002', '003']
+```
+
+Many `.str` operations preserve missing values. For Boolean filters, you can often specify `na=False` to make the intended treatment of missing text explicit.
+
+For a literal substring search, use `.str.contains("API", regex=False)`. The default interpretation of the search pattern is a regular expression.
+
+### Parsing dates
+
+Riya receives dates in day-month-year order. She knows the format and supplies it directly.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "opened": ["04-01-2026", "20-02-2026"],
+})
+
+tickets["opened"] = pd.to_datetime(
+    tickets["opened"],
+    format="%d-%m-%Y",
+    errors="raise",
+)
+
+print(tickets["opened"].dt.month.tolist())
+print(tickets["opened"].dt.day_name().tolist())
+print(tickets["opened"].dt.strftime("%Y-%m").tolist())
+```
+
+```text title="Output"
+[1, 2]
+['Sunday', 'Friday']
+['2026-01', '2026-02']
+```
+
+The `.dt` accessor exposes date and time operations. You can extract years, calculate durations and group timestamps into periods.
+
+An explicit format also avoids ambiguity. The date `04-01-2026` could otherwise mean January 4 or April 1.
+
+### Time zones
+
+A timestamp without a time zone is called **naive**. A timestamp with time zone information is **aware**.
+
+```python
+import pandas as pd
+
+opened = pd.Series(
+    pd.to_datetime(["2026-01-31 20:00:00"], utc=True)
+)
+
+local = opened.dt.tz_convert("Asia/Kolkata")
+
+print(opened.dt.strftime("%Y-%m-%d %H:%M").tolist())
+print(local.dt.strftime("%Y-%m-%d %H:%M").tolist())
+```
+
+```text title="Output"
+['2026-01-31 20:00']
+['2026-02-01 01:30']
+```
+
+The same event belongs to January in UTC and February in Kolkata. Choose the reporting time zone before grouping by calendar month.
+
+Use `tz_localize()` to attach a known time zone to naive local timestamps. Use `tz_convert()` to change the displayed zone of aware timestamps. Passing `utc=True` treats naive input as UTC, so use it only when that interpretation is correct.
+
+## 23.9 Sorting and counting
+
+### Sorting by several keys
+
+Rahul wants tickets ordered by team, with the longest ticket first within each team.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "ticket_id": ["001", "002", "003", "004"],
+    "team": ["API", "Web", "API", "Web"],
+    "minutes": [30, 10, 50, 40],
+})
+
+ordered = tickets.sort_values(
+    ["team", "minutes"],
+    ascending=[True, False],
+)
+
+print(ordered["ticket_id"].tolist())
+print(tickets.nlargest(2, "minutes")["ticket_id"].tolist())
+```
+
+```text title="Output"
+['003', '001', '004', '002']
+['003', '004']
+```
+
+`sort_values()` keeps the existing row labels by default. If ties must have a predictable order, include a final key such as `ticket_id`.
+
+`nlargest()` is useful when you need only the top few numeric values. It can avoid the work of sorting the entire table.
+
+### Counting values
+
+```python
+import pandas as pd
+
+priority = pd.Series(["high", "low", "high", "high"])
+
+print(priority.value_counts().to_dict())
+print(priority.value_counts(normalize=True).to_dict())
+```
+
+```text title="Output"
+{'high': 3, 'low': 1}
+{'high': 0.75, 'low': 0.25}
+```
+
+`normalize=True` returns proportions. Multiply by 100 to get percentages.
+
+Missing values are excluded by default. Use `dropna=False` to include them in the counts and the denominator.
+
+## 23.10 Grouping and aggregation
+
+A groupby operation has three conceptual steps.
+
+1. Split the rows into groups.
+2. Apply a calculation to each group.
+3. Combine the results into a new object.
+
+<Diagram
+  code={`flowchart TD
+  T["5 tickets"] --> A["API: 10, 20, 120"]
+  T --> W["Web: 30, 40"]
+  A --> MA["median 20"]
+  W --> MW["median 35"]
+  MA --> R["report"]
+  MW --> R`}
+  caption="Split, apply, combine."
+  description="Five tickets are split into an API group with 10, 20 and 120 minutes and a Web group with 30 and 40 minutes. The median of each group is calculated, 20 and 35. Both results are combined into one report."
+/>
+
+The calculation might be a count, a sum or a statistic such as the median.
+
+### Named aggregation
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "team": ["API", "API", "API", "Web", "Web"],
+    "minutes": [10, 20, 120, 30, 40],
+    "cost": [5, 10, 60, 15, 20],
+})
+
+report = tickets.groupby("team", as_index=False).agg(
+    tickets=("minutes", "size"),
+    median_minutes=("minutes", "median"),
+    mean_minutes=("minutes", "mean"),
+    total_cost=("cost", "sum"),
+)
+
+print(report.to_string(index=False))
+```
+
+```text title="Output"
+team  tickets  median_minutes  mean_minutes  total_cost
+ API        3            20.0          50.0          75
+ Web        2            35.0          35.0          35
+```
+
+Each named aggregation specifies an output name, a source column and a calculation. `as_index=False` keeps the grouping key as an ordinary column.
+
+Look at the API team. Its times are 10, 20 and 120 minutes. The median is 20, but the mean is 50.
+
+<KeyIdea>By the mean, API is slower. By the median, Web is slower. The question decides which one is right.</KeyIdea>
+
+The median describes the middle of the distribution. The mean includes the full effect of long tickets and is useful when estimating total workload. Rahul should choose a measure that fits his manager's question.
+
+### Several grouping keys
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "team": ["API", "API", "Web", "Web"],
+    "priority": ["high", "low", "high", "high"],
+    "minutes": [30, 10, 40, 60],
+})
+
+report = (
+    tickets.groupby(["team", "priority"], as_index=False)
+    .agg(mean_minutes=("minutes", "mean"))
+)
+
+print(report.to_string(index=False))
+```
+
+```text title="Output"
+team priority  mean_minutes
+ API     high          30.0
+ API      low          10.0
+ Web     high          50.0
+```
+
+Each distinct combination of team and priority forms a group.
+
+Two groupby options deserve attention.
+
+| Option | Effect |
+|---|---|
+| `dropna=True` | Exclude rows with missing grouping keys |
+| `dropna=False` | Include missing keys as groups |
+| `observed=True` | Include observed combinations of categorical keys |
+| `observed=False` | Allow unobserved categorical groups in the result |
+
+In pandas 3, `observed=True` is the default. It matters when a grouping column has the `category` dtype.
+
+A missing team can cause a ticket to disappear from a grouped cost report. Check the grouping keys before trusting the total.
+
+### `transform()` and `agg()`
+
+`agg()` reduces each group to summary values. `transform()` returns a value for each original row.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "team": ["API", "Web", "API", "Web"],
+    "minutes": [10, 30, 50, 40],
+})
+
+team_mean = tickets.groupby("team")["minutes"].transform("mean")
+
+tickets["difference"] = tickets["minutes"] - team_mean
+
+print(team_mean.tolist())
+print(tickets["difference"].tolist())
+```
+
+```text title="Output"
+[30.0, 35.0, 30.0, 35.0]
+[-20.0, -5.0, 20.0, 5.0]
+```
+
+The first API ticket took 20 minutes less than its team's average. The result retains the original row index, so you can assign it directly to the table.
+
+Prefer built-in groupby operations when they express the calculation. They usually avoid repeated calls into Python for each group.
+
+## 23.11 Joining tables
+
+The ticket export contains team codes. A separate table contains the person responsible for each team.
+
+### A many-to-one join
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "ticket_id": ["001", "002", "003"],
+    "team": ["API", "Web", "API"],
+})
+
+teams = pd.DataFrame({
+    "team": ["API", "Web"],
+    "lead": ["Priya", "Rahul"],
+})
+
+joined = tickets.merge(
+    teams,
+    how="left",
+    on="team",
+    validate="many_to_one",
+    indicator=True,
+)
+
+print(joined.to_string(index=False))
+```
+
+```text title="Output"
+ticket_id team  lead _merge
+      001  API Priya   both
+      002  Web Rahul   both
+      003  API Priya   both
+```
+
+Many tickets can belong to one team. Each team must occur at most once in the lookup table.
+
+`validate="many_to_one"` checks that requirement and raises `pd.errors.MergeError` if the right-hand keys are duplicated.
+
+The `indicator=True` argument adds a `_merge` column. It tells you whether each result came from the left table, the right table or both.
+
+| `how` | Rows kept |
+|---|---|
+| `"left"` | Every left row and its matches |
+| `"right"` | Every right row and its matches |
+| `"inner"` | Matching keys |
+| `"outer"` | Keys from either table |
+
+An inner join can silently remove tickets with unknown teams. A left join with an indicator lets you detect them.
+
+pandas also matches missing join keys to other missing join keys. This differs from ordinary SQL join behaviour. Validate missing keys before merging when they are invalid.
+
+### How a join doubles a total
+
+Suppose the lookup table accidentally contains two entries for API.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "ticket_id": ["001", "002"],
+    "team": ["API", "API"],
+    "cost": [10, 20],
+})
+
+teams = pd.DataFrame({
+    "team": ["API", "API"],
+    "lead": ["Priya", "Amit"],
+})
+
+joined = tickets.merge(teams, on="team")
+
+print(joined[["ticket_id", "lead", "cost"]].to_string(index=False))
+print(tickets["cost"].sum())
+print(joined["cost"].sum())
+```
+
+```text title="Output"
+ticket_id  lead  cost
+      001 Priya    10
+      001  Amit    10
+      002 Priya    20
+      002  Amit    20
+30
+60
+```
+
+Each left row matches both right rows. Two rows on each side produce four result rows.
+
+This is a many-to-many join. It is valid when you intend to produce all matching combinations. It is a serious reporting error when you expect one result per ticket.
+
+<Callout type="warning" title="A wrong join gives no error">
+  The code runs and the total is simply too large. Use `validate`, look at the rows that did not match, and compare the total before and after the join.
+</Callout>
+
+### Combining tables with `concat()`
+
+Use `concat()` when you receive more rows with the same structure.
+
+```python
+import pandas as pd
+
+january = pd.DataFrame({"ticket_id": ["001"], "cost": [10]})
+february = pd.DataFrame({"ticket_id": ["002"], "cost": [20]})
+
+tickets = pd.concat([january, february], ignore_index=True)
+
+print(tickets.to_dict(orient="list"))
+```
+
+```text title="Output"
+{'ticket_id': ['001', '002'], 'cost': [10, 20]}
+```
+
+Collect DataFrames in a list and concatenate once. Repeatedly concatenating a growing table can cause unnecessary work and memory allocation.
+
+Old examples may use `DataFrame.append()`. That method was removed. Use `pd.concat()`.
+
+## 23.12 Reshaping tables
+
+A useful arrangement for analysis is **tidy data**. Each row represents one observation, each column represents one variable and each cell holds one value.
+
+The original ticket table follows this arrangement. A monthly report for a manager may need a different shape.
+
+### From long to wide
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "team": ["API", "API", "Web", "Web"],
+    "month": ["Jan", "Feb", "Jan", "Feb"],
+    "minutes": [30, 20, 10, 40],
+})
+
+wide = tickets.pivot_table(
+    index="team",
+    columns="month",
+    values="minutes",
+    aggfunc="mean",
+)
+
+print(wide.to_dict())
+```
+
+```text title="Output"
+{'Feb': {'API': 20.0, 'Web': 40.0}, 'Jan': {'API': 30.0, 'Web': 10.0}}
+```
+
+`pivot_table()` groups observations and calculates a value for each cell. Several tickets can contribute to the same team and month.
+
+Use `pivot()` when each combination must already be unique. It raises an error if duplicate combinations would require aggregation.
+
+### From wide to long
+
+```python
+import pandas as pd
+
+wide = pd.DataFrame({
+    "team": ["API", "Web"],
+    "Jan": [30, 10],
+    "Feb": [20, 40],
+})
+
+long = wide.melt(
+    id_vars="team",
+    var_name="month",
+    value_name="minutes",
+)
+
+print(long.to_string(index=False))
+```
+
+```text title="Output"
+team month  minutes
+ API   Jan       30
+ Web   Jan       10
+ API   Feb       20
+ Web   Feb       40
+```
+
+`melt()` turns selected column names into values in a new column. It is useful when a spreadsheet has separate columns for every month, model or experiment.
+
+Reshaping an aggregated report cannot recover the individual tickets that contributed to each average.
+
+## 23.13 Grouping by time
+
+Rahul can now answer the second part of his manager's question.
+
+### Monthly results by team
+
+```python
+from io import StringIO
+
+import pandas as pd
+
+csv_text = """team,opened,minutes
+API,2026-01-04,30
+Web,2026-01-09,10
+API,2026-01-18,50
+Web,2026-02-03,40
+API,2026-02-11,20
+Web,2026-02-20,60
+"""
+
+tickets = pd.read_csv(StringIO(csv_text), parse_dates=["opened"])
+
+monthly = (
+    tickets.groupby(["team", pd.Grouper(key="opened", freq="ME")])
+    ["minutes"]
+    .mean()
+    .reset_index(name="mean_minutes")
+)
+
+monthly["month"] = monthly["opened"].dt.strftime("%Y-%m")
+
+print(monthly[["team", "month", "mean_minutes"]].to_string(index=False))
+```
+
+```text title="Output"
+team   month  mean_minutes
+ API 2026-01          40.0
+ API 2026-02          20.0
+ Web 2026-01          10.0
+ Web 2026-02          50.0
+```
+
+API's average fell from 40 to 20 minutes. Web's average rose from 10 to 50 minutes.
+
+These groups are based on the date each ticket opened. A report based on completion dates would answer a different question.
+
+`"ME"` means calendar month end. Other useful frequency aliases include `"D"` for days, `"h"` for hours and `"min"` for minutes. Older examples may use `"M"`, `"H"` and `"T"` for these offsets. pandas 3 rejects them with an error.
+
+### Empty months
+
+`resample()` groups a time index into regular intervals.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "opened": pd.to_datetime(["2026-01-05", "2026-03-10"]),
+    "minutes": [20, 40],
+})
+
+monthly = tickets.set_index("opened")["minutes"].resample("ME")
+
+print(monthly.size().tolist())
+print(monthly.mean().tolist())
+```
+
+```text title="Output"
+[1, 0, 1]
+[20.0, nan, 40.0]
+```
+
+February has zero tickets. Its mean resolution time is undefined.
+
+When grouping by team and month together, you may need to construct a complete team-by-month index and use `reindex()` to show every empty combination. Decide whether an absent group means no activity or missing source data.
+
+### Rolling averages
+
+A rolling calculation uses a window that moves along the data.
+
+```python
+import pandas as pd
+
+daily = pd.Series(
+    [10, 20, 30, 40],
+    index=pd.date_range("2026-01-01", periods=4, freq="D"),
+)
+
+print(daily.rolling(3).mean().tolist())
+print(daily.rolling(3, min_periods=1).mean().tolist())
+```
+
+```text title="Output"
+[nan, nan, 20.0, 30.0]
+[10.0, 15.0, 20.0, 30.0]
+```
+
+An integer window of `3` means three observations. The first two results are missing by default because the window is incomplete.
+
+A time window such as `rolling("3D")` covers three days of elapsed time. It can contain a different number of observations when timestamps are irregular. Sort the time index before using time-based windows.
+
+## 23.14 Speed and memory
+
+### Start with column operations
+
+Suppose the help desk charges two units per minute plus a fixed fee of five units.
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "minutes": [10, 20, 30],
+    "fee": [5, 5, 5],
+})
+
+vectorised = tickets["minutes"] * 2 + tickets["fee"]
+
+row_apply = tickets.apply(
+    lambda row: row["minutes"] * 2 + row["fee"],
+    axis=1,
+)
+
+row_loop = [
+    int(row["minutes"] * 2 + row["fee"])
+    for _, row in tickets.iterrows()
+]
+
+print(vectorised.tolist())
+print(row_apply.tolist())
+print(row_loop)
+```
+
+```text title="Output"
+[25, 45, 65]
+[25, 45, 65]
+[25, 45, 65]
+```
+
+All three approaches produce the same values here. Their execution costs differ.
+
+| Approach | Main cost |
+|---|---|
+| Column arithmetic | Array operations and intermediate arrays |
+| `apply(axis=1)` | A Python function call for each row in ordinary use |
+| `iterrows()` | Python iteration and construction of row Series |
+
+On the computer used to test this chapter, a table with 100,000 rows took about 1 millisecond with column arithmetic, 1 second with `apply(axis=1)` and 3.5 seconds with `iterrows()`. `iterrows()` can also change the apparent types of values within a row because each row is represented as a Series.
+
+When you genuinely need a Python loop, consider `itertuples(index=False)`. Measure performance on representative data. Some text operations and complex expressions allocate enough intermediate memory to change which approach performs best.
+
+Older code may use `DataFrame.applymap()` for elementwise Python functions. The current method is `DataFrame.map()`.
+
+### Measuring memory
+
+Use `df.memory_usage(deep=True)` to estimate memory by column, including a deeper accounting of object-backed data. Call `.sum()` on the result for a total estimate.
+
+The result is an estimate of the DataFrame's memory footprint. It does not include every temporary allocation or the full memory use of the Python process.
+
+Repeated text values can be good candidates for the `category` dtype.
+
+```python
+import pandas as pd
+
+teams = pd.Series(["API", "Web", "API", "Web", "API"])
+categorical = teams.astype("category")
+
+print(categorical.cat.categories.tolist())
+print(categorical.cat.codes.tolist())
+```
+
+```text title="Output"
+['API', 'Web']
+[0, 1, 0, 1, 0]
+```
+
+A categorical column stores a collection of distinct values and integer codes that refer to them.
+
+This can save memory when a large table contains a small set of repeated team names. For one million rows with three team names, a test column shrank from about 12 MB to 1 MB. A column of unique ticket IDs may use more memory after conversion because the category collection is almost as large as the original column.
+
+### Reading in chunks
+
+You can process a CSV file in pieces with `chunksize`.
+
+```python
+from io import StringIO
+
+import pandas as pd
+
+csv_text = """team,cost
+API,10
+Web,20
+API,30
+Web,40
+"""
+
+totals: dict[str, int] = {}
+
+for chunk in pd.read_csv(StringIO(csv_text), chunksize=2):
+    partial = chunk.groupby("team")["cost"].sum()
+
+    for team, cost in partial.items():
+        totals[team] = totals.get(team, 0) + int(cost)
+
+print(totals)
+```
+
+```text title="Output"
+{'API': 40, 'Web': 60}
+```
+
+Only the current chunk and the running totals need to stay in memory. Specify important dtypes explicitly so that different chunks cannot infer incompatible types.
+
+Chunking helps when your calculation has a small running state. Reading every chunk into a list and concatenating the results still requires memory for the full dataset.
+
+### When another tool fits better
+
+| Situation | Tool to consider |
+|---|---|
+| Data already lives in a database | SQL |
+| Large CSV or Parquet files need joins and aggregation | DuckDB |
+| A large transformation pipeline benefits from lazy execution | Polars |
+| An in-memory table needs interactive analysis and Python integration | pandas |
+
+A useful pattern is to filter and aggregate large datasets close to storage, then load the smaller result into pandas.
+
+This matters in LLM engineering too. An evaluation dataset may contain millions of requests, long prompts and model responses. A latency report might need only the model name, timestamp, token count and duration.
+
+## 23.15 Project: a monthly ticket report
+
+Build a command-line program called `ticket_report.py`. It reads a ticket export and a team lookup table, validates both, and writes one row per team and opening month.
+
+The report contains four measurements.
+
+| Measurement | Definition |
+|---|---|
+| `ticket_count` | Number of tickets |
+| `median_minutes` | Median resolution time |
+| `p90_minutes` | 90th percentile of resolution time |
+| `total_cost` | Sum of ticket costs |
+
+For this project, the input contains completed tickets. Resolution times and costs must be non-negative whole numbers. Costs use the smallest currency unit, such as paise, to avoid floating-point rounding in totals.
+
+Dates use `YYYY-MM-DD`. Ticket IDs must be unique, and each team code must appear exactly once in the lookup table.
+
+### Input files
+
+```csv title="tickets.csv"
+ticket_id,team,priority,opened,minutes,cost
+001,API,high,2026-01-04,30,15
+002,Web,low,2026-01-09,10,5
+003,API,low,2026-01-18,50,25
+004,Web,high,2026-02-03,40,20
+005,API,high,2026-02-11,20,10
+006,Web,low,2026-02-20,60,30
+```
+
+```csv title="teams.csv"
+team,lead
+API,Priya
+Web,Rahul
+```
+
+The lookup table supplies the team lead. The report includes the lead so that each row has a clear owner.
+
+### The script
+
+Separate reading, validation, joining and reporting. This lets you test the calculations with small in-memory CSV inputs.
+
+```python title="ticket_report.py"
+import argparse
+from pathlib import Path
+from typing import TextIO
+
+import pandas as pd
+
+
+type Source = Path | TextIO
+
+TICKET_COLUMNS = {
+    "ticket_id", "team", "priority", "opened", "minutes", "cost"
+}
+TEAM_COLUMNS = {"team", "lead"}
+
+
+def read_table(source: Source, required: set[str]) -> pd.DataFrame:
+    table = pd.read_csv(source, dtype="str", keep_default_na=False)
+
+    missing = required - set(table.columns)
+    if missing:
+        raise ValueError(f"Missing columns: {sorted(missing)}")
+
+    if table.empty:
+        raise ValueError("Input contains no rows")
+
+    table = table[sorted(required)].copy()
+
+    for column in sorted(required):
+        values = table[column]
+        if (values.isna() | values.str.strip().eq("")).any():
+            raise ValueError(f"Missing value in {column}")
+
+    return table
+
+
+def read_tickets(source: Source) -> pd.DataFrame:
+    tickets = read_table(source, TICKET_COLUMNS)
+
+    if not tickets["ticket_id"].is_unique:
+        raise ValueError("Duplicate ticket_id")
+
+    for column in ("minutes", "cost"):
+        if not tickets[column].str.fullmatch(r"[0-9]+").all():
+            raise ValueError(
+                f"{column} must contain non-negative integers"
+            )
+
+        try:
+            tickets[column] = tickets[column].astype("int64")
+        except (ValueError, OverflowError) as exc:
+            raise ValueError(f"{column} is outside int64 range") from exc
+
+    if not tickets["opened"].str.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+    ).all():
+        raise ValueError("opened must use YYYY-MM-DD")
+
+    try:
+        tickets["opened"] = pd.to_datetime(
+            tickets["opened"],
+            format="%Y-%m-%d",
+            errors="raise",
+        )
+    except ValueError as exc:
+        raise ValueError("Invalid date in opened") from exc
+
+    return tickets
+
+
+def read_teams(source: Source) -> pd.DataFrame:
+    teams = read_table(source, TEAM_COLUMNS)
+
+    if not teams["team"].is_unique:
+        raise ValueError("Duplicate team in lookup table")
+
+    return teams
+
+
+def join_tickets(
+    tickets: pd.DataFrame,
+    teams: pd.DataFrame,
+) -> pd.DataFrame:
+    joined = tickets.merge(
+        teams,
+        on="team",
+        how="left",
+        validate="many_to_one",
+        indicator=True,
+    )
+
+    unknown = joined.loc[joined["_merge"] == "left_only", "team"]
+
+    if not unknown.empty:
+        raise ValueError(f"Unknown teams: {sorted(unknown.unique())}")
+
+    if len(joined) != len(tickets):
+        raise ValueError("Join changed the ticket count")
+
+    if sum(joined["cost"].tolist()) != sum(tickets["cost"].tolist()):
+        raise ValueError("Join changed the total cost")
+
+    return joined.drop(columns="_merge")
+
+
+def percentile_90(values: pd.Series) -> float:
+    return float(values.quantile(0.9, interpolation="linear"))
+
+
+def build_report(joined: pd.DataFrame) -> pd.DataFrame:
+    monthly = joined.assign(
+        month=joined["opened"].dt.strftime("%Y-%m")
+    )
+
+    report = monthly.groupby(
+        ["team", "lead", "month"],
+        as_index=False,
+        dropna=False,
+    ).agg(
+        ticket_count=("ticket_id", "size"),
+        median_minutes=("minutes", "median"),
+        p90_minutes=("minutes", percentile_90),
+        total_cost=("cost", "sum"),
+    )
+
+    if sum(report["total_cost"].tolist()) != sum(joined["cost"].tolist()):
+        raise ValueError("Report total cost mismatch or integer overflow")
+
+    return report.sort_values(["team", "month"]).reset_index(drop=True)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Build a monthly help desk ticket report."
+    )
+    parser.add_argument("tickets", type=Path)
+    parser.add_argument("teams", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+
+    try:
+        tickets = read_tickets(args.tickets)
+        teams = read_teams(args.teams)
+        joined = join_tickets(tickets, teams)
+        report = build_report(joined)
+        report.to_csv(args.output, index=False)
+    except (OSError, ValueError, OverflowError) as exc:
+        parser.error(str(exc))
+
+    print(f"Wrote {len(report)} rows to {args.output}")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+Run the script with the two input paths and an output path.
+
+```bash
+python ticket_report.py tickets.csv teams.csv report.csv
+```
+
+```text title="Output"
+Wrote 4 rows to report.csv
+```
+
+The input reader initially treats every field as text. This preserves IDs and gives the program one place to enforce its numeric and date rules.
+
+The script accepts extra input columns and selects the required ones. It rejects missing values and unknown teams. It also uses Python integer sums for the independent totals checks.
+
+The grouped sum uses fixed-width integers. If a group total exceeds the supported range, the independent total check catches the resulting mismatch for these non-negative costs.
+
+### Understanding the percentile
+
+The 90th percentile describes the upper part of the resolution-time distribution. The script uses linear interpolation.
+
+For API in January, the observed times are 30 and 50 minutes. The 90th percentile lies 90% of the way from 30 to 50, giving 48 minutes.
+
+For larger groups, this statistic helps expose slow tickets that the median can hide. For very small groups, report the count alongside it.
+
+Here are the expected measurements, with team and month combined for readability.
+
+| Team and month | Count | Median | P90 | Cost |
+|---|---:|---:|---:|---:|
+| API 2026-01 | 2 | 40 | 48 | 40 |
+| API 2026-02 | 1 | 20 | 20 | 10 |
+| Web 2026-01 | 1 | 10 | 10 | 5 |
+| Web 2026-02 | 2 | 50 | 58 | 50 |
+
+The report accounts for all six tickets and all 105 cost units.
+
+### Tests
+
+Each test creates fresh input streams, so it needs no CSV files on disk.
+
+```python title="test_ticket_report.py"
+from io import StringIO
+
+import pandas as pd
+import pytest
+
+from ticket_report import (
+    build_report,
+    join_tickets,
+    read_teams,
+    read_tickets,
+)
+
+
+TICKETS = """ticket_id,team,priority,opened,minutes,cost
+001,API,high,2026-01-04,30,15
+002,Web,low,2026-01-09,10,5
+003,API,low,2026-01-18,50,25
+"""
+
+TEAMS = """team,lead
+API,Priya
+Web,Rahul
+"""
+
+
+def test_report():
+    tickets = read_tickets(StringIO(TICKETS))
+    teams = read_teams(StringIO(TEAMS))
+    report = build_report(join_tickets(tickets, teams))
+
+    assert tickets["ticket_id"].tolist() == ["001", "002", "003"]
+    assert report["ticket_count"].tolist() == [2, 1]
+    assert report["median_minutes"].tolist() == [40.0, 10.0]
+    assert report["p90_minutes"].tolist() == pytest.approx([48, 10])
+    assert report["total_cost"].tolist() == [40, 5]
+
+
+def test_join_preserves_totals():
+    tickets = read_tickets(StringIO(TICKETS))
+    teams = read_teams(StringIO(TEAMS))
+    joined = join_tickets(tickets, teams)
+    report = build_report(joined)
+
+    assert len(joined) == len(tickets)
+    assert joined["cost"].sum() == tickets["cost"].sum() == 45
+    assert report["total_cost"].sum() == 45
+    assert report["ticket_count"].sum() == 3
+
+
+def test_duplicate_ticket():
+    data = TICKETS.replace("003,", "001,")
+
+    with pytest.raises(ValueError, match="Duplicate ticket_id"):
+        read_tickets(StringIO(data))
+
+
+def test_unknown_team():
+    tickets = read_tickets(StringIO(TICKETS))
+    teams = read_teams(StringIO("team,lead\nAPI,Priya\n"))
+
+    with pytest.raises(ValueError, match="Unknown teams"):
+        join_tickets(tickets, teams)
+
+
+def test_duplicate_lookup_key():
+    with pytest.raises(ValueError, match="Duplicate team"):
+        read_teams(StringIO(TEAMS + "API,Amit\n"))
+
+
+def test_merge_contract():
+    tickets = read_tickets(StringIO(TICKETS))
+    teams = pd.DataFrame({
+        "team": ["API", "API", "Web"],
+        "lead": ["Priya", "Amit", "Rahul"],
+    })
+
+    with pytest.raises(pd.errors.MergeError):
+        join_tickets(tickets, teams)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("minutes", "duration", "Missing columns"),
+        ("30,15", "-1,15", "minutes"),
+        ("30,15", "30,abc", "cost"),
+        ("2026-01-04", "2026-02-30", "Invalid date"),
+        ("API,high", ",high", "Missing value"),
+    ],
+)
+def test_invalid_input(old: str, new: str, message: str):
+    data = TICKETS.replace(old, new)
+
+    with pytest.raises(ValueError, match=message):
+        read_tickets(StringIO(data))
+```
+
+```bash
+python -m pytest -q
+```
+
+```text title="Example output"
+...........                                                    [100%]
+11 passed in 0.93s
+```
+
+The totals check protects an important property of the program. A change to the join should never create extra ticket costs or lose existing ones. This type of test can catch a reporting error even when the output still looks plausible.
+
+## 23.16 Common mistakes and debugging
+
+| Symptom | Likely cause | What to check |
+|---|---|---|
+| `001` becomes `1` | CSV type inference | Supply a text dtype when reading |
+| A column contains unexpected `NaN` after assignment | Index alignment | Compare both indexes |
+| `KeyError` for a column | Wrong spelling or unexpected header | Inspect `df.columns.tolist()` |
+| A filter raises an ambiguous truth-value error | Python `and` or `or` used on Series | Use `&` or `\|` with parentheses |
+| An update has no effect | Chained assignment | Use one `.loc` assignment |
+| An integer column becomes `float64` | Missing observations | Consider nullable `Int64` |
+| A date accessor fails | The column still contains text | Inspect its dtype and parse explicitly |
+| A grouped total is too small | Missing grouping keys | Check `isna()` and `dropna` |
+| A join increases the row count | Duplicate lookup keys | Use `validate` and check uniqueness |
+| A CSV contains `Unnamed: 0` | A previous export wrote its index | Write with `index=False` |
+| A monthly result looks wrong | Wrong time zone or date field | Inspect timestamps near month boundaries |
+| A notebook runs out of memory | Large inputs or intermediate tables | Measure memory and load fewer columns |
+
+When debugging a pipeline, inspect the shape and dtypes after each major transformation. Check a few known ticket IDs by hand.
+
+For operations that should preserve rows or totals, turn those expectations into tests. A successful calculation can still answer the wrong question.
+
+## 23.17 Practical exercises
+
+### Reading and selecting
+
+**Exercise 1.** Read the following CSV text with `StringIO`.
+
+```csv
+ticket_id,team,minutes
+0007,API,15
+0012,Web,30
+0020,API,45
+```
+
+Preserve the four-character IDs. Print the shape, column dtypes and first two ticket IDs.
+
+**Exercise 2.** Create four tickets with priorities `high`, `low`, `high`, `high` and resolution times of 10, 20, 40 and 60 minutes.
+
+Select the high-priority tickets that took at least 30 minutes. Return their IDs as a list.
+
+<Question ask="Solution for exercise 2">
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "ticket_id": ["001", "002", "003", "004"],
+    "priority": ["high", "low", "high", "high"],
+    "minutes": [10, 20, 40, 60],
+})
+
+mask = (
+    (tickets["priority"] == "high")
+    & (tickets["minutes"] >= 30)
+)
+
+print(tickets.loc[mask, "ticket_id"].tolist())
+```
+
+```text title="Output"
+['003', '004']
+```
+
+</Question>
+
+**Exercise 3.** Create a Series with times of 10 and 20 for tickets `001` and `002`. Create another Series with additional times of 5 and 15 for tickets `002` and `003`.
+
+Add the Series twice. First use ordinary addition. Then treat an absent entry as zero.
+
+<Question ask="Solution for exercise 3">
+
+```python
+import pandas as pd
+
+minutes = pd.Series([10, 20], index=["001", "002"])
+extra = pd.Series([5, 15], index=["002", "003"])
+
+print((minutes + extra).to_dict())
+print(minutes.add(extra, fill_value=0).to_dict())
+```
+
+```text title="Output"
+{'001': nan, '002': 25.0, '003': nan}
+{'001': 10.0, '002': 25.0, '003': 15.0}
+```
+
+Only `002` has both values. The second calculation supplies zero for the absent side of each unmatched pair.
+
+</Question>
+
+### Grouping and joining
+
+**Exercise 4.** Create five tickets across API and Web. Give two tickets missing resolution times.
+
+Produce a table containing the total number of tickets, the number with recorded resolution times and the mean recorded time for each team.
+
+Explain why replacing the missing values with zero would change the result.
+
+**Exercise 5.** API tickets take 10 and 30 minutes. Web tickets take 20 and 60 minutes.
+
+Add a column showing each ticket's resolution time divided by its team's mean. Keep all four rows.
+
+<Question ask="Solution for exercise 5">
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "team": ["API", "API", "Web", "Web"],
+    "minutes": [10, 30, 20, 60],
+})
+
+team_mean = tickets.groupby("team")["minutes"].transform("mean")
+tickets["ratio"] = tickets["minutes"] / team_mean
+
+print(tickets["ratio"].tolist())
+```
+
+```text title="Output"
+[0.5, 1.5, 0.5, 1.5]
+```
+
+A ratio of `1.5` means that the ticket took 50% longer than its team's mean. In a general implementation, decide how to handle teams whose mean is zero.
+
+</Question>
+
+**Exercise 6.** Create a ticket table with three rows and a team lookup table with duplicate API entries.
+
+Calculate the total cost before and after an unrestricted left join. Then add `validate="many_to_one"` and write a pytest test that expects `pd.errors.MergeError`.
+
+### Time and shape
+
+**Exercise 7.** Create tickets opened on January 3 and March 8, 2026. Their costs are 20 and 40.
+
+Calculate monthly ticket counts and monthly mean costs, including February.
+
+<Question ask="Solution for exercise 7">
+
+```python
+import pandas as pd
+
+tickets = pd.DataFrame({
+    "opened": pd.to_datetime(["2026-01-03", "2026-03-08"]),
+    "cost": [20, 40],
+})
+
+monthly = tickets.set_index("opened")["cost"].resample("ME")
+
+print(monthly.size().tolist())
+print(monthly.mean().tolist())
+```
+
+```text title="Output"
+[1, 0, 1]
+[20.0, nan, 40.0]
+```
+
+The count is zero in February. The average has no observations from which to calculate a value.
+
+</Question>
+
+**Exercise 8.** An LLM evaluation job records a model name, a task name and a score for each request.
+
+Create a small table containing two models, two tasks and several requests per combination. Use `pivot_table()` to show mean scores with models as rows and tasks as columns.
+
+Use `melt()` to turn the summary back into long form. Explain which information from the original request table is no longer available.
+
+## 23.18 Challenge: build the report in chunks
+
+Modify the project so that it reads `tickets.csv` in chunks of 10,000 rows. Produce the same report as the original program.
+
+Keep the team lookup table in memory. Validate each chunk and ensure that duplicate ticket IDs are detected even when they appear in different chunks.
+
+Think carefully about which results can be combined.
+
+| Statistic | State required for an exact combined result |
+|---|---|
+| Count | Sum of chunk counts |
+| Total | Sum of chunk totals |
+| Minimum | Minimum of chunk minima |
+| Maximum | Maximum of chunk maxima |
+| Mean | Combined sum and non-missing count |
+| Median | Enough information to recover the middle values |
+| 90th percentile | Enough information to recover the required ranks |
+
+Consider two chunks containing resolution times `[1, 2, 3]` and `[100, 200]`. Their medians are 2 and 150. The median of all five observations is 3.
+
+Averaging chunk medians gives 76. Even weighting those medians by chunk size does not recover the correct answer.
+
+For exact percentiles, you could store the resolution times for each group, maintain frequency counts for a bounded integer range, or partition the data on disk and process each partition separately. A database engine can also perform the aggregation.
+
+Keeping every ticket ID in a Python set for global uniqueness checks consumes memory as the file grows. Consider a disk-backed table with a unique key if the IDs cannot fit in memory.
+
+Test the chunked version against the original using several chunk sizes, including one row per chunk. Compare the resulting DataFrames with `pd.testing.assert_frame_equal()`.
+
+## 23.19 Further reading
+
+- [Getting started with pandas](https://pandas.pydata.org/docs/getting_started/index.html) introduces the main data structures and operations.
+- [I/O tools](https://pandas.pydata.org/docs/user_guide/io.html) covers CSV, Parquet and other storage formats.
+- [Indexing and selecting data](https://pandas.pydata.org/docs/user_guide/indexing.html) explains label selection, positional selection and masks.
+- [Copy-on-Write](https://pandas.pydata.org/docs/user_guide/copy_on_write.html) describes mutation and memory sharing.
+- [Working with missing data](https://pandas.pydata.org/docs/user_guide/missing_data.html) explains missing-value representations and nullable dtypes.
+- [Group by operations](https://pandas.pydata.org/docs/user_guide/groupby.html) covers aggregation, transformation and grouping options.
+- [Merge, join and concatenate](https://pandas.pydata.org/docs/user_guide/merging.html) explains table relationships and join behaviour.
+- [Reshaping and pivot tables](https://pandas.pydata.org/docs/user_guide/reshaping.html) covers changes between table layouts.
+- [Time series and date functionality](https://pandas.pydata.org/docs/user_guide/timeseries.html) covers time zones, offsets and resampling.
+- [Scaling to large datasets](https://pandas.pydata.org/docs/user_guide/scale.html) discusses memory use and processing data in chunks.
+
+## 23.20 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="What is the difference between a Series and a DataFrame?">
+  A Series is one-dimensional and labelled. A DataFrame is a two-dimensional table whose columns share a row index.
+</Question>
+<Question ask="Why should you read ticket IDs as text?">
+  Numeric inference can remove leading zeros and change the spelling of an identifier.
+</Question>
+<Question ask="How do .loc and .iloc differ?">
+  `.loc` selects labels and includes the end label of a slice. `.iloc` selects positions and excludes the end position.
+</Question>
+<Question ask="Why can adding two equally sized Series produce missing values?">
+  Arithmetic aligns index labels. Equal lengths do not guarantee matching labels.
+</Question>
+<Question ask="How do you change one column for selected rows?">
+  Use a single assignment such as `df.loc[mask, "priority"] = "high"`.
+</Question>
+<Question ask="What is the difference between size and count() for a Series?">
+  `size` includes missing values. `count()` excludes them.
+</Question>
+<Question ask="When should you use transform() instead of agg()?">
+  Use `transform()` when you need a group calculation aligned with every original row.
+</Question>
+<Question ask="How can a join increase a cost total?">
+  Duplicate matching keys can repeat ticket rows. Use `validate` to enforce the expected relationship and check the total afterward.
+</Question>
+<Question ask="Why can an empty month have a count of zero and a missing mean?">
+  There are zero observations to count and no values from which to calculate a mean.
+</Question>
+<Question ask="Can you calculate an exact overall median from chunk medians and chunk sizes alone?">
+  No. Those summaries discard information about the ordering of the original values.
+</Question>
+
+This chapter assumed that the values in a table are correct. The next chapter is about cleaning data that is wrong, not only missing.

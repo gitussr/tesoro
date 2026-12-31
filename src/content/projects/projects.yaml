@@ -123,3 +123,8 @@ vector-index:
   section: phase-02/data-science-with-python/numpy#2215-project-a-vector-search-index
   summary: Build a search index in NumPy that ranks saved vectors, handles ties, and is tested against plain Python.
   uses: NumPy, cosine similarity, pytest
+
+ticket-report:
+  section: phase-02/data-science-with-python/pandas#2315-project-a-monthly-ticket-report
+  summary: Turn two CSV files into a monthly report by team, with checked inputs and proof that the join kept the total.
+  uses: pandas, groupby, merge, pytest
