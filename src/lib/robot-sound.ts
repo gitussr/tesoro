@@ -69,6 +69,20 @@ export function unlock(): void {
   }
 }
 
+/** Starts the audio without a tap, where the browser allows it: usually after a tap on an earlier page of this site. */
+export async function unlockEarly(): Promise<void> {
+  if (on || !isSoundOn()) return;
+  try {
+    const probe = new AudioContext();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const allowed = probe.state === 'running';
+    void probe.close();
+    if (allowed && isSoundOn()) unlock();
+  } catch {
+    // It starts with the first tap instead.
+  }
+}
+
 function silence(): void {
   on = false;
   void context?.suspend();

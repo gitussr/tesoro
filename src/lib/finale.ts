@@ -2,6 +2,8 @@
  * SORO congratulates the reader, offers the gem once, then guides
  * them to the next chapter.
  */
+import { say, sfx, type Sound } from './soro-voice';
+
 export interface Finale {
   celebrate(): void;
 }
@@ -40,8 +42,7 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
   const phone = matchMedia('(max-width: 639px)');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
-  const cheer = box.dataset.cheer || 'You did it! Well done!';
-  const invite = box.dataset.invite || 'Click ‘Next chapter’ to carry on.';
+  const cheer = box.dataset.cheer || 'You did it!';
 
   let at: Spot = { x: 0, y: 0 };
   let visible = false;
@@ -51,6 +52,9 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
   let travel = true;
   let beat = 0;
   let running = false;
+  // The scene repeats, but its sounds do not: after one round he works in silence, until the reader does something.
+  let hushed = false;
+  const play = (name: Sound, delay = 0) => void (hushed || sfx(name, delay));
   let hovered: HTMLElement | null = null;
   let focused: HTMLElement | null = null;
 
@@ -94,6 +98,16 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
     });
   }
 
+  /** Hangs the bubble over his head at a place, and keeps it inside the box. The tail stays on his head. */
+  function hang(spot: Spot) {
+    const middle = home.offsetWidth / 2;
+    const x = home.offsetLeft + spot.x;
+    const room = box.clientWidth - 16 - speech.offsetWidth - x;
+    const left = Math.max(16 - x, Math.min(middle - speech.offsetWidth * 0.4, room));
+    speech.style.setProperty('--left', `${left}px`);
+    speech.style.setProperty('--tail', `${middle - left}px`);
+  }
+
   function act(mood: string, task: string, words?: string, look = 0) {
     soro.dataset.mood = mood;
     soro.dataset.task = task;
@@ -101,10 +115,11 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
     soro.style.setProperty('--look-y', task === 'down' ? '5px' : look ? '2px' : '0px');
 
     if (words === undefined) return;
-    const text = words.length <= 60 ? words : `${words.slice(0, 59).trimEnd()}…`;
-    if (line.textContent === text) return;
+    if (line.textContent === words) return;
 
-    line.textContent = text;
+    line.textContent = words;
+    hang(at);
+    if (!hushed) say(words, mood);
     animate(speech, [
       { transform: 'scale(.95)' },
       { transform: 'scale(1.025)', offset: .65 },
@@ -114,6 +129,7 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
 
   /** One full turn on the spot, which the 3D SORO makes while he is in the air. */
   function spin() {
+    play('spin', 0.15);
     soro.dataset.spins = String(Number(soro.dataset.spins ?? 0) + 1);
   }
 
@@ -185,6 +201,7 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
   }
 
   async function land(button?: HTMLElement) {
+    play(button ? 'boing' : 'land');
     const depth = button ? 5 : 0;
     if (button) press(button, depth, 280);
     else puff();
@@ -200,7 +217,10 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
   async function jump(to: Spot, button?: HTMLElement) {
     const x = to.x - at.x;
     const y = to.y - at.y;
-    const lift = phone.matches ? 31 : 48;
+    const lift = phone.matches ? 24 : 32;
+    hang(to);
+    play('crouch');
+    play('jump', 0.19);
 
     await move(190,
       {},
@@ -223,6 +243,8 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
     delete box.dataset.away;
     stand({ x: 0, y: 0 });
     light(home);
+    play('roll');
+    play('brake', 0.52);
     act('happy', 'rest', cheer);
 
     await move(900,
@@ -233,13 +255,15 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
     );
 
     act('proud', 'cheer');
+    play('pop');
+    play('gem', 0.1);
     await pause(1600);
   }
 
   async function offerGem() {
     offered = true;
     light(complete);
-    act('ready', 'rest', 'Press “Mark as complete” to collect your gem!', 4);
+    act('ready', 'rest', 'Grab your gem!', 4);
 
     if (phone.matches) {
       await jump(beside(6));
@@ -250,12 +274,16 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
     act('happy', 'down', undefined, 3);
     await move(500, {}, { turn: 5, size: [1.03, .96] }, {});
     await pause(430);
-    act('happy', 'down', 'Your gem is waiting!', 2);
+    act('happy', 'down', 'Click here!', 2);
     await move(400, {}, { turn: 4 }, {});
     await pause(270);
   }
 
   async function celebrate() {
+    hushed = false;
+    play('fanfare');
+    play('pop', 0.3);
+    play('gem', 0.75);
     spin();
     offered = true;
     travel = true;
@@ -281,15 +309,16 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
 
   async function approach() {
     light(go);
-    act('ready', 'rest', 'Come on! Let’s see what’s next.', 4);
+    act('ready', 'rest', 'Follow me!', 4);
     await jump(beside(3));
     travel = false;
   }
 
   async function point() {
-    act('ready', 'rest', invite, 5);
+    act('ready', 'rest', 'This way!', 5);
     await pause(250);
     act('happy', 'point', undefined, 4);
+    play('ding', 0.25);
 
     await move(500, {}, { x: 5, turn: 5 }, {});
     await pause(350);
@@ -301,11 +330,13 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
     const back = { x: -run, turn: -10, size: [.96, 1.04] as [number, number] };
     const contact = { x: 4, turn: 8, size: [1.06, .94] as [number, number] };
 
+    play('strain');
     await move(duration, {}, back);
     await move(120, { ...back, easing: 'ease-in' }, contact);
 
     if (held()) throw interrupted;
 
+    play('push');
     animate(go, [
       { transform: 'none' },
       { transform: 'translate(6px, 4px) scale(.98, .96)', offset: .2 },
@@ -336,6 +367,7 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
   }
 
   async function bounce(height: number) {
+    play('jump');
     await move(370,
       { size: [1.08, .88], easing: 'ease-out' },
       { y: -height, size: [.94, 1.08], offset: .46, easing: 'ease-in' },
@@ -345,23 +377,24 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
   }
 
   async function jumpOnTop() {
-    act('thinking', 'rest', 'I’ve got an idea!', 3);
+    act('thinking', 'rest', 'New idea!', 3);
     await pause(220);
     act('ready', 'rest');
     spin();
     await jump(above(go), go);
 
     act('happy', 'rest', 'Boing! Boing!');
-    await bounce(phone.matches ? 14 : 21);
+    await bounce(phone.matches ? 12 : 14);
     act('effort', 'rest');
-    await bounce(phone.matches ? 20 : 31);
+    await bounce(phone.matches ? 16 : 20);
 
     act('oops', 'rest', 'Phew!');
     await jump(beside(3));
   }
 
   async function rest() {
-    act('oops', 'rest', 'I need a little click from you.');
+    play('sigh');
+    act('oops', 'rest', 'One click, please!');
     await move(700, {}, { size: [1.05, .93], turn: -3 }, {});
     await pause(900);
     act('happy', 'rest', undefined, 3);
@@ -373,7 +406,9 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
   async function encourage(target: HTMLElement) {
     const safe = beside(10);
     light(target);
-    act('proud', 'cheer', 'Yes! That’s the one!');
+    hushed = false;
+    play('yes');
+    act('proud', 'cheer', 'Yes! That one!');
 
     const a = actor.getBoundingClientRect();
     const b = target.getBoundingClientRect();
@@ -430,14 +465,15 @@ export function playFinale(box: HTMLElement, praise: () => string): Finale {
             light(go);
 
             if (reduced.matches) {
-              act('happy', 'point', invite, 4);
+              act('happy', 'point', 'This way!', 4);
               await pause(1000);
               continue;
             }
 
-            const play = acts[beat]!;
+            const next = acts[beat]!;
             beat = (beat + 1) % acts.length;
-            await play();
+            await next();
+            if (beat === 0) hushed = true;
           }
         } catch (error) {
           if (error !== interrupted) throw error;

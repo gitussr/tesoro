@@ -4,7 +4,7 @@
  * moved. So a scene written for the drawing works for both. Loaded on demand, because Three.js is large.
  */
 import {
-  BoxGeometry, CapsuleGeometry, DirectionalLight, Group, HemisphereLight, MathUtils, NeutralToneMapping, PCFShadowMap, PerspectiveCamera, Scene, WebGLRenderer,
+  BoxGeometry, CapsuleGeometry, DirectionalLight, Group, HemisphereLight, MathUtils, NeutralToneMapping, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer,
 } from 'three';
 import { buildLogo, buildRobot, calmFace, colors, faces, mesh, paint, type Face } from './robot';
 import { contactShadow, realistic } from './surfaces';
@@ -115,6 +115,7 @@ export function bringToLife(drawing: SVGElement): void {
   let speed = 0;
   let air = 0;
   let party = 0;
+  const tip = new Vector3();
 
   function draw(time: number) {
     frame = requestAnimationFrame(draw);
@@ -194,6 +195,9 @@ export function bringToLife(drawing: SVGElement): void {
     shade.position.set(robot.position.x, 0.01, 0);
     shade.scale.setScalar(1 - air * 0.6);
     renderer.render(scene, camera);
+    // The tip of the antenna on the page, for the speech bubble.
+    head.localToWorld(tip.set(0, 1.15, 0)).project(camera);
+    if (bubble) bubble.style.translate = `${((tip.x * width) / 2).toFixed(1)}px ${((-tip.y * width) / 2).toFixed(1)}px`;
   }
 
   function resize() {
@@ -205,7 +209,9 @@ export function bringToLife(drawing: SVGElement): void {
 
   const bend = drawing.parentElement!;
   const actor = bend.parentElement!;
+  const bubble = actor.querySelector<HTMLElement>('[data-speech]');
   actor.append(canvas);
+  actor.dataset.solid = '';
   drawing.style.visibility = 'hidden';
   resize();
   new ResizeObserver(resize).observe(canvas);
@@ -220,6 +226,8 @@ export function bringToLife(drawing: SVGElement): void {
   canvas.addEventListener('webglcontextlost', () => {
     cancelAnimationFrame(frame);
     canvas.remove();
+    delete actor.dataset.solid;
+    if (bubble) bubble.style.translate = '';
     drawing.style.visibility = '';
   });
 }
