@@ -826,6 +826,36 @@ softmax:
   learn: phase-02/mathematics-for-ai/probability#218-from-scores-to-probabilities
   related: [temperature, calibration, cross-entropy]
 
+axis:
+  term: Axis
+  definition: "One dimension of an array. In a table of numbers, axis 0 runs down the rows and axis 1 runs across the columns. The axis you sum over disappears from the result."
+  learn: phase-02/data-science-with-python/numpy#228-understanding-axes
+  related: [ndarray, broadcasting]
+
+broadcasting:
+  term: Broadcasting
+  definition: "The rule that lets NumPy combine arrays of different shapes by repeating an axis of length 1. It saves loops, but it can also hide a shape mistake."
+  learn: phase-02/data-science-with-python/numpy#229-broadcasting
+  related: [ndarray, axis]
+
+ndarray:
+  term: Array (NumPy)
+  definition: "A block of numbers that all have the same type, with a shape such as 1000 rows by 768 columns. Calculations on a whole array are much faster than a Python loop."
+  learn: phase-02/data-science-with-python/numpy#222-installing-numpy-and-creating-your-first-array
+  related: [axis, vectorisation, matrix]
+
+vectorisation:
+  term: Vectorisation
+  definition: "Writing a calculation on whole arrays instead of one element at a time, so that the loop runs in fast compiled code. It has nothing to do with turning text into vectors."
+  learn: phase-02/data-science-with-python/numpy#2211-vectorising-real-calculations
+  related: [ndarray, broadcasting]
+
+array-view:
+  term: View
+  definition: "An array that shares its numbers with another array, such as a slice. If you change one, the other changes too. Use a copy when you need separate data."
+  learn: phase-02/data-science-with-python/numpy#226-views-and-copies
+  related: [ndarray]
+
 # ---------- Deep learning ----------
 
 backpropagation:

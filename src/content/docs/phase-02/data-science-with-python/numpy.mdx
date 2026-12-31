@@ -1,0 +1,2138 @@
+---
+title: NumPy
+description: How to calculate with whole arrays instead of Python loops, how to avoid the shape and type mistakes that give wrong answers silently, and how to build a search index.
+chapter: 22
+difficulty: intermediate
+studyTime: 6–8 hours
+prerequisites: [Chapter 21]
+tags: [numpy, arrays, broadcasting, vectorisation, search]
+status: published
+---
+
+## Learning objectives
+
+By the end of this chapter, you will be able to:
+
+- Explain why an array is faster than a list of Python floats.
+- Read shapes and choose a data type for the memory and precision you need.
+- Select data with slices, masks and positions.
+- Know when you have a view and when you have a copy.
+- Reduce along the right axis and predict the shape of a broadcast.
+- Replace loops for losses, gradients, softmax and search.
+- Handle missing numbers, ties and saved files safely.
+
+You should know vectors from [Chapter 18](/docs/phase-02/mathematics-for-ai/vectors), matrix multiplication from [Chapter 19](/docs/phase-02/mathematics-for-ai/matrices), and softmax from [Chapter 21](/docs/phase-02/mathematics-for-ai/probability#218-from-scores-to-probabilities).
+
+## 22.1 The problem with Python loops
+
+Priya is building a search feature for a support team. She has 100,000 old support tickets. An embedding model has converted each ticket into a vector of 768 numbers.
+
+When a new question arrives, Priya converts it into a vector too. She wants to find the five old tickets most similar to the question.
+
+She already knows how to calculate cosine similarity. She writes a function and calls it once per ticket.
+
+Here is a smaller version of her program.
+
+```python
+from math import sqrt
+
+
+def cosine(a: list[float], b: list[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b, strict=True))
+    norm_a = sqrt(sum(x * x for x in a))
+    norm_b = sqrt(sum(y * y for y in b))
+    return dot / (norm_a * norm_b)
+
+
+query = [1.0, 0.0, 0.0]
+
+tickets = [
+    [1.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0],
+    [3.0, 4.0, 0.0],
+]
+
+scores = [cosine(query, ticket) for ticket in tickets]
+print(scores)
+```
+
+```text title="Output"
+[1.0, 0.0, 0.6]
+```
+
+The answer is correct, but slow. On the computer used to test this chapter, the full collection took about 13 seconds.
+
+A single search visits 76.8 million pairs of coordinates just to calculate the dot products. The function also calculates the lengths of all the vectors, including the same query length 100,000 times.
+
+Priya can remove some of that repeated work. She can normalise all the saved vectors once and normalise the query once per search.
+
+That still leaves a large Python loop.
+
+### Where the time goes
+
+A Python list stores references to objects. Each Python float is an object with additional information beyond its numerical value.
+
+When Python evaluates `x * y` inside a loop, it has to retrieve the objects, determine how to multiply them and produce a result. It repeats that work for each pair of numbers.
+
+NumPy gives you an array that can store the numerical values together in a compact block of memory. The array records the type of those values once.
+
+You can then ask NumPy to perform an operation on the entire array. For standard numerical types, the loop usually runs in compiled code. Some operations can also use specialised linear algebra libraries and CPU instructions that process several numbers at once.
+
+Here is what Priya's search looks like with NumPy, assuming the vectors already have length one.
+
+```python
+import numpy as np
+
+tickets = np.array([
+    [1.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0],
+    [0.6, 0.8, 0.0],
+])
+
+query = np.array([1.0, 0.0, 0.0])
+
+scores = tickets @ query
+print(scores.tolist())
+```
+
+```text title="Output"
+[1.0, 0.0, 0.6]
+```
+
+The expression `tickets @ query` calculates one dot product per row. It returns all three scores in a single array. On the same computer, this took about 20 milliseconds for all 100,000 tickets. Part of that gain comes from normalising the tickets in advance.
+
+The amount of mathematical work still grows with the number of tickets and the number of coordinates.
+
+<KeyIdea>NumPy does the same arithmetic. What changes is how the numbers are stored and where the loop runs.</KeyIdea>
+
+## 22.2 Installing NumPy and creating your first array
+
+Use a virtual environment for the examples in this chapter. The examples target Python 3.13 and NumPy 2.5.
+
+On Windows, using PowerShell, run the following commands.
+
+```powershell
+py -3.13 -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install "numpy==2.5.*"
+```
+
+On macOS or Linux, run these commands.
+
+```bash
+python3.13 -m venv .venv
+source .venv/bin/activate
+python -m pip install "numpy==2.5.*"
+```
+
+The usual convention is to import NumPy as `np`. Its main array type is called `ndarray`, short for N-dimensional array.
+
+```python
+import numpy as np
+
+a = np.array([
+    [10, 20, 30],
+    [40, 50, 60],
+], dtype=np.int64)
+
+print(a)
+print(a.shape)
+print(a.ndim)
+print(a.size)
+print(a.dtype)
+```
+
+```text title="Output"
+[[10 20 30]
+ [40 50 60]]
+(2, 3)
+2
+6
+int64
+```
+
+These four attributes answer different questions.
+
+| Attribute | Meaning | Value here |
+|---|---|---|
+| `shape` | Length of each axis | `(2, 3)` |
+| `ndim` | Number of axes | `2` |
+| `size` | Total number of elements | `6` |
+| `dtype` | Type used to store each element | `int64` |
+
+A vector with three elements has shape `(3,)`. The comma matters because Python uses it to create a one-element tuple.
+
+A matrix with one row and three columns has shape `(1, 3)`. Both arrays contain three numbers, but different operations are available on their axes.
+
+### Arrays and lists
+
+```python
+import numpy as np
+
+values = [1, 2, 3]
+a = np.array(values)
+
+print(values * 2)
+print((a * 2).tolist())
+```
+
+```text title="Output"
+[1, 2, 3, 1, 2, 3]
+[2, 4, 6]
+```
+
+A list is useful when you need a collection that grows as you read data. A numerical array is useful when you want to calculate with many values of the same type.
+
+| Property | Python list | NumPy numerical array |
+|---|---|---|
+| Element types | Can differ | One dtype |
+| Storage | References to Python objects | Numeric values in a data buffer |
+| Size | Can grow with `append` | Normally fixed after creation |
+| Multiplication by `2` | Repeats the list | Doubles each value |
+| Multiple dimensions | Nested lists | Explicit shape and axes |
+
+A newly created numerical array usually stores its values in one contiguous block of memory. As you will see later, an array can also describe a selection from another array's buffer.
+
+If you receive one record at a time, collecting records in a list and converting once is often a good choice. Growing a NumPy array repeatedly can require copying increasingly large amounts of data.
+
+## 22.3 Creating arrays
+
+Use `np.array` when you already have the values. Use a creation function when you know the shape or the rule that generates them.
+
+```python
+import numpy as np
+
+print(np.array([2, 4, 6]).tolist())
+print(np.zeros((2, 3)).tolist())
+print(np.ones(3).tolist())
+print(np.full((2, 2), -1).tolist())
+print(np.eye(3).tolist())
+```
+
+```text title="Output"
+[2, 4, 6]
+[[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
+[1.0, 1.0, 1.0]
+[[-1, -1], [-1, -1]]
+[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+```
+
+`np.zeros` and `np.ones` create floating-point arrays by default. `np.full` can infer the dtype from the fill value. `np.eye` creates a matrix with ones on its main diagonal and zeros elsewhere.
+
+### Sequences of numbers
+
+`np.arange` works much like Python's `range`. You specify a start, a stop and a step.
+
+`np.linspace` lets you specify how many evenly spaced values you want. It includes the endpoint by default.
+
+```python
+import numpy as np
+
+print(np.arange(0, 10, 2).tolist())
+print(np.linspace(0, 1, 5).tolist())
+print(np.linspace(0, 1, 4, endpoint=False).tolist())
+```
+
+```text title="Output"
+[0, 2, 4, 6, 8]
+[0.0, 0.25, 0.5, 0.75, 1.0]
+[0.0, 0.25, 0.5, 0.75]
+```
+
+Use `arange` for integer positions and steps. Prefer `linspace` when you need an exact number of floating-point samples. Floating-point steps in `arange` can produce a surprising final value or array length.
+
+### Random arrays
+
+Create a random number generator with `np.random.default_rng`. Passing a seed lets you repeat a sequence of draws in the same environment.
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(42)
+
+weights = rng.normal(loc=0.0, scale=0.01, size=(3, 4))
+labels = rng.integers(0, 5, size=6)
+
+print(weights.shape)
+print(labels.shape)
+print(bool(np.all((labels >= 0) & (labels < 5))))
+```
+
+```text title="Output"
+(3, 4)
+(6,)
+True
+```
+
+The upper bound of `integers` is exclusive by default. Here, each label is an integer from 0 through 4.
+
+Create the generator once and pass it to functions that need randomness. Creating a fresh generator with the same seed inside a loop would restart the sequence on every iteration.
+
+## 22.4 Data types and memory
+
+A dtype determines how NumPy represents each element. It affects memory use, precision and the range of values you can store.
+
+| Dtype | Bytes per element | Common use |
+|---|---:|---|
+| `np.float64` | 8 | Calculations that need higher precision |
+| `np.float32` | 4 | Embeddings and model inputs |
+| `np.int64` | 8 | Integer IDs and counts |
+| `np.bool_` | 1 | Boolean masks |
+
+You can inspect the storage cost directly.
+
+```python
+import numpy as np
+
+a = np.zeros((4, 3), dtype=np.float32)
+
+print(a.itemsize)
+print(a.size)
+print(a.nbytes)
+```
+
+```text title="Output"
+4
+12
+48
+```
+
+`itemsize` gives the number of bytes per element. `nbytes` gives the total bytes represented by the elements, excluding the array object's own metadata.
+
+### How much memory do embeddings need?
+
+Suppose Rahul stores one million embeddings. Each embedding contains 768 numbers.
+
+That is 768 million numbers in total.
+
+| Dtype | Calculation | Storage |
+|---|---|---:|
+| `float64` | 1,000,000 × 768 × 8 | 6.144 GB |
+| `float32` | 1,000,000 × 768 × 4 | 3.072 GB |
+
+These figures use decimal gigabytes. The `float32` array occupies about 2.86 GiB.
+
+The table covers the embedding values alone. IDs, search results, temporary arrays and the rest of the program need additional memory.
+
+### Integer overflow
+
+Python integers can grow as large as available memory permits. NumPy integer dtypes have a fixed number of bits.
+
+An `int8` value can represent integers from -128 through 127. Look at what happens when an array calculation exceeds that range.
+
+```python
+import numpy as np
+
+a = np.array([126, 127], dtype=np.int8)
+
+print((a + 1).tolist())
+print((a.astype(np.int64) + 1).tolist())
+```
+
+```text title="Output"
+[127, -128]
+[127, 128]
+```
+
+The first operation wraps around silently. The second converts the input to a wider type before performing the addition.
+
+<Callout type="warning" title="Overflow gives no error">
+  An integer array that runs out of range returns a wrong number and carries on. Convert to a wider type before the calculation, not after it.
+</Callout>
+
+Converting after the addition would preserve the incorrect result. Choose a dtype that can represent the intermediate values too.
+
+### Floating-point precision
+
+A `float32` value has roughly seven significant decimal digits of precision. A `float64` value has roughly fifteen to sixteen.
+
+```python
+import numpy as np
+
+a = np.array([100_000_000], dtype=np.float32)
+b = a.astype(np.float64)
+
+print((a + 1).tolist())
+print((b + 1).tolist())
+```
+
+```text title="Output"
+[100000000.0]
+[100000001.0]
+```
+
+Around 100 million, adjacent `float32` values are more than one unit apart. Adding one produces a result that rounds back to the original value.
+
+For many embedding applications, the memory savings of `float32` are worth the precision trade-off. For a long sum or a sensitive numerical calculation, you may want a `float64` accumulator.
+
+```python
+import numpy as np
+
+values = np.array([1.5, 2.5, 3.5], dtype=np.float32)
+
+total = values.sum(dtype=np.float64)
+
+print(total)
+print(total.dtype)
+print(values.astype(np.int64).tolist())
+```
+
+```text title="Output"
+7.5
+float64
+[1, 2, 3]
+```
+
+Casting these floats to integers discards the fractional part. Casting to a wider floating-point type cannot recover precision that was already lost.
+
+## 22.5 Indexing, slicing and masks
+
+One-dimensional indexing follows the same basic rules as Python lists. Positions start at zero, negative positions count from the end and the stop in a slice is exclusive.
+
+```python
+import numpy as np
+
+a = np.array([10, 20, 30, 40, 50])
+
+print(a[0])
+print(a[-1])
+print(a[1:4].tolist())
+print(a[::2].tolist())
+print(a[::-1].tolist())
+```
+
+```text title="Output"
+10
+50
+[20, 30, 40]
+[10, 30, 50]
+[50, 40, 30, 20, 10]
+```
+
+### Two-dimensional indexing
+
+For a matrix, put the row selection before the comma and the column selection after it. A colon on its own selects everything along that axis.
+
+```python
+import numpy as np
+
+a = np.array([
+    [10, 11, 12],
+    [20, 21, 22],
+    [30, 31, 32],
+])
+
+print(a[1, 2])
+print(a[1, :].tolist())
+print(a[:, 1].tolist())
+print(a[:2, 1:].tolist())
+print(a[:, 1:2].shape)
+```
+
+```text title="Output"
+22
+[20, 21, 22]
+[11, 21, 31]
+[[11, 12], [21, 22]]
+(3, 1)
+```
+
+Selecting a single column with `a[:, 1]` removes the column axis. Selecting a range with `a[:, 1:2]` keeps it, even though the range contains only one column.
+
+### Boolean masks
+
+A comparison against an array produces a Boolean array. You can use that array to select the elements where the condition is true.
+
+```python
+import numpy as np
+
+scores = np.array([0.2, 0.9, 0.5, 0.8])
+names = np.array(["Priya", "Rahul", "Amit", "Riya"])
+
+mask = scores >= 0.8
+
+print(mask.tolist())
+print(names[mask].tolist())
+print(scores[mask].tolist())
+```
+
+```text title="Output"
+[False, True, False, True]
+['Rahul', 'Riya']
+[0.9, 0.8]
+```
+
+Combine array conditions with `&` for AND, `|` for OR and `~` for NOT. Put parentheses around each comparison because Python's operator precedence can otherwise change the meaning.
+
+```python
+import numpy as np
+
+a = np.array([-2, 0, 3, 7, 10])
+
+mask = (a >= 0) & (a < 10)
+print(a[mask].tolist())
+```
+
+```text title="Output"
+[0, 3, 7]
+```
+
+### Integer-array indexing
+
+An array of integer positions lets you select elements in any order. You can also select the same position more than once.
+
+```python
+import numpy as np
+
+names = np.array(["Priya", "Rahul", "Amit", "Riya"])
+positions = np.array([3, 0, 3])
+
+print(names[positions].tolist())
+```
+
+```text title="Output"
+['Riya', 'Priya', 'Riya']
+```
+
+This is useful in search. Once you have the positions of the highest scores, you can use those positions to retrieve the corresponding ticket IDs.
+
+### Choosing values with `np.where`
+
+Use `np.where(condition, x, y)` to choose between two values at each position.
+
+```python
+import numpy as np
+
+scores = np.array([0.2, 0.9, 0.5, 0.8])
+
+labels = np.where(scores >= 0.8, "match", "skip")
+print(labels.tolist())
+```
+
+```text title="Output"
+['skip', 'match', 'skip', 'match']
+```
+
+Both `x` and `y` are evaluated before `np.where` runs. This matters when one expression could divide by zero or perform another invalid calculation.
+
+## 22.6 Views and copies
+
+Suppose Amit takes the first two rows of a training dataset and changes them for an experiment. Later, his training results change even though he never intended to edit the original dataset.
+
+A basic NumPy slice usually returns a **view**. A view has its own shape and indexing information, but shares the original data.
+
+```python
+import numpy as np
+
+data = np.array([
+    [1, 2],
+    [3, 4],
+    [5, 6],
+])
+
+sample = data[:2]
+sample[0, 0] = 99
+
+print(data.tolist())
+print(np.shares_memory(data, sample))
+```
+
+```text title="Output"
+[[99, 2], [3, 4], [5, 6]]
+True
+```
+
+<Diagram
+  code={`flowchart LR
+  D["data"] --> B1["Buffer 1"]
+  V["data[:2]"] --> B1
+  C["data[:2].copy()"] --> B2["Buffer 2"]`}
+  caption="A slice points at the same numbers. A copy has its own."
+  description="The array named data and the slice data[:2] both point at buffer 1. The copy made from the slice points at a separate buffer 2."
+/>
+
+Boolean and integer-array indexing return copies when you use them to retrieve values.
+
+```python
+import numpy as np
+
+a = np.array([10, 20, 30, 40])
+
+selected = a[a >= 30]
+selected[0] = 999
+
+print(a.tolist())
+print(selected.tolist())
+print(np.shares_memory(a, selected))
+```
+
+```text title="Output"
+[10, 20, 30, 40]
+[999, 40]
+False
+```
+
+There is an important distinction between retrieving values and assigning through an index. Writing `a[a >= 30] = 999` directly updates `a`.
+
+When you need an independent array, make the copy explicit.
+
+```python
+import numpy as np
+
+original = np.array([1, 2, 3, 4])
+sample = original[:2].copy()
+
+sample[0] = 100
+
+print(original.tolist())
+print(sample.tolist())
+```
+
+```text title="Output"
+[1, 2, 3, 4]
+[100, 2]
+```
+
+Views save memory and avoid unnecessary copying. A small view can also keep a very large original buffer alive. If you need only a small selection for a long time, copying it may reduce your program's memory use.
+
+## 22.7 Elementwise operations and universal functions
+
+Most arithmetic operators work element by element on arrays of the same shape.
+
+```python
+import numpy as np
+
+a = np.array([2, 4, 6])
+b = np.array([1, 2, 3])
+
+print((a + b).tolist())
+print((a - b).tolist())
+print((a * b).tolist())
+print((a / b).tolist())
+print((a ** 2).tolist())
+```
+
+```text title="Output"
+[3, 6, 9]
+[1, 2, 3]
+[2, 8, 18]
+[2.0, 2.0, 2.0]
+[4, 16, 36]
+```
+
+NumPy also provides **universal functions**, often called ufuncs. These functions apply an operation across array elements and support features such as broadcasting.
+
+```python
+import numpy as np
+
+a = np.array([1.0, 4.0, 9.0])
+
+print(np.sqrt(a).tolist())
+print(np.abs([-3, 0, 2]).tolist())
+print(np.maximum(a, 3).tolist())
+print(np.exp([0.0]).tolist())
+print(np.log([1.0]).tolist())
+```
+
+```text title="Output"
+[1.0, 2.0, 3.0]
+[3, 0, 2]
+[3.0, 4.0, 9.0]
+[1.0]
+[0.0]
+```
+
+`np.maximum` compares two inputs element by element. You can use `np.maximum(x, 0)` to implement the ReLU activation function.
+
+### Multiplication with `*` and `@`
+
+The `*` operator multiplies corresponding elements. The `@` operator performs matrix multiplication for two-dimensional arrays.
+
+```python
+import numpy as np
+
+a = np.array([
+    [1, 2],
+    [3, 4],
+])
+
+b = np.array([
+    [5, 6],
+    [7, 8],
+])
+
+print((a * b).tolist())
+print((a @ b).tolist())
+```
+
+```text title="Output"
+[[5, 12], [21, 32]]
+[[19, 22], [43, 50]]
+```
+
+The first element of `a * b` is `1 * 5`. The first element of `a @ b` is `1 * 5 + 2 * 7`.
+
+For two one-dimensional arrays, `@` calculates their dot product.
+
+```python
+import numpy as np
+
+a = np.array([1, 2, 3])
+b = np.array([4, 5, 6])
+
+print(a @ b)
+```
+
+```text title="Output"
+32
+```
+
+For a matrix of shape `(m, n)` and a vector of shape `(n,)`, the result has shape `(m,)`. This is the operation Priya used to calculate one score per ticket.
+
+## 22.8 Understanding axes
+
+An axis is a numbered dimension of an array. For a two-dimensional array, axis 0 identifies rows and axis 1 identifies columns.
+
+Suppose three students each take two tests. Each row contains one student's marks.
+
+```python
+import numpy as np
+
+marks = np.array([
+    [70, 80],
+    [90, 60],
+    [80, 100],
+])
+
+print(marks.sum())
+print(marks.sum(axis=0).tolist())
+print(marks.sum(axis=1).tolist())
+```
+
+```text title="Output"
+480
+[240, 240]
+[150, 150, 180]
+```
+
+With no axis specified, `sum` adds every element. With `axis=0`, it combines the rows and leaves one result per column. With `axis=1`, it combines the columns and leaves one result per row.
+
+<KeyIdea>The axis you name is the axis that disappears.</KeyIdea>
+
+| Input shape | Operation | Output shape |
+|---|---|---|
+| `(3, 2)` | `sum(axis=0)` | `(2,)` |
+| `(3, 2)` | `sum(axis=1)` | `(3,)` |
+| `(4, 5, 6)` | `sum(axis=1)` | `(4, 6)` |
+| `(4, 5, 6)` | `sum(axis=-1)` | `(4, 5)` |
+
+Negative axis numbers count from the end. `axis=-1` always means the last axis.
+
+### Mean, maximum and position of the maximum
+
+```python
+import numpy as np
+
+marks = np.array([
+    [70, 80],
+    [90, 60],
+    [80, 100],
+])
+
+print(marks.mean(axis=0).tolist())
+print(marks.mean(axis=1).tolist())
+print(marks.max(axis=0).tolist())
+print(marks.max(axis=1).tolist())
+print(marks.argmax(axis=0).tolist())
+print(marks.argmax(axis=1).tolist())
+```
+
+```text title="Output"
+[80.0, 80.0]
+[75.0, 75.0, 90.0]
+[90, 100]
+[80, 90, 100]
+[1, 2]
+[1, 0, 1]
+```
+
+`max` returns values. `argmax` returns the positions of those values along the selected axis. If several values share the maximum, `argmax` returns the first position.
+
+For a model that produces one row of class scores per example, `scores.argmax(axis=1)` gives one predicted class position per example.
+
+### Keeping an axis
+
+Sometimes you need the reduced axis to remain available for another operation. Pass `keepdims=True` to keep it with length one.
+
+```python
+import numpy as np
+
+a = np.array([
+    [1, 3, 5],
+    [2, 4, 6],
+])
+
+means = a.mean(axis=1, keepdims=True)
+
+print(means.tolist())
+print(means.shape)
+print((a - means).tolist())
+```
+
+```text title="Output"
+[[3.0], [4.0]]
+(2, 1)
+[[-2.0, 0.0, 2.0], [-2.0, 0.0, 2.0]]
+```
+
+The subtraction works even though `a` and `means` have different shapes. NumPy uses a rule called broadcasting.
+
+## 22.9 Broadcasting
+
+Broadcasting lets NumPy combine arrays of different shapes when their dimensions are compatible.
+
+Start at the rightmost dimension and compare corresponding lengths. Two lengths are compatible if they are equal or one of them is 1. Treat missing dimensions on the left as having length 1.
+
+For each compatible pair, the dimension of length 1 can expand to match the other dimension.
+
+| First shape | Second shape | Result |
+|---|---|---|
+| `(3,)` | `()` | `(3,)` |
+| `(4, 3)` | `(3,)` | `(4, 3)` |
+| `(4, 3)` | `(1, 3)` | `(4, 3)` |
+| `(4, 3)` | `(4, 1)` | `(4, 3)` |
+| `(4, 3)` | `(4,)` | Error |
+| `(3, 1)` | `(3,)` | `(3, 3)` |
+| `(2, 4, 3)` | `(4, 1)` | `(2, 4, 3)` |
+
+A scalar has shape `()`. It can combine with an array of any shape.
+
+NumPy usually implements broadcasting without creating repeated copies of the smaller input. The result of the operation can still be large.
+
+### Centring columns
+
+Suppose each row is a training example and each column is a feature. You want to subtract the mean of each feature from every value in that column.
+
+```python
+import numpy as np
+
+x = np.array([
+    [1.0, 10.0],
+    [3.0, 20.0],
+    [5.0, 30.0],
+])
+
+means = x.mean(axis=0)
+centred = x - means
+
+print(means.tolist())
+print(centred.tolist())
+print(centred.mean(axis=0).tolist())
+```
+
+```text title="Output"
+[3.0, 20.0]
+[[-2.0, -10.0], [0.0, 0.0], [2.0, 10.0]]
+[0.0, 0.0]
+```
+
+The matrix has shape `(3, 2)` and the means have shape `(2,)`. The final dimensions match, so NumPy applies the same two means to every row.
+
+### The `(n,)` and `(n, 1)` trap
+
+Riya has three predictions and three target values. She expects their difference to contain three errors.
+
+```python
+import numpy as np
+
+predictions = np.array([[10], [20], [30]])
+targets = np.array([10, 20, 30])
+
+errors = predictions - targets
+
+print(errors.shape)
+print(errors.tolist())
+```
+
+```text title="Output"
+(3, 3)
+[[0, -10, -20], [10, 0, -10], [20, 10, 0]]
+```
+
+The shapes are `(3, 1)` and `(3,)`. Align them from the right and the second shape behaves like `(1, 3)`.
+
+<KeyIdea>Both shapes are compatible, so NumPy calculates every pairwise difference and shows no error.</KeyIdea>
+
+With 100,000 predictions, this mistake would request an array of ten billion elements. At eight bytes per element, the result alone would need 80 GB.
+
+Make the shapes agree before subtracting.
+
+```python
+import numpy as np
+
+predictions = np.array([[10], [20], [30]])
+targets = np.array([10, 20, 30])
+
+predictions = predictions.squeeze(axis=1)
+
+assert predictions.shape == targets.shape
+
+print((predictions - targets).tolist())
+```
+
+```text title="Output"
+[0, 0, 0]
+```
+
+Specifying the axis in `squeeze` makes your intention clear. It also raises an error if that axis does not have length one.
+
+## 22.10 Changing and combining shapes
+
+`reshape` changes how NumPy interprets the dimensions of an array. The total number of elements must stay the same.
+
+```python
+import numpy as np
+
+a = np.arange(6)
+b = a.reshape(2, 3)
+
+print(b.tolist())
+print(b.reshape(3, -1).tolist())
+print(b.T.tolist())
+```
+
+```text title="Output"
+[[0, 1, 2], [3, 4, 5]]
+[[0, 1], [2, 3], [4, 5]]
+[[0, 3], [1, 4], [2, 5]]
+```
+
+A `-1` tells NumPy to infer that dimension. Only one dimension can be inferred in a reshape.
+
+For a matrix, `.T` exchanges the row and column axes. Notice that transposing a matrix produces a different arrangement from reshaping it to the same output shape.
+
+### Row-major order
+
+By default, `reshape` reads and places elements in C-style order, also called row-major order. The last index changes fastest, so a two-dimensional array is visited one row at a time.
+
+A reshape returns a view when NumPy can represent the requested arrangement using the existing buffer. Otherwise, it may need a copy. Transposing a matrix usually creates a view with a different pattern of memory access.
+
+### Adding an axis
+
+Transposing a one-dimensional vector does not give it a row or column axis. You must add that axis explicitly.
+
+```python
+import numpy as np
+
+v = np.array([1, 2, 3])
+
+print(v.shape)
+print(v.T.shape)
+print(v[None, :].shape)
+print(v[:, None].shape)
+print(v[:, None].tolist())
+```
+
+```text title="Output"
+(3,)
+(3,)
+(1, 3)
+(3, 1)
+[[1], [2], [3]]
+```
+
+`None` inside an index introduces a dimension of length one. You can also write `np.newaxis`, which has the same meaning.
+
+### Stack and concatenate
+
+`np.stack` creates a new axis. `np.concatenate` joins arrays along an existing axis.
+
+```python
+import numpy as np
+
+a = np.array([1, 2, 3])
+b = np.array([4, 5, 6])
+
+print(np.stack([a, b], axis=0).tolist())
+print(np.stack([a, b], axis=1).tolist())
+print(np.concatenate([a, b]).tolist())
+```
+
+```text title="Output"
+[[1, 2, 3], [4, 5, 6]]
+[[1, 4], [2, 5], [3, 6]]
+[1, 2, 3, 4, 5, 6]
+```
+
+If an embedding model gives you a list of vectors of shape `(768,)`, stacking them produces a matrix of shape `(n, 768)`. If it gives you several batches of shape `(batch_size, 768)`, concatenate the batches along axis 0.
+
+Both operations normally allocate a new output array. Collecting batches and joining them once avoids repeated allocations.
+
+## 22.11 Vectorising real calculations
+
+Vectorising means expressing a calculation in terms of operations on whole arrays. Write down the shape of every input and result first. Most mistakes show up there.
+
+Three examples connect NumPy to the mathematics you already know.
+
+### Mean squared error and its gradient
+
+Consider a linear model with two features and no bias term. Each row of `x` is a training example, and `w` contains the two weights.
+
+The predictions are `x @ w`. The mean squared error is the mean of the squared differences between predictions and targets.
+
+For `n` examples, the gradient with respect to the weights is `(2 / n) * x.T @ errors`.
+
+```python
+import numpy as np
+
+x = np.array([
+    [1.0, 0.0],
+    [0.0, 1.0],
+    [1.0, 1.0],
+    [2.0, 0.0],
+])
+
+w = np.array([1.0, 2.0])
+y = np.array([2.0, 2.0, 4.0, 4.0])
+
+predictions = x @ w
+errors = predictions - y
+
+loss = np.mean(errors ** 2)
+gradient = (2 / len(y)) * (x.T @ errors)
+
+print(predictions.tolist())
+print(errors.tolist())
+print(loss)
+print(gradient.tolist())
+```
+
+```text title="Output"
+[1.0, 2.0, 3.0, 2.0]
+[-1.0, 0.0, -1.0, -2.0]
+1.5
+[-3.0, -0.5]
+```
+
+The shape of `x.T` is `(2, 4)`. Multiplying it by four errors gives two gradient values, one for each weight.
+
+A gradient descent step can now use `w = w - learning_rate * gradient`. The same expression works when the model has thousands of features.
+
+### Softmax over rows
+
+Suppose a model produces one row of logits per input. Each row needs its own probability distribution.
+
+Subtract the largest logit in each row before taking exponentials. This keeps the largest exponent equal to zero and avoids overflow for large finite logits.
+
+```python
+import numpy as np
+
+
+def softmax(logits: np.ndarray) -> np.ndarray:
+    shifted = logits - logits.max(axis=1, keepdims=True)
+    exps = np.exp(shifted)
+    return exps / exps.sum(axis=1, keepdims=True)
+
+
+logits = np.array([
+    [1.0, 2.0, 3.0],
+    [1000.0, 1000.0, 1000.0],
+])
+
+probabilities = softmax(logits)
+
+print(probabilities.round(4).tolist())
+print(np.allclose(probabilities.sum(axis=1), 1.0))
+```
+
+```text title="Output"
+[[0.09, 0.2447, 0.6652], [0.3333, 0.3333, 0.3333]]
+True
+```
+
+Both reductions use `axis=1` to work across classes. Both use `keepdims=True` so their results broadcast against the original rows.
+
+A reduction over the entire matrix would make one example's probabilities depend on the other examples in its batch.
+
+### Cosine similarity against many vectors
+
+Return to Priya's search problem. She can calculate the length of every ticket vector in a single operation.
+
+```python
+import numpy as np
+
+tickets = np.array([
+    [3.0, 4.0],
+    [0.0, 2.0],
+    [5.0, 0.0],
+])
+
+query = np.array([1.0, 0.0])
+
+lengths = np.linalg.norm(tickets, axis=1, keepdims=True)
+unit_tickets = tickets / lengths
+unit_query = query / np.linalg.norm(query)
+
+scores = unit_tickets @ unit_query
+
+print(lengths.tolist())
+print(scores.tolist())
+```
+
+```text title="Output"
+[[5.0], [2.0], [5.0]]
+[0.6, 0.0, 1.0]
+```
+
+The ticket lengths have shape `(3, 1)`. Dividing by them normalises every row independently.
+
+This example assumes that all vectors are nonzero. A production search function must decide what to do when a vector has length zero, because its cosine similarity is undefined.
+
+### When a loop is still right
+
+Vectorisation has overhead. Converting a tiny list into an array for one addition may cost more than doing the addition in Python.
+
+A loop is also useful when reading files, making network requests, handling irregular records or processing data in batches. You can keep the outer loop in Python and run the expensive numerical work inside NumPy.
+
+Be particularly careful with temporary arrays. Suppose you want the squared distance between one query and every saved embedding.
+
+```python
+import numpy as np
+
+x = np.array([
+    [1.0, 2.0],
+    [3.0, 4.0],
+])
+
+q = np.array([1.0, 1.0])
+
+distances = ((x - q) ** 2).sum(axis=1)
+print(distances.tolist())
+```
+
+```text title="Output"
+[1.0, 13.0]
+```
+
+The subtraction produces an intermediate array as large as `x`. Squaring can require another array of that size while the first is still alive.
+
+For a 3.072 GB embedding matrix, those intermediates can consume several additional gigabytes. Processing a block of rows at a time limits that cost.
+
+Measure performance using representative inputs. Include conversion, allocation and data loading when they are part of the operation your users actually wait for.
+
+## 22.12 Missing and bad numbers
+
+Floating-point arrays can contain special values. `np.nan` represents a missing or undefined numerical result. `np.inf` and `-np.inf` represent positive and negative infinity.
+
+```python
+import numpy as np
+
+a = np.array([1.0, np.nan, 3.0])
+
+print(a.mean())
+print(np.nanmean(a))
+print(np.isnan(a).tolist())
+print(np.nan == np.nan)
+```
+
+```text title="Output"
+nan
+2.0
+[False, True, False]
+False
+```
+
+`np.nanmean` ignores NaN values when calculating a mean. If every value in a group is NaN, it returns NaN and normally raises a warning. It also leaves infinities in the calculation.
+
+Use `np.isfinite` when you need to reject both NaN and infinity.
+
+```python
+import numpy as np
+
+a = np.array([1.0, np.nan, np.inf, -np.inf, 5.0])
+
+valid = np.isfinite(a)
+
+print(valid.tolist())
+print(a[valid].tolist())
+print(bool(valid.all()))
+```
+
+```text title="Output"
+[True, False, False, False, True]
+[1.0, 5.0]
+False
+```
+
+An invalid embedding can spread NaN values through an entire search calculation. Rejecting it at the boundary of the search system makes the cause easier to find.
+
+### Division by zero
+
+By default, floating-point division by zero in NumPy normally emits a `RuntimeWarning` and returns a special value. A positive number divided by zero gives positive infinity. Zero divided by zero gives NaN.
+
+Use `np.errstate` to control this behaviour locally.
+
+```python
+import numpy as np
+
+a = np.array([1.0, 0.0])
+b = np.array([0.0, 0.0])
+
+with np.errstate(divide="ignore", invalid="ignore"):
+    print((a / b).tolist())
+
+try:
+    with np.errstate(divide="raise", invalid="raise"):
+        result = a / b
+except FloatingPointError:
+    print("Invalid division")
+```
+
+```text title="Output"
+[inf, nan]
+Invalid division
+```
+
+Ignoring a warning does not repair the result. If your application defines a fallback value, you can use the `where` argument of `np.divide` to skip invalid positions.
+
+```python
+import numpy as np
+
+a = np.array([6.0, 8.0, 10.0])
+b = np.array([2.0, 0.0, 5.0])
+
+result = np.zeros_like(a)
+np.divide(a, b, out=result, where=b != 0)
+
+print(result.tolist())
+```
+
+```text title="Output"
+[3.0, 0.0, 2.0]
+```
+
+The zero in the middle comes from the initial contents of `result`. Choose that fallback only when zero has a sensible meaning for your application.
+
+### Comparing floating-point arrays
+
+Two correct calculations can differ slightly because of rounding. Use `np.allclose` to compare numerical results with a tolerance.
+
+```python
+import numpy as np
+
+a = np.array([0.1 + 0.2, 1.0])
+b = np.array([0.3, 1.0])
+
+print(np.array_equal(a, b))
+print(np.allclose(a, b, rtol=1e-7, atol=1e-9))
+```
+
+```text title="Output"
+False
+True
+```
+
+For finite values, `allclose` checks whether the absolute difference is at most `atol + rtol * abs(b)` at each position.
+
+The absolute tolerance matters especially near zero. Choose tolerances that make sense for the scale and dtype of your calculation. Check shapes separately when equal shapes are required, since `allclose` supports broadcasting.
+
+## 22.13 Sorting and finding the top k
+
+Priya wants the IDs of the five most similar tickets. Sorting the scores alone would lose the connection between a score and its ticket.
+
+`np.argsort` returns the positions that would put an array in sorted order.
+
+```python
+import numpy as np
+
+ids = np.array([101, 102, 103, 104])
+scores = np.array([0.4, 0.9, 0.2, 0.7])
+
+order = np.argsort(-scores, stable=True)
+
+print(order.tolist())
+print(ids[order].tolist())
+print(scores[order].tolist())
+```
+
+```text title="Output"
+[1, 3, 0, 2]
+[102, 104, 101, 103]
+[0.9, 0.7, 0.4, 0.2]
+```
+
+Negating these floating-point scores gives descending order. `stable=True` keeps the original relative order of equal scores.
+
+A full comparison sort generally takes work proportional to `n log n`. If you need only five results from a million scores, ordering the rest may be unnecessary.
+
+### Selecting candidates with `argpartition`
+
+`np.argpartition` finds positions that separate an array around a chosen rank. The positions within each partition are unordered.
+
+Select the top candidates first, then sort just those candidates.
+
+```python
+import numpy as np
+
+ids = np.array([101, 102, 103, 104, 105])
+scores = np.array([0.4, 0.9, 0.2, 0.7, 0.1])
+
+k = 2
+
+candidates = np.argpartition(-scores, k - 1)[:k]
+order = np.argsort(-scores[candidates])
+top = candidates[order]
+
+print(ids[top].tolist())
+print(scores[top].tolist())
+```
+
+```text title="Output"
+[102, 104]
+[0.9, 0.7]
+```
+
+For a one-dimensional array of ordinary numerical values, the default partition algorithm uses linear-time selection. Sorting the selected candidates adds work proportional to `k log k`.
+
+`argpartition` still produces an index array as large as the input. It can save computation without solving your memory problem.
+
+### What happens at a tie?
+
+Suppose the scores are `[0.9, 0.8, 0.8, 0.1]` and `k` is 2. Either of the two scores equal to `0.8` may enter the selected partition.
+
+Sorting the selected candidates afterwards cannot recover a tied candidate that was excluded. If your application requires a predictable tie rule, use a stable full sort or explicitly handle all candidates tied at the cutoff.
+
+## 22.14 Saving and loading arrays
+
+NumPy's `.npy` format preserves the shape, dtype and values of an array. It is convenient for storing embeddings that you expect to use again.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+
+a = np.array([
+    [1.0, 2.0],
+    [3.0, 4.0],
+], dtype=np.float32)
+
+with TemporaryDirectory() as directory:
+    path = Path(directory) / "vectors.npy"
+
+    np.save(path, a, allow_pickle=False)
+    loaded = np.load(path, allow_pickle=False)
+
+    print(loaded.shape)
+    print(loaded.dtype)
+    print(np.array_equal(a, loaded))
+```
+
+```text title="Output"
+(2, 2)
+float32
+True
+```
+
+<Callout type="warning" title="Never turn on pickle for a file you do not trust">
+  Loading pickled Python objects can run any code that the file contains. Ordinary numerical arrays do not need pickle, so keep `allow_pickle=False`.
+</Callout>
+
+You should still validate the contents and expected sizes of files from outside your application.
+
+### Memory mapping
+
+For a large `.npy` file, you can ask NumPy to map the file into memory.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+
+with TemporaryDirectory() as directory:
+    path = Path(directory) / "vectors.npy"
+    np.save(path, np.arange(12).reshape(4, 3))
+
+    mapped = np.load(path, mmap_mode="r", allow_pickle=False)
+
+    print(mapped.shape)
+    print(mapped[2].tolist())
+
+    del mapped
+```
+
+```text title="Output"
+(4, 3)
+[6, 7, 8]
+```
+
+The operating system can bring pages into memory as you access them. The `"r"` mode makes the mapping read-only.
+
+Memory mapping is useful when you need only a portion of a large file at a time. A search that reads every row still has to access all those bytes, and a slow disk can become the main cost.
+
+## 22.15 Project: a vector search index
+
+Build a small search index for Priya's tickets. Each ticket has a unique integer ID and an embedding.
+
+The index will support both single queries and batches. It will store normalised embeddings in `float32` and use cosine similarity for ranking.
+
+The requirements are deliberately specific.
+
+- Reject empty, malformed, non-finite and zero-length vectors.
+- Require one unique integer ID per saved vector.
+- Normalise saved vectors once when building the index.
+- Return IDs and scores in descending score order.
+- Resolve equal scores by keeping the original row order.
+- Save and reload the index without normalising the saved rows again.
+
+This is an exact search index. Every query is compared with every saved vector.
+
+### The implementation
+
+```python title="vector_index.py"
+from pathlib import Path
+from typing import Self
+
+import numpy as np
+import numpy.typing as npt
+
+
+FloatArray = npt.NDArray[np.float32]
+IntArray = npt.NDArray[np.int64]
+SearchResult = tuple[IntArray, FloatArray]
+
+
+def _matrix(values: npt.ArrayLike) -> FloatArray:
+    raw = np.asarray(values)
+
+    if raw.ndim != 2:
+        raise ValueError("Expected a two-dimensional matrix")
+
+    if 0 in raw.shape:
+        raise ValueError("The matrix must have rows and columns")
+
+    if raw.dtype.kind not in "iuf":
+        raise ValueError("Vectors must contain real numbers")
+
+    with np.errstate(over="ignore"):
+        x = np.array(raw, dtype=np.float32, order="C", copy=True)
+
+    if not np.isfinite(x).all():
+        raise ValueError("Vectors must contain finite float32 values")
+
+    return x
+
+
+def _normalise_rows(x: FloatArray) -> FloatArray:
+    scales = np.max(np.abs(x), axis=1, keepdims=True)
+
+    if np.any(scales == 0):
+        raise ValueError("Zero vectors have no direction")
+
+    x /= scales
+    x /= np.linalg.norm(x, axis=1, keepdims=True)
+
+    return x
+
+
+def _validate_ids(
+    values: npt.ArrayLike,
+    row_count: int,
+) -> IntArray:
+    ids = np.asarray(values)
+
+    if ids.shape != (row_count,):
+        raise ValueError("Expected one ID per vector")
+
+    if ids.dtype.kind not in "iu":
+        raise ValueError("IDs must be integers")
+
+    if ids.dtype.kind == "u" and int(ids.max()) > np.iinfo(np.int64).max:
+        raise ValueError("IDs must fit in int64")
+
+    result = ids.astype(np.int64, copy=True)
+
+    if np.unique(result).size != row_count:
+        raise ValueError("IDs must be unique")
+
+    return result
+
+
+class VectorIndex:
+    def __init__(
+        self,
+        ids: npt.ArrayLike,
+        vectors: npt.ArrayLike,
+    ) -> None:
+        x = _matrix(vectors)
+        self._ids = _validate_ids(ids, x.shape[0])
+        self._vectors = _normalise_rows(x)
+
+    @property
+    def size(self) -> int:
+        return self._vectors.shape[0]
+
+    @property
+    def dimension(self) -> int:
+        return self._vectors.shape[1]
+
+    def search_batch(
+        self,
+        queries: npt.ArrayLike,
+        k: int,
+    ) -> SearchResult:
+        if isinstance(k, bool) or not isinstance(k, (int, np.integer)):
+            raise ValueError("k must be an integer")
+
+        k = int(k)
+
+        if not 1 <= k <= self.size:
+            raise ValueError(f"k must be between 1 and {self.size}")
+
+        q = _matrix(queries)
+
+        if q.shape[1] != self.dimension:
+            raise ValueError(
+                f"Expected {self.dimension} coordinates per query"
+            )
+
+        q = _normalise_rows(q)
+        scores = q @ self._vectors.T
+
+        positions = np.argsort(
+            -scores,
+            axis=1,
+            stable=True,
+        )[:, :k]
+
+        top_ids = self._ids[positions]
+        top_scores = np.take_along_axis(scores, positions, axis=1)
+
+        return top_ids, top_scores
+
+    def search(
+        self,
+        query: npt.ArrayLike,
+        k: int,
+    ) -> SearchResult:
+        q = np.asarray(query)
+
+        if q.ndim != 1:
+            raise ValueError("Expected one query vector")
+
+        ids, scores = self.search_batch(q[None, :], k)
+
+        return ids[0], scores[0]
+
+    def save(self, path: str | Path) -> None:
+        with Path(path).open("wb") as file:
+            np.savez(
+                file,
+                ids=self._ids,
+                vectors=self._vectors,
+            )
+
+    @classmethod
+    def load(cls, path: str | Path) -> Self:
+        with np.load(path, allow_pickle=False) as data:
+            if set(data.files) != {"ids", "vectors"}:
+                raise ValueError("Invalid index contents")
+
+            stored = data["vectors"]
+
+            if stored.dtype != np.float32:
+                raise ValueError("Expected float32 vectors")
+
+            x = _matrix(stored)
+            ids = _validate_ids(data["ids"], x.shape[0])
+
+        lengths = np.linalg.norm(x, axis=1)
+
+        if not np.allclose(lengths, 1.0, rtol=1e-5, atol=1e-6):
+            raise ValueError("Stored vectors must have unit length")
+
+        index = cls.__new__(cls)
+        index._ids = ids
+        index._vectors = x
+
+        return index
+```
+
+The type alias `FloatArray` describes a NumPy array whose elements are `float32`. It does not guarantee a particular shape. The runtime checks enforce the shape requirements.
+
+`_matrix` creates a private copy. The normalisation code can therefore modify the array in place without changing the caller's data.
+
+The normalisation function first divides each row by its largest absolute coordinate. This preserves its direction and reduces the risk of overflow or underflow while calculating the length.
+
+### How batch search works
+
+Suppose there are `n` saved vectors, `d` coordinates per vector and `b` queries.
+
+| Expression | Shape |
+|---|---|
+| `self._vectors` | `(n, d)` |
+| `q` | `(b, d)` |
+| `self._vectors.T` | `(d, n)` |
+| `q @ self._vectors.T` | `(b, n)` |
+| `positions` | `(b, k)` |
+| `top_ids` | `(b, k)` |
+| `top_scores` | `(b, k)` |
+
+`np.take_along_axis` retrieves the selected scores from each row using that row's own positions. A simple `scores[positions]` would index the first axis and produce the wrong selection.
+
+The implementation uses a stable full sort because the index promises predictable results for equal scores. This is a reasonable trade-off for a small index.
+
+### Using the index
+
+Save this file beside `vector_index.py`.
+
+```python title="search_tickets.py"
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from vector_index import VectorIndex
+
+index = VectorIndex(
+    ids=[101, 102, 103, 104],
+    vectors=[
+        [3, 4],
+        [0, 2],
+        [5, 0],
+        [-1, 0],
+    ],
+)
+
+ids, scores = index.search([1, 0], k=2)
+
+print(ids.tolist())
+print([round(float(s), 3) for s in scores])
+
+batch_ids, batch_scores = index.search_batch(
+    [[1, 0], [0, 1]],
+    k=2,
+)
+
+print(batch_ids.tolist())
+print(batch_scores.shape)
+
+with TemporaryDirectory() as directory:
+    path = Path(directory) / "tickets.npz"
+
+    index.save(path)
+    restored = VectorIndex.load(path)
+
+    print(restored.search([1, 0], k=2)[0].tolist())
+```
+
+```text title="Output"
+[103, 101]
+[1.0, 0.6]
+[[103, 101], [102, 101]]
+(2, 2)
+[103, 101]
+```
+
+The `.npz` file stores multiple named arrays together. Loading checks that the stored vectors have approximately unit length before accepting them.
+
+The index stores only IDs and vectors. Priya can keep the ticket text in a separate database and fetch it using the returned IDs.
+
+### Testing against plain Python
+
+A fast implementation can produce plausible results even when it uses the wrong axis. A small reference implementation helps you check the numerical meaning of the code.
+
+Install pytest in the same environment.
+
+```bash
+python -m pip install pytest
+```
+
+```python title="test_vector_index.py"
+from math import sqrt
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from vector_index import VectorIndex
+
+
+def slow_search(
+    ids: list[int],
+    vectors: list[list[float]],
+    query: list[float],
+    k: int,
+) -> tuple[list[int], list[float]]:
+    def length(v: list[float]) -> float:
+        return sqrt(sum(x * x for x in v))
+
+    query_length = length(query)
+    results = []
+
+    for ticket_id, vector in zip(ids, vectors, strict=True):
+        dot = sum(
+            x * y for x, y in zip(vector, query, strict=True)
+        )
+        score = dot / (length(vector) * query_length)
+        results.append((ticket_id, score))
+
+    results.sort(key=lambda pair: pair[1], reverse=True)
+    best = results[:k]
+
+    return (
+        [ticket_id for ticket_id, _ in best],
+        [score for _, score in best],
+    )
+
+
+def test_search_matches_python():
+    ids = [101, 102, 103, 104]
+    vectors = [
+        [3.0, 4.0],
+        [0.0, 2.0],
+        [5.0, 0.0],
+        [-1.0, 0.0],
+    ]
+    query = [2.0, 1.0]
+
+    index = VectorIndex(ids, vectors)
+
+    expected_ids, expected_scores = slow_search(
+        ids, vectors, query, 3
+    )
+    actual_ids, actual_scores = index.search(query, 3)
+
+    assert actual_ids.tolist() == expected_ids
+    np.testing.assert_allclose(
+        actual_scores,
+        expected_scores,
+        rtol=1e-6,
+        atol=1e-7,
+    )
+
+
+def test_batch_matches_python():
+    ids = [10, 20, 30]
+    vectors = [[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]]
+    queries = [[1.0, 0.0], [0.0, 1.0]]
+
+    index = VectorIndex(ids, vectors)
+    found_ids, found_scores = index.search_batch(queries, 2)
+
+    assert found_ids.shape == (2, 2)
+    assert found_scores.shape == (2, 2)
+
+    for i, query in enumerate(queries):
+        expected_ids, expected_scores = slow_search(
+            ids, vectors, query, 2
+        )
+
+        assert found_ids[i].tolist() == expected_ids
+        np.testing.assert_allclose(
+            found_scores[i],
+            expected_scores,
+            rtol=1e-6,
+            atol=1e-7,
+        )
+
+
+def test_ties_keep_input_order():
+    index = VectorIndex(
+        [30, 10, 20],
+        [[1, 0], [1, 0], [0, 1]],
+    )
+
+    ids, _ = index.search([1, 0], 2)
+
+    assert ids.tolist() == [30, 10]
+
+
+def test_invalid_vectors():
+    with pytest.raises(ValueError, match="Zero"):
+        VectorIndex([1], [[0, 0]])
+
+    with pytest.raises(ValueError, match="finite"):
+        VectorIndex([1], [[np.nan, 1]])
+
+    with pytest.raises(ValueError, match="unique"):
+        VectorIndex([1, 1], [[1, 0], [0, 1]])
+
+    with pytest.raises(ValueError, match="one ID"):
+        VectorIndex([1], [[1, 0], [0, 1]])
+
+
+def test_invalid_queries():
+    index = VectorIndex([1], [[1, 0]])
+
+    with pytest.raises(ValueError, match="coordinates"):
+        index.search([1, 2, 3], 1)
+
+    with pytest.raises(ValueError, match="Zero"):
+        index.search([0, 0], 1)
+
+    with pytest.raises(ValueError, match="between"):
+        index.search([1, 0], 2)
+
+
+def test_save_and_load(tmp_path: Path):
+    index = VectorIndex([1, 2], [[1, 0], [0, 1]])
+    path = tmp_path / "index.npz"
+
+    index.save(path)
+    restored = VectorIndex.load(path)
+
+    ids, scores = restored.search([1, 0], 2)
+
+    assert ids.tolist() == [1, 2]
+    np.testing.assert_allclose(scores, [1.0, 0.0])
+```
+
+```bash
+python -m pytest -q
+```
+
+```text title="Example output"
+......                                                         [100%]
+6 passed in 0.21s
+```
+
+The reference implementation uses Python floats, while the index uses `float32`. The tests compare IDs exactly and scores with a tolerance.
+
+Very close scores can change order because of floating-point rounding. Use test cases with clear score differences when checking ranking, and separate cases with exactly equal stored vectors when checking tie behaviour.
+
+### Where this design reaches its limits
+
+The batch score matrix contains `b * n` values. For 1,000 queries and one million tickets, that is one billion `float32` scores, or 4 GB.
+
+The sort also needs indices and working memory. On a typical 64-bit system, a full index array for those scores would occupy another 8 GB.
+
+You can reduce peak memory by searching in chunks. For larger collections and tighter latency requirements, [approximate nearest-neighbour](/docs/phase-02/mathematics-for-ai/vectors#exact-and-approximate-search) indexes offer another trade-off between search speed, memory and recall.
+
+## 22.16 Common mistakes and debugging
+
+When a numerical result looks wrong, inspect the array before changing the formula. Start with its shape, dtype and a few representative values.
+
+| Symptom | Likely cause | What to check or change |
+|---|---|---|
+| Multiplication gives unexpected values | Used `*` for a matrix product | Check whether the formula requires `@` |
+| A length-`n` result becomes `(n, n)` | Mixed `(n,)` and `(n, 1)` | Print both shapes before the operation |
+| Subtracting row means fails | Reduction removed an axis | Use `keepdims=True` |
+| A training array changes unexpectedly | A slice shares its buffer | Use `np.shares_memory` and `.copy()` |
+| An integer becomes negative | Integer overflow | Convert to a wider dtype before arithmetic |
+| A small update has no effect | Insufficient floating-point precision | Inspect the magnitude and dtype |
+| A comparison raises an ambiguous truth error | Used `and`, `or` or `if array` | Use `&`, `\|`, `.any()` or `.all()` |
+| A loss becomes NaN | Invalid input or arithmetic | Check `np.isfinite` and use `np.errstate` |
+| A softmax row sums incorrectly | Reduced the wrong axis | Sum over the class axis |
+| Search results appear unordered | Used `argpartition` alone | Sort the selected candidates |
+| Transposing a vector has no effect | The vector has only one axis | Add an axis with `[:, None]` |
+| Memory use jumps during a calculation | Large intermediate arrays | Inspect shapes and process smaller batches |
+
+A small inspection function can save time when following data through a pipeline.
+
+```python
+import numpy as np
+
+
+def inspect_array(name: str, a: np.ndarray) -> None:
+    print(name, a.shape, a.dtype)
+    print("bytes", a.nbytes)
+    print("finite", bool(np.isfinite(a).all()))
+
+
+x = np.array([[1.0, 2.0], [3.0, np.nan]], dtype=np.float32)
+inspect_array("features", x)
+```
+
+```text title="Output"
+features (2, 2) float32
+bytes 16
+finite False
+```
+
+For a large array, even checking every value with `isfinite` costs time and temporary memory. Use full checks at important input boundaries and smaller inspections when exploring intermediate results.
+
+## 22.17 Practical exercises
+
+### Selecting and scaling
+
+**Exercise 1.** Create an array containing the integers 1 through 12. Reshape it into three rows and four columns.
+
+Print its shape, its last row, its second column and the sum of each column.
+
+**Exercise 2.** Given the scores `[0.2, 0.75, 0.9, -1.0, 0.8, 1.2]`, select scores that are at least `0.75` and at most `1.0`.
+
+Print both the selected scores and their original positions.
+
+<Question ask="Solution for exercise 2">
+
+```python
+import numpy as np
+
+scores = np.array([0.2, 0.75, 0.9, -1.0, 0.8, 1.2])
+
+mask = (scores >= 0.75) & (scores <= 1.0)
+
+print(scores[mask].tolist())
+print(np.flatnonzero(mask).tolist())
+```
+
+```text title="Output"
+[0.75, 0.9, 0.8]
+[1, 2, 4]
+```
+
+`np.flatnonzero` returns the positions of nonzero values in the flattened input. For a one-dimensional Boolean mask, these are exactly the positions where the mask is true.
+
+</Question>
+
+**Exercise 3.** Create a matrix containing the rows `[3, 4]`, `[5, 12]` and `[8, 15]`. Convert each row into a unit vector without writing a Python loop.
+
+Verify that every resulting row has length one.
+
+<Question ask="Solution for exercise 3">
+
+```python
+import numpy as np
+
+x = np.array([
+    [3.0, 4.0],
+    [5.0, 12.0],
+    [8.0, 15.0],
+])
+
+lengths = np.linalg.norm(x, axis=1, keepdims=True)
+unit = x / lengths
+
+print(lengths.tolist())
+print(unit.round(4).tolist())
+print(np.allclose(np.linalg.norm(unit, axis=1), 1.0))
+```
+
+```text title="Output"
+[[5.0], [13.0], [17.0]]
+[[0.6, 0.8], [0.3846, 0.9231], [0.4706, 0.8824]]
+True
+```
+
+The length array has shape `(3, 1)`. Broadcasting divides both coordinates of a row by the same length.
+
+</Question>
+
+### Shapes and gradients
+
+**Exercise 4.** Your predictions have shape `(500, 1)` and your targets have shape `(500,)`. You calculate `np.mean((predictions - targets) ** 2)`.
+
+Explain the shape of the subtraction result and why the final scalar can look reasonable. Write two different corrections that preserve one error per example.
+
+**Exercise 5.** Use the following training data.
+
+| First feature | Second feature | Target |
+|---:|---:|---:|
+| 1 | 0 | 2 |
+| 0 | 1 | 4 |
+
+Start with weights `[0.0, 0.0]` and a learning rate of `0.5`. Calculate the mean squared error, its gradient and the weights after one update.
+
+<Question ask="Solution for exercise 5">
+
+```python
+import numpy as np
+
+x = np.array([
+    [1.0, 0.0],
+    [0.0, 1.0],
+])
+
+y = np.array([2.0, 4.0])
+w = np.zeros(2)
+
+learning_rate = 0.5
+
+errors = x @ w - y
+loss = np.mean(errors ** 2)
+gradient = (2 / len(y)) * (x.T @ errors)
+
+w = w - learning_rate * gradient
+new_loss = np.mean((x @ w - y) ** 2)
+
+print(loss)
+print(gradient.tolist())
+print(w.tolist())
+print(new_loss)
+```
+
+```text title="Output"
+10.0
+[-2.0, -4.0]
+[1.0, 2.0]
+2.5
+```
+
+The loss decreases from 10 to 2.5. The gradient has the same shape as the weights, so each weight receives its own update.
+
+</Question>
+
+### Cleaning and ranking
+
+**Exercise 6.** Create an array containing `[10.0, np.nan, 30.0, np.inf, 50.0]`.
+
+Replace every non-finite value with the mean of the finite values. Preserve the original array and verify that the cleaned array contains only finite values.
+
+Decide what your function should do when the input contains no finite values.
+
+**Exercise 7.** The ticket IDs are `[41, 42, 43, 44, 45]`. Their scores are `[0.6, 0.9, 0.9, 0.3, 0.8]`.
+
+Return the three highest-scoring IDs. When scores are equal, preserve the original order.
+
+<Question ask="Solution for exercise 7">
+
+```python
+import numpy as np
+
+ids = np.array([41, 42, 43, 44, 45])
+scores = np.array([0.6, 0.9, 0.9, 0.3, 0.8])
+
+positions = np.argsort(-scores, stable=True)[:3]
+
+print(ids[positions].tolist())
+print(scores[positions].tolist())
+```
+
+```text title="Output"
+[42, 43, 45]
+[0.9, 0.9, 0.8]
+```
+
+The stable sort keeps ticket 42 before ticket 43. Sorting in ascending order and reversing the result would also reverse the order of tied items.
+
+</Question>
+
+**Exercise 8.** Add a `minimum_score` argument to the single-query search method. It should return at most `k` results and exclude every score below the threshold.
+
+Write tests for a query with no matches, a query with fewer than `k` matches and a score exactly equal to the threshold. Decide how you will validate the threshold.
+
+## 22.18 Challenge: search under a memory limit
+
+Extend the project with a chunked search function. It must find the same top `k` results without constructing the full batch score matrix.
+
+Start with a memory budget for the score block. For `b` queries and `float32` scores, a block of `c` saved vectors needs `4 * b * c` bytes for its scores.
+
+For example, a 32 MiB score budget and 128 queries allow at most 65,536 saved vectors per block.
+
+Use this approach.
+
+1. Normalise the queries once.
+2. Calculate how many saved vectors fit in the score budget.
+3. Visit the saved vectors in blocks, in their original order.
+4. Keep the best `k` results from each block.
+5. Merge those candidates with the best results seen so far.
+6. Keep only the best `k` merged results per query.
+7. Return the final IDs and scores.
+
+A candidate outside the best `k` in its own block cannot enter the global best `k` under the same ranking rule. There are already at least `k` candidates ahead of it.
+
+Preserve original row order for ties. Remember that the budget above covers only the score block. Your implementation must also account for sorting indices, candidate arrays and any temporary copies if you impose a limit on total working memory.
+
+Use the following test after adding `search_batch_chunked` to the project class. Its `score_budget_bytes` argument limits the score block.
+
+```python
+import numpy as np
+
+from vector_index import VectorIndex
+
+index = VectorIndex(
+    ids=[10, 20, 30, 40, 50, 60],
+    vectors=[
+        [1, 0],
+        [0, 1],
+        [1, 1],
+        [-1, 0],
+        [0, -1],
+        [1, 0],
+    ],
+)
+
+queries = np.array([
+    [1.0, 0.0],
+    [0.0, 1.0],
+], dtype=np.float32)
+
+expected_ids, expected_scores = index.search_batch(queries, k=3)
+
+actual_ids, actual_scores = index.search_batch_chunked(
+    queries,
+    k=3,
+    score_budget_bytes=16,
+)
+
+np.testing.assert_array_equal(actual_ids, expected_ids)
+np.testing.assert_allclose(
+    actual_scores,
+    expected_scores,
+    rtol=1e-6,
+    atol=1e-7,
+)
+
+print(actual_ids.tolist())
+print("Chunked and full search agree")
+```
+
+```text title="Output"
+[[10, 60, 30], [20, 30, 10]]
+Chunked and full search agree
+```
+
+The budget allows two queries and two saved vectors per score block. The duplicate direction in the first and last rows also checks whether your tie rule survives a block boundary.
+
+Add tests for a final block smaller than the others, a block containing fewer than `k` vectors and a budget too small for even one column of scores.
+
+On real embeddings, compare scores with a tolerance. The library behind `@` may add numbers in a different order for a different block size, so the last digits can change. Two scores that differ only there may also swap places.
+
+## 22.19 Further reading
+
+- [NumPy fundamentals](https://numpy.org/doc/stable/user/basics.html) covers array creation, indexing, data types and other core concepts.
+- [NumPy for absolute beginners](https://numpy.org/doc/stable/user/absolute_beginners.html) provides more examples of everyday array operations.
+- [Broadcasting](https://numpy.org/doc/stable/user/basics.broadcasting.html) explains the shape rules and their memory implications.
+- [Copies and views](https://numpy.org/doc/stable/user/basics.copies.html) explains how arrays can share underlying data.
+- [Data types](https://numpy.org/doc/stable/user/basics.types.html) covers numerical representation, precision and overflow.
+- [Random sampling](https://numpy.org/doc/stable/reference/random/index.html) documents generators and probability distributions.
+- [Linear algebra](https://numpy.org/doc/stable/reference/routines.linalg.html) documents norms, matrix products and decompositions.
+- [Sorting, searching and counting](https://numpy.org/doc/stable/reference/routines.sort.html) covers sorting, partitioning and retrieving positions.
+- [NumPy input and output](https://numpy.org/doc/stable/reference/routines.io.html) documents array file formats and loading options.
+
+## 22.20 Checkpoint
+
+Answer each question in your own words, then open it to compare.
+
+<Question ask="Why can NumPy calculate a million additions faster than a Python loop?">
+  It stores numerical values compactly and can execute the elementwise loop in compiled code.
+</Question>
+<Question ask="What is the difference between shape, ndim and size?">
+  `shape` gives the length of each axis. `ndim` counts the axes. `size` counts all elements.
+</Question>
+<Question ask="How many bytes does a (1000, 768) array of float32 values contain?">
+  It contains `1000 × 768 × 4 = 3,072,000` bytes of element data.
+</Question>
+<Question ask="Why might editing a[:10] change a?">
+  Basic slicing usually returns a view that shares the original buffer. Use `.copy()` for independent data.
+</Question>
+<Question ask="What is the difference between a * b and a @ b?">
+  `*` performs elementwise multiplication. `@` performs a dot product for two vectors or matrix multiplication for two matrices.
+</Question>
+<Question ask="What shape does x.mean(axis=1) produce if x.shape is (32, 768)?">
+  It produces `(32,)`. With `keepdims=True`, the shape is `(32, 1)`.
+</Question>
+<Question ask="Why does subtracting arrays of shape (100, 1) and (100,) produce (100, 100)?">
+  Broadcasting aligns the second array as `(1, 100)`. Each input expands along a different axis.
+</Question>
+<Question ask="Why subtract the row maximum before calculating softmax?">
+  It keeps the largest exponent at zero and reduces the risk of numerical overflow without changing the mathematical probabilities.
+</Question>
+<Question ask="When would you use argpartition instead of argsort?">
+  Use it when you need a small number of top candidates from a large array and can handle ordering and ties separately.
+</Question>
+<Question ask="Why normalise saved embeddings before searching?">
+  Unit vectors let you calculate cosine similarity with a dot product. Normalising once avoids repeating the same length calculations for every query.
+</Question>
+
+An array has one type and no column names. The next chapter is about pandas, which adds names and mixed column types.

@@ -118,3 +118,8 @@ next-word-sampler:
   section: phase-02/mathematics-for-ai/probability#2113-project-build-a-next-word-sampler
   summary: Build a tiny language model from word counts, generate text with a temperature, and score sentences.
   uses: Conditional probability, softmax, sampling
+
+vector-index:
+  section: phase-02/data-science-with-python/numpy#2215-project-a-vector-search-index
+  summary: Build a search index in NumPy that ranks saved vectors, handles ties, and is tested against plain Python.
+  uses: NumPy, cosine similarity, pytest
